@@ -2343,6 +2343,8 @@ try {
           modal: sheet ? sheet.getAttribute("aria-modal") : null,
           start: (document.getElementById("play-toggle") || {}).textContent || "",
           restart: (document.getElementById("play-restart") || {}).textContent || "",
+          restartShown: (function () { const b = document.getElementById("play-restart");
+            return !!b && getComputedStyle(b).visibility !== "hidden" && !b.disabled && b.getAttribute("aria-hidden") !== "true"; })(),
           pauseShown: !!(pause && !pause.hidden),
           pauseLabel: pause ? pause.getAttribute("aria-label") : null,
           waitLabel: label,
@@ -2464,6 +2466,8 @@ try {
     check("play: sheet has the sound controls and a Test switch, and the header is hidden",
       overlayOpen.soundInSheet === true && overlayOpen.testSwitch === true && overlayOpen.headerVisible === false,
       JSON.stringify({ soundInSheet: overlayOpen.soundInSheet, testSwitch: overlayOpen.testSwitch, headerVisible: overlayOpen.headerVisible }));
+    check("play: Restart is hidden (space kept, not focusable) before a song is under way",
+      overlayOpen.restartShown === false && overlayOpen.start === "Start", JSON.stringify({ restartShown: overlayOpen.restartShown, start: overlayOpen.start }));
     check("play: Wait choice is labelled Wait for me!",
       overlayOpen.waitLabel === "Wait for me!", overlayOpen.waitLabel);
     const waitMap = await p.evaluate(() => {
@@ -2655,7 +2659,7 @@ try {
     await p.click("#play-pause");
     const areaPaused = await playAreaBox();
     check("play: pause reopens the overlay with Resume and Restart",
-      areaPaused.sheetOpen === true && areaPaused.start === "Resume" && areaPaused.restart === "Restart"
+      areaPaused.sheetOpen === true && areaPaused.start === "Resume" && areaPaused.restart === "Restart" && areaPaused.restartShown === true
         && areaPaused.pauseShown === false && areaPaused.playing === false,
       JSON.stringify(areaPaused));
     check("play: header stays hidden and the play area size is unchanged after Pause",
@@ -2827,7 +2831,7 @@ try {
         await pauseToSheet();
         await p.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
         await new Promise((r) => setTimeout(r, 300));
-        await p.click("#play-restart");
+        await p.evaluate(() => document.getElementById("play-restart").click()); // no-op when hidden (already at the start)
         await p.click("#play-toggle");
         await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
         await new Promise((r) => setTimeout(r, 80));
@@ -2943,7 +2947,7 @@ try {
       await pauseToSheet();
       await p.select("#play-rung", "rh");
       await p.waitForFunction(() => window.__pfTest.play.state().rung === "rh", { timeout: 8000 });
-      await p.click("#play-restart");
+      await p.evaluate(() => document.getElementById("play-restart").click()); // no-op when hidden (already at the start)
       await p.click("#play-toggle");
       await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0; }, { timeout: 8000 });
       const firstNotes = await p.evaluate(() => window.__pfTest.play.state().stepNotes.slice(0, 4));
@@ -2983,7 +2987,7 @@ try {
         const n = [...document.querySelectorAll("#keyboard .key")].map((k) => +k.dataset.note);
         return Math.min(...n) === lo && Math.max(...n) === hi;
       }, { timeout: 8000 }, lo, hi);
-      await p.click("#play-restart");
+      await p.evaluate(() => document.getElementById("play-restart").click()); // no-op when hidden (already at the start)
       await p.click("#play-toggle");
       await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
       await new Promise((r) => setTimeout(r, 120));
@@ -3052,7 +3056,7 @@ try {
       await pauseToSheet();
       await p.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
       await new Promise((r) => setTimeout(r, 300));
-      await p.click("#play-restart");
+      await p.evaluate(() => document.getElementById("play-restart").click()); // no-op when hidden (already at the start)
       await p.click("#play-toggle");
       await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
       await new Promise((r) => setTimeout(r, 80));
@@ -3093,7 +3097,7 @@ try {
       await p.evaluate(() => localStorage.removeItem("aplus.keyheight.v1"));
       await p.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
       await new Promise((r) => setTimeout(r, 300));
-      await p.click("#play-restart");
+      await p.evaluate(() => document.getElementById("play-restart").click()); // no-op when hidden (already at the start)
       await p.click("#play-toggle");
       await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
       await new Promise((r) => setTimeout(r, 80));

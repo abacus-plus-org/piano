@@ -2446,7 +2446,14 @@
   }
 
   function updateStartLabel() {
-    if (pe.toggle) pe.toggle.textContent = canResume() ? "Resume" : "Start";
+    var midSong = canResume();
+    if (pe.toggle) pe.toggle.textContent = midSong ? "Resume" : "Start";
+    // Restart only once a song is under way (paused mid-song); its space is kept so Start doesn't move.
+    if (pe.restart) {
+      pe.restart.disabled = !midSong;
+      pe.restart.style.visibility = midSong ? "" : "hidden";
+      if (midSong) pe.restart.removeAttribute("aria-hidden"); else pe.restart.setAttribute("aria-hidden", "true");
+    }
   }
 
   function focusEl(el) {
