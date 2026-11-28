@@ -1275,19 +1275,21 @@ body.mode-play .key-height {
   cursor: ns-resize;
   border-radius: 6px;
 }
+/* Round amber handle; the 28x44 box around it stays the touch target. */
 body.mode-play .key-height::before {
   content: "";
   position: absolute;
   right: 6px;
-  top: 6px;
-  bottom: 6px;
-  width: 4px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.16);
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
-body.mode-play .key-height:hover::before, body.mode-play .key-height.dragging::before { background: rgba(255, 255, 255, 0.32); }
+body.mode-play .key-height:hover::before, body.mode-play .key-height.dragging::before { background: #ffb45a; }
 body.mode-play .key-height:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-body.mode-play .key-height:focus-visible::before { background: var(--accent); }
 /* Tilted keys (Play tilt > 0): front faces under the white keys, raised black keys. */
 body.mode-play .kb-tilt .key.white {
   box-shadow: inset 0 8px 8px -6px rgba(0, 0, 0, 0.4), 0 6px 0 #c4b49a, 0 7px 0 #8e7e67, 0 12px 14px rgba(0, 0, 0, 0.45);
