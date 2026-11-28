@@ -3033,15 +3033,15 @@ try {
       const fit = f(720, 13, 144), clamp = f(720, 9, 144), tiny = f(720, 9, 40);
       const range = window.__pfTest.play.keyRange;
       return {
-        flatWhenFits: f(374, 9, 278), fit: fit.tilt, fitH: onScreen(720, 13, fit),
+        flatWhenFits: f(374, 9, 278), flatH: onScreen(374, 9, f(374, 9, 278)), fit: fit.tilt, fitH: onScreen(720, 13, fit),
         fewer: f(720, 9, 200).tilt, more: f(720, 13, 200).tilt,
         portrait: f(374, 13, 278).tilt, landscape: f(720, 13, 144).tilt,
         clamp, clampH: onScreen(720, 9, clamp), tiny, tinyH: onScreen(720, 9, tiny),
         rangePort: range(374, 9, 844), rangeLand: range(720, 9, 360), rangeFew: range(100, 30, 844)
       };
     });
-    check("play: key fit fills the height, tilts more with fewer keys and in landscape, then shortens the keys past 60°",
-      tiltUnit.flatWhenFits.tilt === 0 && tiltUnit.flatWhenFits.ratio === 4.5 && tiltUnit.fit > 0 && tiltUnit.fit < 60
+    check("play: key fit fills the height, tilts at least 12° (bench view), more with fewer keys and in landscape, then shortens the keys past 60°",
+      tiltUnit.flatWhenFits.tilt === 12 && Math.abs(tiltUnit.flatH - 4.5 * 374 / 9) < 0.01 && tiltUnit.fit > 12 && tiltUnit.fit < 60
         && tiltUnit.fitH <= 144 && tiltUnit.fitH >= 143
         && tiltUnit.fewer > tiltUnit.more && tiltUnit.landscape > tiltUnit.portrait
         && tiltUnit.clamp.tilt === 60 && tiltUnit.clamp.ratio < 4.5 && Math.abs(tiltUnit.clampH - 144) < 0.01

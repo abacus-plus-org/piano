@@ -500,14 +500,16 @@
   // Play keys that fill availW and show keyH tall on screen. Keys filling the width
   // at the front edge show ratio * availW / count * cos(tilt) tall (the perspective
   // widening cancels out), so solve for the tilt, up to the max; past that, shorten
-  // the keys. Never fewer or more keys, never narrower.
+  // the keys. Never fewer or more keys, never narrower. Always at least PLAY_TILT_MIN_DEG so the
+  // keys recede like seen from the bench; there the keys get a touch longer to keep the height.
   function playKeyFit(availW, whiteCount, keyH) {
     var unit = availW / Math.max(1, whiteCount);
     var flat = PLAY_KEY_RATIO * unit;
-    if (!(flat > keyH + 0.5)) return { tilt: 0, ratio: PLAY_KEY_RATIO }; // within half a pixel: flat
-    var deg = Math.ceil(Math.acos(Math.max(0, keyH) / flat) * 1800 / Math.PI) / 10;
-    if (deg <= PLAY_TILT_MAX_DEG) return { tilt: deg, ratio: PLAY_KEY_RATIO };
-    return { tilt: PLAY_TILT_MAX_DEG, ratio: keyH / (unit * Math.cos(PLAY_TILT_MAX_DEG * Math.PI / 180)) };
+    var h = Math.max(0, Math.min(keyH, flat));
+    var deg = Math.ceil(Math.acos(h / flat) * 1800 / Math.PI) / 10;
+    if (deg >= PLAY_TILT_MIN_DEG && deg <= PLAY_TILT_MAX_DEG) return { tilt: deg, ratio: PLAY_KEY_RATIO };
+    var t = deg < PLAY_TILT_MIN_DEG ? PLAY_TILT_MIN_DEG : PLAY_TILT_MAX_DEG;
+    return { tilt: t, ratio: h / (unit * Math.cos(t * Math.PI / 180)) };
   }
   // Key height choices on screen: from a small strip up to flat full-width keys,
   // never more than PLAY_KEY_MAX of the screen.
@@ -2251,6 +2253,7 @@
   var PLAY_KEY_CAP_LAND = 0.40;
   var FAR_SCALE = 1;         // highway far end width / near end width (1 = straight lanes)
   var PLAY_TILT_MAX_DEG = 60; // most the Play keys tilt away to fit more on screen
+  var PLAY_TILT_MIN_DEG = 12; // least: a modest bench-view tilt even when flat keys would fit
   var PLAY_KEY_MAX = 0.6;    // Key height handle: highest key top, share of screen height
   var PLAY_KEY_MIN = 0.1;    // lowest, share of screen height (at least PLAY_KEY_MIN_PX)
   var PLAY_KEY_MIN_PX = 48;

@@ -1308,12 +1308,15 @@ body.mode-play .key-height::after {
 }
 body.mode-play .key-height:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 /* Tilted keys (Play tilt > 0): front faces under the white keys, raised black keys. */
+/* Light from the upper left: lit left edges, shaded right edges. White keys have a thin front face,
+   black keys a taller one, so both read as solid blocks. */
 body.mode-play .kb-tilt .key.white {
-  box-shadow: inset 0 8px 8px -6px rgba(0, 0, 0, 0.4), 0 6px 0 #c4b49a, 0 7px 0 #8e7e67, 0 12px 14px rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 8px 8px -6px rgba(0, 0, 0, 0.4), inset 1px 0 0 rgba(255, 255, 255, 0.7), inset -1px 0 0 rgba(0, 0, 0, 0.1),
+    0 4px 0 #cdbea5, 0 5px 0 #8e7e67, 1px 10px 12px rgba(0, 0, 0, 0.45);
 }
 body.mode-play .kb-tilt .key.black, body.mode-play .kb-tilt .key-silhouette {
   background: linear-gradient(180deg, #4d453c 0%, #362f29 45%, #221d19 90%, #5c534a 93%, #2e2822 100%);
-  box-shadow: 0 7px 0 #0b0907, 0 8px 0 #000, 3px 9px 9px rgba(0, 0, 0, 0.5), -2px 9px 9px rgba(0, 0, 0, 0.35),
+  box-shadow: 0 10px 0 #15110e, 0 11px 0 #000, 3px 12px 9px rgba(0, 0, 0, 0.5), -2px 12px 9px rgba(0, 0, 0, 0.35),
     inset 1px 0 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(0, 0, 0, 0.6);
 }
 .key.next:not(.held) { box-shadow: inset 0 0 0 2px var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent); }
