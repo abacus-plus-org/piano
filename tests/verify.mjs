@@ -2344,7 +2344,7 @@ try {
           start: (document.getElementById("play-toggle") || {}).textContent || "",
           restart: (document.getElementById("play-restart") || {}).textContent || "",
           restartShown: (function () { const b = document.getElementById("play-restart");
-            return !!b && getComputedStyle(b).visibility !== "hidden" && !b.disabled && b.getAttribute("aria-hidden") !== "true"; })(),
+            return !!b && !b.hidden && getComputedStyle(b).display !== "none" && !b.disabled; })(),
           pauseShown: !!(pause && !pause.hidden),
           pauseLabel: pause ? pause.getAttribute("aria-label") : null,
           waitLabel: label,
@@ -2460,14 +2460,14 @@ try {
     const overlayOpen = await playAreaBox();
     check("play: overlay is shown on entering Play",
       overlayOpen.sheetOpen === true && overlayOpen.sheetRole === "dialog" && overlayOpen.modal === "true"
-        && overlayOpen.start === "Start" && overlayOpen.pauseShown === false && overlayOpen.playing === false
+        && overlayOpen.start === "Play" && overlayOpen.pauseShown === false && overlayOpen.playing === false
         && overlayOpen.headerVisible === false,
       JSON.stringify(overlayOpen));
     check("play: sheet has the sound controls and a Test switch, and the header is hidden",
       overlayOpen.soundInSheet === true && overlayOpen.testSwitch === true && overlayOpen.headerVisible === false,
       JSON.stringify({ soundInSheet: overlayOpen.soundInSheet, testSwitch: overlayOpen.testSwitch, headerVisible: overlayOpen.headerVisible }));
-    check("play: Restart is hidden (space kept, not focusable) before a song is under way",
-      overlayOpen.restartShown === false && overlayOpen.start === "Start", JSON.stringify({ restartShown: overlayOpen.restartShown, start: overlayOpen.start }));
+    check("play: Restart is hidden (not focusable) before a song is under way",
+      overlayOpen.restartShown === false && overlayOpen.start === "Play", JSON.stringify({ restartShown: overlayOpen.restartShown, start: overlayOpen.start }));
     check("play: Wait choice is labelled Wait for me!",
       overlayOpen.waitLabel === "Wait for me!", overlayOpen.waitLabel);
     const waitMap = await p.evaluate(() => {

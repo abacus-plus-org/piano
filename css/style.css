@@ -1224,9 +1224,10 @@ body.mode-play .play-sheet:not([hidden]) {
 }
 .key-silhouette.left { border-radius: 0 0 var(--br, 2px) 0; }
 .key-silhouette.right { border-radius: 0 0 0 var(--br, 2px); }
-.play-actions { display: flex; gap: 8px; }
+.play-actions { display: flex; gap: 8px; justify-content: center; }
+#play-restart[hidden] { display: none; }
 .play-actions button { width: auto; flex: 1 1 0; }
-#play-toggle { background: var(--accent); color: #1a120a; border-color: transparent; font-weight: 650; }
+#play-toggle { flex: 0 0 calc(50% - 4px); background: var(--accent); color: #1a120a; border-color: transparent; font-weight: 650; }
 body.mode-play .play-pause:not([hidden]) {
   display: block;
   position: absolute;

@@ -2447,12 +2447,11 @@
 
   function updateStartLabel() {
     var midSong = canResume();
-    if (pe.toggle) pe.toggle.textContent = midSong ? "Resume" : "Start";
-    // Restart only once a song is under way (paused mid-song); its space is kept so Start doesn't move.
+    if (pe.toggle) pe.toggle.textContent = midSong ? "Resume" : "Play";
+    // Restart only once a song is under way (paused mid-song); otherwise Start sits alone, centered (CSS).
     if (pe.restart) {
       pe.restart.disabled = !midSong;
-      pe.restart.style.visibility = midSong ? "" : "hidden";
-      if (midSong) pe.restart.removeAttribute("aria-hidden"); else pe.restart.setAttribute("aria-hidden", "true");
+      pe.restart.hidden = !midSong;
     }
   }
 
@@ -2729,8 +2728,8 @@
       g.lineWidth = 1;
       g.beginPath(); g.moveTo(nearL, H - 0.5); g.lineTo(nearR, H - 0.5); g.stroke();
     }
-    var msg = !play.midi ? "Loading song…" : (!play.playing && play.beat <= -LEAD_IN_BEATS ? "Press Start." :
-      (!play.playing && play.step >= play.steps.length ? "Done. Press Start to play again." : ""));
+    var msg = !play.midi ? "Loading song…" : (!play.playing && play.beat <= -LEAD_IN_BEATS ? "Press Play." :
+      (!play.playing && play.step >= play.steps.length ? "Done. Press Play to play again." : ""));
     if (msg) {
       g.fillStyle = "#b5a89a";
       g.font = "500 14px system-ui, sans-serif";
