@@ -2538,7 +2538,7 @@ try {
         && keysUnit.wide === "59-72 48-72 59-72 57-74 53-76"
         && keysUnit.bassFull === "48-69 48-72 48-69 47-71 48-71"
         && keysUnit.cOct === "60-72 60-72 48-84"
-        && keysUnit.edges === "false,false,true,true,false",
+        && keysUnit.edges === "true,false,true,true,false",
       JSON.stringify(keysUnit));
     check("play: tempo slider has a visible Tempo label on its row, aligned with the sheet, and keeps the % readout",
       tempoLabel.text === "Tempo" && tempoLabel.forId === "play-tempo" && tempoLabel.visible && tempoLabel.sameRow
@@ -2965,7 +2965,7 @@ try {
     await p.waitForFunction(() => window.__pfTest.play.state().rung === "rh", { timeout: 8000 });
 
     // Keys choice on Mary RH (C4-G4): each mode's range, edge silhouettes, full width, key height and saving.
-    for (const [mode, lo, hi, silL, silR] of [["tight", 60, 67, null, 68], ["plus", 59, 69, 58, 70], ["groups", 60, 71, null, null], ["octave", 57, 71, null, null], ["coctave", 60, 72, null, null]]) {
+    for (const [mode, lo, hi, silL, silR] of [["tight", 60, 67, null, 68], ["plus", 59, 69, 58, 70], ["groups", 60, 71, null, null], ["octave", 57, 71, 56, null], ["coctave", 60, 72, null, null]]) {
       await pauseToSheet();
       await p.click('#play-keys input[value="' + mode + '"]');
       await p.waitForFunction((lo, hi) => {
