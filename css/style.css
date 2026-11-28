@@ -1190,7 +1190,9 @@ body.mode-play .play-sheet:not([hidden]) {
   border: 0;
   min-width: 0;
 }
-.play-keys legend {
+/* Challenge: the part and Wait for me, stacked under a label like Display's. */
+.play-challenge { display: flex; flex-direction: column; gap: inherit; margin: 0; padding: 0; border: 0; min-width: 0; }
+.play-keys legend, .play-challenge legend {
   float: left;
   width: 100%;
   padding: 0;

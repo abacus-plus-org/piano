@@ -8,7 +8,7 @@
   <meta name="description" content="A+Piano MIDI Input Test: note detection and visual feedback.">
   <title>A+Piano — MIDI Input Test</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314110e'/%3E%3Crect x='3' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='6.4' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='9.8' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='4.6' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3Crect x='8' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=1795900237">
+  <link rel="stylesheet" href="css/style.css?v=1795900836">
 </head>
 <body>
   <div class="top">
@@ -71,8 +71,11 @@
           <button type="button" id="play-midi-connect" hidden aria-label="Connect MIDI keyboard.">Connect</button>
         </div>
         <select id="play-song" aria-label="Song."></select>
-        <select id="play-rung" aria-label="Part to play."></select>
-        <label class="toggle"><input type="checkbox" id="play-wait" checked> Wait for me!</label>
+        <fieldset class="play-challenge" id="play-challenge">
+          <legend>Challenge</legend>
+          <select id="play-rung" aria-label="Part to play."></select>
+          <label class="toggle"><input type="checkbox" id="play-wait" checked> Wait for me!</label>
+        </fieldset>
         <div class="play-tempo-row">
           <label for="play-tempo" class="play-tempo-label">Tempo</label>
           <input type="range" id="play-tempo" min="50" max="150" step="5" value="100">
@@ -148,6 +151,6 @@
     </div>
   </div>
 
-  <script src="js/app.js?v=1795900237" defer></script>
+  <script src="js/app.js?v=1795900836" defer></script>
 </body>
 </html>
