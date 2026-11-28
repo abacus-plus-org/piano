@@ -2464,16 +2464,18 @@ try {
     check("play: sheet has the sound controls and a Test switch, and the header is hidden",
       overlayOpen.soundInSheet === true && overlayOpen.testSwitch === true && overlayOpen.headerVisible === false,
       JSON.stringify({ soundInSheet: overlayOpen.soundInSheet, testSwitch: overlayOpen.testSwitch, headerVisible: overlayOpen.headerVisible }));
-    check("play: Wait choice is labelled Wait for Me",
-      overlayOpen.waitLabel === "Wait for Me", overlayOpen.waitLabel);
+    check("play: Wait choice is labelled Wait for me!",
+      overlayOpen.waitLabel === "Wait for me!", overlayOpen.waitLabel);
     const waitMap = await p.evaluate(() => {
       const pick = (v) => { document.querySelector('#play-wait-row input[value="' + v + '"]').click(); return window.__pfTest.play.state().wait; };
       const row = document.getElementById("play-wait-row");
       return { group: row.getAttribute("role") + ":" + row.getAttribute("aria-label"),
-        names: [...row.querySelectorAll("label")].map((l) => l.textContent.trim()).join(","), real: pick("real"), wait: pick("wait") };
+        names: [...row.querySelectorAll("label")].map((l) => l.textContent.trim()).join(","),
+        real: pick("real"), savedReal: localStorage.getItem("aplus.playwait.v1"), wait: pick("wait"), savedWait: localStorage.getItem("aplus.playwait.v1") };
     });
-    check("play: Wait for Me / Real Time toggle sets wait mode on and off",
-      waitMap.group === "radiogroup:Timing" && waitMap.names === "Wait for Me,Real Time" && waitMap.real === false && waitMap.wait === true,
+    check("play: Wait for me! / Real Time toggle sets wait mode on and off and saves the choice",
+      waitMap.group === "radiogroup:Timing" && waitMap.names === "Wait for me!,Real Time" && waitMap.real === false && waitMap.wait === true
+        && waitMap.savedReal === "real" && waitMap.savedWait === "wait",
       JSON.stringify(waitMap));
     const tempoLabel = await p.evaluate(() => {
       const input = document.getElementById("play-tempo");

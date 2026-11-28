@@ -2843,8 +2843,15 @@
     });
   }
   syncPlayMidi();
-  // Wait for Me / Real Time: either radio's change lands here; Wait for Me checked = wait.
-  document.getElementById("play-wait-row").addEventListener("change", function () { play.wait = pe.wait.checked; play.hit = {}; stopPlayback(); });
+  // Wait for me! / Real Time: either radio's change lands here; Wait for me! checked = wait. Saved like Display.
+  var PLAY_WAIT_STORE_KEY = "aplus.playwait.v1";
+  var waitRow = document.getElementById("play-wait-row");
+  try { if (localStorage.getItem(PLAY_WAIT_STORE_KEY) === "real") waitRow.querySelector('input[value="real"]').checked = true; } catch (e) {}
+  play.wait = pe.wait.checked;
+  waitRow.addEventListener("change", function () {
+    play.wait = pe.wait.checked; play.hit = {}; stopPlayback();
+    try { localStorage.setItem(PLAY_WAIT_STORE_KEY, play.wait ? "wait" : "real"); } catch (e) {}
+  });
 
   if (pe.keys) {
     var keysMode = playKeysMode();
