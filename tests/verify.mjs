@@ -2464,8 +2464,17 @@ try {
     check("play: sheet has the sound controls and a Test switch, and the header is hidden",
       overlayOpen.soundInSheet === true && overlayOpen.testSwitch === true && overlayOpen.headerVisible === false,
       JSON.stringify({ soundInSheet: overlayOpen.soundInSheet, testSwitch: overlayOpen.testSwitch, headerVisible: overlayOpen.headerVisible }));
-    check("play: Wait checkbox is labelled Wait for me!",
-      overlayOpen.waitLabel === "Wait for me!", overlayOpen.waitLabel);
+    check("play: Wait choice is labelled Wait for Me",
+      overlayOpen.waitLabel === "Wait for Me", overlayOpen.waitLabel);
+    const waitMap = await p.evaluate(() => {
+      const pick = (v) => { document.querySelector('#play-wait-row input[value="' + v + '"]').click(); return window.__pfTest.play.state().wait; };
+      const row = document.getElementById("play-wait-row");
+      return { group: row.getAttribute("role") + ":" + row.getAttribute("aria-label"),
+        names: [...row.querySelectorAll("label")].map((l) => l.textContent.trim()).join(","), real: pick("real"), wait: pick("wait") };
+    });
+    check("play: Wait for Me / Real Time toggle sets wait mode on and off",
+      waitMap.group === "radiogroup:Timing" && waitMap.names === "Wait for Me,Real Time" && waitMap.real === false && waitMap.wait === true,
+      JSON.stringify(waitMap));
     const tempoLabel = await p.evaluate(() => {
       const input = document.getElementById("play-tempo");
       const label = input.labels && input.labels[0];

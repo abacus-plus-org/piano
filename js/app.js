@@ -2843,7 +2843,8 @@
     });
   }
   syncPlayMidi();
-  pe.wait.addEventListener("change", function () { play.wait = pe.wait.checked; play.hit = {}; stopPlayback(); });
+  // Wait for Me / Real Time: either radio's change lands here; Wait for Me checked = wait.
+  document.getElementById("play-wait-row").addEventListener("change", function () { play.wait = pe.wait.checked; play.hit = {}; stopPlayback(); });
 
   if (pe.keys) {
     var keysMode = playKeysMode();
