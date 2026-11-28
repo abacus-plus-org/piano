@@ -421,7 +421,7 @@ button {
   min-width: 16px;
   height: auto;
   align-self: stretch;
-  background: linear-gradient(180deg, #fbf7f0 0%, var(--key-white) 70%, var(--key-white-edge) 100%);
+  background: linear-gradient(180deg, #f6f1e8 0%, #fbf8f2 35%, var(--key-white) 80%, #e3d8c6 93%, var(--key-white-edge) 100%);
   border-right: 1px solid #c9bba6;
   border-radius: 0 0 var(--wr, 3px) var(--wr, 3px);
   box-shadow: 0 3px 0 #b6a690, 0 8px 10px rgba(0, 0, 0, 0.25);
@@ -534,9 +534,10 @@ button {
   height: 100%;
   pointer-events: auto;
   z-index: 2;
-  background: linear-gradient(180deg, #3a332c 0%, var(--key-black-face) 18%, var(--key-black) 100%);
+  background: linear-gradient(180deg, #4a423a 0%, #332c26 40%, #1d1915 86%, #5a5148 88%, #2e2822 94%, #120f0c 100%);
   border-radius: 0 0 var(--br, 2px) var(--br, 2px);
-  box-shadow: 0 4px 0 #000, 0 6px 8px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 0 #000, 2px 6px 8px rgba(0, 0, 0, 0.4), -1px 6px 8px rgba(0, 0, 0, 0.3),
+    inset 1px 0 0 rgba(255, 255, 255, 0.07), inset -1px 0 0 rgba(0, 0, 0, 0.5);
   border: 1px solid #000;
   border-top: 0;
 }
@@ -1250,14 +1251,17 @@ body.mode-play .play-pause:not([hidden]) {
   outline-offset: 2px;
 }
 .key.next:not(.held)::after { opacity: 0.45; }
-/* Play: keys with a lit top face, shade toward the fallboard and a front edge. */
+/* Play: keys with a lit top face, shade toward the fallboard and a darker front lip. */
 body.mode-play .key.white {
-  background: linear-gradient(180deg, #cfc4b2 0%, #ece4d7 9%, #faf6ef 52%, #f3ede3 84%, #e6dccb 92%, #d3c6b0 100%);
+  background: linear-gradient(180deg, #cfc4b2 0%, #ece4d7 9%, #faf7f1 45%, #f2ece1 82%, #e2d7c4 90%, #d6c9b2 93%, #c4b59c 100%);
   box-shadow: inset 0 7px 7px -6px rgba(0, 0, 0, 0.35), 0 3px 0 #a89780, 0 8px 12px rgba(0, 0, 0, 0.35);
 }
+/* Black keys: lit top darkening toward the front, then a lighter bevel strip at the front edge;
+   their side shadows fall on the white keys. */
 body.mode-play .key.black, body.mode-play .key-silhouette {
-  background: linear-gradient(180deg, #1c1814 0%, #2e2822 12%, #3a332c 78%, #4a4239 86%, #16120f 88%, #0b0907 100%);
-  box-shadow: 0 3px 0 #000, 0 6px 9px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(180deg, #4a423a 0%, #342d27 35%, #1e1a16 84%, #5c534a 86.5%, #3a332c 92%, #0f0c0a 100%);
+  box-shadow: 0 3px 0 #000, 3px 6px 9px rgba(0, 0, 0, 0.42), -2px 6px 9px rgba(0, 0, 0, 0.32),
+    inset 1px 0 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(0, 0, 0, 0.55);
 }
 /* Play: the keys' bottom (with its front face) sits on the screen's bottom edge. */
 body.mode-play { padding-bottom: var(--safe-b); }
@@ -1308,8 +1312,8 @@ body.mode-play .kb-tilt .key.white {
   box-shadow: inset 0 8px 8px -6px rgba(0, 0, 0, 0.4), 0 6px 0 #c4b49a, 0 7px 0 #8e7e67, 0 12px 14px rgba(0, 0, 0, 0.45);
 }
 body.mode-play .kb-tilt .key.black, body.mode-play .kb-tilt .key-silhouette {
-  background: linear-gradient(180deg, #221d19 0%, #3a332c 60%, #4d453c 100%);
-  box-shadow: 0 7px 0 #0b0907, 0 8px 0 #000, 2px 9px 8px rgba(0, 0, 0, 0.55),
+  background: linear-gradient(180deg, #4d453c 0%, #362f29 45%, #221d19 90%, #5c534a 93%, #2e2822 100%);
+  box-shadow: 0 7px 0 #0b0907, 0 8px 0 #000, 3px 9px 9px rgba(0, 0, 0, 0.5), -2px 9px 9px rgba(0, 0, 0, 0.35),
     inset 1px 0 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(0, 0, 0, 0.6);
 }
 .key.next:not(.held) { box-shadow: inset 0 0 0 2px var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent); }
