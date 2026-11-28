@@ -2491,7 +2491,7 @@ try {
     });
     check("play: Display choice is a labelled group of five options in one row under the label, aligned with the sheet, Octave by default",
       keysRow.legend === "Display" && keysRow.values.join(",") === "octave,coctave,tight,plus,groups"
-        && keysRow.names.join(",") === "Octave,C octave,Tight,Plus one,Groups" && keysRow.checked.join(",") === "octave"
+        && keysRow.names.join(",") === "Octave,C Octave,Tight,Plus One,Groups" && keysRow.checked.join(",") === "octave"
         && keysRow.sameName && keysRow.leftAligned && keysRow.rightAligned && keysRow.oneRow,
       JSON.stringify(keysRow));
     const fsState = () => p.evaluate(() => {
