@@ -2490,8 +2490,8 @@ try {
         oneRow: labels.every((l) => Math.abs(mid(l.getBoundingClientRect()) - mid(last)) <= 1) && lr.bottom <= last.top };
     });
     check("play: Display choice is a labelled group of five options in one row under the label, aligned with the sheet, Octave by default",
-      keysRow.legend === "Display" && keysRow.values.join(",") === "octave,coctave,tight,plus,groups"
-        && keysRow.names.join(",") === "Octave,C Octave,Tight,Plus One,Groups" && keysRow.checked.join(",") === "octave"
+      keysRow.legend === "Display" && keysRow.values.join(",") === "tight,plus,groups,coctave,octave"
+        && keysRow.names.join(",") === "Tight,Plus One,Groups,C Octave,Octave" && keysRow.checked.join(",") === "octave"
         && keysRow.sameName && keysRow.leftAligned && keysRow.rightAligned && keysRow.oneRow,
       JSON.stringify(keysRow));
     const fsState = () => p.evaluate(() => {
