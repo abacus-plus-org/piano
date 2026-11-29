@@ -3243,8 +3243,8 @@ try {
     const fMax = await faceInfo();
     check("play: front-edge handle sits below the key-height handle, is labelled, and its face cannot grow past the back edge (min 48px playing surface)",
       f0.label === "Key front edge height" && f0.role === "slider" && f0.tab === 0
-        && f0.frontTop > f0.backTop && Math.abs(f0.face - 4) <= 0.5 && Math.abs(f0.black - 10) <= 0.1
-        && fUp.face > f0.face + 8 && Math.abs(fUp.black / fUp.white - 2.5) < 0.05
+        && f0.frontTop > f0.backTop && Math.abs(f0.face - 4) <= 0.5 && f0.black <= f0.white && Math.abs(f0.black - 4) <= 0.1
+        && fUp.face > f0.face + 8 && fUp.black <= fUp.white && Math.abs(fUp.black - fUp.white) < 0.05
         && Math.abs(fUp.keysTop - f0.keysTop) <= 8
         && fMax.face === fMax.max && fMax.face <= fMax.max && fMax.keysBottom - fMax.keysTop >= 48 - 1
         && fMax.hits === fMax.keys && fUp.hits === fUp.keys,

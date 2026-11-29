@@ -582,7 +582,7 @@
     var maxH;
     if (playMode) {
       // Play: fill the width for the song's range with real-looking keys
-      // (white key length 4.5x its width, black keys 62% as long), capped so
+      // (white key length 4.5x its width, black keys about two-thirds as long), capped so
       // the falling notes always get most of the height.
       // The keys' top edge is where the Key height handle puts it (default:
       // the height cap); the bottom sits on the screen's bottom edge.
@@ -2304,9 +2304,10 @@
   var PLAY_KEY_MIN_PX = 48;
   var KEY_HEIGHT_STORE_KEY = "aplus.keyheight.v1";
   var KEY_FACE_STORE_KEY = "aplus.keyface.v1";
-  var PLAY_FACE_WHITE = 4, PLAY_FACE_BLACK = 10, PLAY_FACE_MIN = 2, PLAY_FACE_PAD = 3;
+  var PLAY_FACE_WHITE = 4, PLAY_FACE_BLACK = 4, PLAY_FACE_MIN = 2, PLAY_FACE_PAD = 3;
   function facePad(f) { return Math.max(7, Math.round(f) + PLAY_FACE_PAD); }
-  function faceBlack(f) { return +(f * PLAY_FACE_BLACK / PLAY_FACE_WHITE).toFixed(1); }
+  // Black front faces stay short: never taller than the white face.
+  function faceBlack(f) { return +Math.max(PLAY_FACE_MIN, +f || 0).toFixed(1); }
   var LEAD_IN_BEATS = 3;     // notes fall this long before the first one reaches the keys
   var EARLY_BEATS = 0.25;    // a key pressed this close before its note still counts
   var RUNG_FILES = [["rh", "rh_midi"], ["roots", "roots_midi"], ["full", "full_midi"]];

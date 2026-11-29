@@ -1225,15 +1225,16 @@ body.mode-play .play-pause:not([hidden]) {
   outline-offset: 2px;
 }
 .key.next:not(.held)::after { opacity: 0.45; }
-/* Play: keys with a lit top face, shade toward the fallboard and a darker front lip. */
+/* Play: keys with a lit top face and shade toward the fallboard; the front of the
+   playing surface stays even so it meets the front face at a sharp line. */
 body.mode-play .key.white {
-  background: linear-gradient(180deg, #cfc4b2 0%, #ece4d7 9%, #faf7f1 45%, #f2ece1 82%, #e2d7c4 90%, #d6c9b2 93%, #c4b59c 100%);
+  background: linear-gradient(180deg, #cfc4b2 0%, #ece4d7 8%, #faf7f1 32%, #f3ece0 100%);
   box-shadow: inset 0 7px 7px -6px rgba(0, 0, 0, 0.35), 0 3px 0 #a89780, 0 8px 12px rgba(0, 0, 0, 0.35);
 }
 /* Black keys: lit top darkening toward the front, then a lighter bevel strip at the front edge;
    their side shadows fall on the white keys. */
 body.mode-play .key.black, body.mode-play .key-silhouette {
-  background: linear-gradient(180deg, #4a423a 0%, #342d27 35%, #1e1a16 84%, #5c534a 86.5%, #3a332c 92%, #0f0c0a 100%);
+  background: linear-gradient(180deg, #4a423a 0%, #342d27 40%, #221d19 100%);
   box-shadow: 0 3px 0 #000, 3px 6px 9px rgba(0, 0, 0, 0.42), -2px 6px 9px rgba(0, 0, 0, 0.32),
     inset 1px 0 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(0, 0, 0, 0.55);
 }
@@ -1281,26 +1282,29 @@ body.mode-play .key-height::after {
   pointer-events: none;
 }
 body.mode-play .key-height:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* Tilted keys (Play tilt > 0): front faces under the white keys, raised black keys. */
-/* Light from the upper left: lit left edges, shaded right edges. White keys have a thin front face,
-   black keys a taller one, so both read as solid blocks. */
+/* Tilted keys (Play tilt > 0): a short front-face slab under each key (black
+   faces are never taller than white). Light from the upper left. */
 body.mode-play .kb-tilt .key.white {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
   box-shadow: inset 0 8px 8px -6px rgba(0, 0, 0, 0.4), inset 1px 0 0 rgba(255, 255, 255, 0.7), inset -1px 0 0 rgba(0, 0, 0, 0.1),
     1px 10px 12px rgba(0, 0, 0, 0.45);
 }
+body.mode-play .kb-tilt .key.white.held {
+  background: linear-gradient(180deg, #c6bba8 0%, #e2d8ca 8%, #efe6d8 32%, #e6ddcf 100%);
+}
 body.mode-play .kb-tilt .key.black, body.mode-play .kb-tilt .key-silhouette {
-  background: linear-gradient(180deg, #4d453c 0%, #362f29 45%, #221d19 90%, #5c534a 93%, #2e2822 100%);
+  background: linear-gradient(180deg, #4d453c 0%, #362f29 50%, #221d19 100%);
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
   box-shadow: 3px 12px 9px rgba(0, 0, 0, 0.5), -2px 12px 9px rgba(0, 0, 0, 0.35),
     inset 1px 0 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(0, 0, 0, 0.6);
 }
-/* Front face is a slab under the key (not a box-shadow copy of the whole key,
-   which looked like a second key once the face was as tall as the key). A
-   pressed key paints the top of this slab in the surface color so the front
-   edge drops and the face shortens; the slab's bottom stays pinned. */
+body.mode-play .kb-tilt .key.black.held, body.mode-play .kb-tilt .key-silhouette.held {
+  background: linear-gradient(180deg, #3f3932 0%, #2c2621 50%, #1a1613 100%);
+}
+/* Front face slab: sharp 1px edge at the (possibly dropped) front of the top
+   surface; bottom of the face stays pinned. */
 body.mode-play .kb-tilt .key.white::before,
 body.mode-play .kb-tilt .key.black::before,
 body.mode-play .kb-tilt .key-silhouette::before {
@@ -1308,33 +1312,40 @@ body.mode-play .kb-tilt .key-silhouette::before {
   position: absolute;
   pointer-events: none;
   z-index: 0;
-  top: calc(100% - min(2px, var(--drop, 0px)));
+  top: 100%;
   background: linear-gradient(to bottom,
     var(--press-top) 0,
-    var(--press-top) calc(var(--drop, 0px) + min(2px, var(--drop, 0px))),
-    var(--press-face) calc(var(--drop, 0px) + min(2px, var(--drop, 0px))),
+    var(--press-top) var(--drop, 0px),
+    var(--press-edge) var(--drop, 0px),
+    var(--press-edge) calc(var(--drop, 0px) + 1px),
+    var(--press-face) calc(var(--drop, 0px) + 1px),
     var(--press-face) calc(100% - 1px),
     var(--press-lip) calc(100% - 1px));
 }
 body.mode-play .kb-tilt .key.white::before {
   left: 0;
   right: 0;
-  height: calc(var(--face, 4px) + min(2px, var(--drop, 0px)));
+  height: var(--face, 4px);
   border-radius: 0 0 var(--wr, 3px) var(--wr, 3px);
-  --press-top: #d6c9b2;
-  --press-face: #cdbea5;
-  --press-lip: #8e7e67;
+  --press-top: #f3ece0;
+  --press-edge: #8e7e67;
+  --press-face: #c4b598;
+  --press-lip: #8a7a62;
 }
+body.mode-play .kb-tilt .key.white.held::before { --press-top: #e6ddcf; }
 body.mode-play .kb-tilt .key.black::before,
 body.mode-play .kb-tilt .key-silhouette::before {
   left: -1px;
   right: -1px;
-  height: calc(var(--bface, 10px) + min(2px, var(--drop, 0px)));
+  height: var(--bface, 4px);
   border-radius: 0 0 var(--br, 2px) var(--br, 2px);
   --press-top: #221d19;
+  --press-edge: #000;
   --press-face: #15110e;
   --press-lip: #000;
 }
+body.mode-play .kb-tilt .key.black.held::before,
+body.mode-play .kb-tilt .key-silhouette.held::before { --press-top: #1a1613; }
 .key.next:not(.held) { box-shadow: inset 0 0 0 2px var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent); }
 
 @media (orientation: landscape) and (max-height: 540px) {
