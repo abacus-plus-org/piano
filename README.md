@@ -39,6 +39,7 @@ Also mention the browser and OS if anything fails (for example “Chrome on Grap
 - `index.html` — page structure
 - `css/style.css` — styles
 - `js/app.js` — MIDI input, on-screen keyboard, log
+- `js/vendor/three.min.js` — three.js r187 (MIT, see `js/vendor/LICENSE-three.txt`), vendored for the Play 3D keyboard; no CDN
 - `data/keyboards.json` — known MIDI keyboards: key count, key size (full-size, slim or mini), default range where a manual confirms it, and a pattern for the name each reports over USB, with sources. A matched keyboard sizes the on-screen keys right away; with only a key count the range is marked estimated and slides into place as notes are played.
 - `data/key-proportions.json` — measured or typical key dimensions (mm) and sources, used to draw white and black keys in the right proportions for the connected keyboard.
 - `tests/verify.mjs` — headless Chrome checks (needs puppeteer-core and a local server on port 8766)

@@ -690,7 +690,9 @@
         polys = playWhitePolys(playGeo, i, v);
       }
       applyPlayKeyShape(el, polys);
+      play3dApplyPress(+note, v);
     }
+    if (play3dActive()) play3dRequestRender();
     if (running) pressRaf = requestAnimationFrame(tickPress);
     else pressRaf = 0;
   }
@@ -704,6 +706,651 @@
     pressAnim[note] = { from: cur, to: target, t0: performance.now(), dur: target >= cur ? 20 : 80 };
     return true;
   }
+
+  var PLAY3D_DPR_CAP = 2;
+  var PLAY3D_GAP = 0.055;
+  var PLAY3D_WHITE_H = 0.72;
+  var PLAY3D_BLACK_RISE = 0.5;
+  var PLAY3D_MAX_DIP = 0.9;
+  var PLAY3D_MAX_ANGLE = Math.atan(PLAY3D_MAX_DIP * PLAY3D_WHITE_H / 4.5);
+  var play3d = null;
+
+  function play3dWebGLOk() {
+    try {
+      var c = document.createElement("canvas");
+      return !!(c.getContext("webgl2") || c.getContext("webgl") || c.getContext("experimental-webgl"));
+    } catch (e) { return false; }
+  }
+  function play3dSupported() {
+    return typeof THREE !== "undefined" && THREE.WebGLRenderer && play3dWebGLOk() && !(play3d && play3d.failed);
+  }
+  function play3dActive() { return !!(play3d && play3d.ready && play3d.renderer); }
+
+  function play3dDisposeKeys() {
+    if (!play3d || !play3d.scene) return;
+    var list = play3d.keyList || [];
+    var i, o, j;
+    for (i = 0; i < list.length; i++) {
+      o = list[i];
+      if (o.group && o.group.parent) o.group.parent.remove(o.group);
+      if (o.mesh) {
+        if (o.mesh.geometry && o.mesh.geometry.dispose) o.mesh.geometry.dispose();
+        if (o.mesh.material && o.mesh.material.dispose) o.mesh.material.dispose();
+      }
+    }
+    if (play3d.bed) {
+      if (play3d.bed.parent) play3d.bed.parent.remove(play3d.bed);
+      if (play3d.bed.geometry) play3d.bed.geometry.dispose();
+      if (play3d.bed.material) play3d.bed.material.dispose();
+      play3d.bed = null;
+    }
+    if (play3d.extras) {
+      for (j = 0; j < play3d.extras.length; j++) {
+        o = play3d.extras[j];
+        if (o.parent) o.parent.remove(o);
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) o.material.dispose();
+      }
+      play3d.extras = [];
+    }
+    play3d.keys = {};
+    play3d.keyList = [];
+    play3d.silhouettes = [];
+  }
+
+  function play3dDispose() {
+    if (!play3d) return;
+    play3d.ready = false;
+    if (play3d.raf) { cancelAnimationFrame(play3d.raf); play3d.raf = 0; }
+    play3dDisposeKeys();
+    if (play3d.renderer) {
+      try { play3d.renderer.dispose(); } catch (e) {}
+      play3d.renderer = null;
+    }
+    if (play3d.canvas && play3d.canvas.parentNode) play3d.canvas.parentNode.removeChild(play3d.canvas);
+    play3d = null;
+  }
+
+  function play3dRequestRender() {
+    if (!play3dActive()) return;
+    if (play3d.raf) return;
+    play3d.raf = requestAnimationFrame(function () {
+      play3d.raf = 0;
+      play3dRender();
+    });
+  }
+
+  function play3dRender() {
+    if (!play3dActive()) return;
+    if (play3d.focusNote != null) play3dApplyFill(play3d.focusNote);
+    play3d.renderer.render(play3d.scene, play3d.camera);
+    play3dDrawLabels();
+  }
+
+  function play3dDrawLabels() {
+    var cv = play3d.labelCanvas, ctx, i, rec, p, r, dpr, w, h, name;
+    if (!cv || !play3d.camera) return;
+    r = play3d.canvas.getBoundingClientRect();
+    dpr = play3d.dpr || 1;
+    w = Math.max(1, Math.round(r.width * dpr));
+    h = Math.max(1, Math.round(r.height * dpr));
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    cv.style.width = r.width + "px";
+    cv.style.height = r.height + "px";
+    ctx = cv.getContext("2d");
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.font = "600 " + Math.round(11 * dpr) + "px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "bottom";
+    for (i = 0; i < (play3d.keyList || []).length; i++) {
+      rec = play3d.keyList[i];
+      if (!rec || rec.black || rec.sil || rec.note % 12 !== 0) continue;
+      p = play3dProject(play3dKx(rec.labelX), rec.labelY, rec.labelZ);
+      if (!p) continue;
+      name = noteName(rec.note);
+      ctx.fillStyle = rec.el && rec.el.classList.contains("held") ? "#5a4030" : "rgba(90,70,50,0.72)";
+      ctx.fillText(name, p.x * dpr, p.y * dpr - 6 * dpr);
+    }
+  }
+
+  function play3dProject(x, y, z) {
+    if (!play3dActive()) return null;
+    var v = play3d._v || (play3d._v = new THREE.Vector3());
+    var r = play3d.canvas.getBoundingClientRect();
+    v.set(x, y, z).project(play3d.camera);
+    if (!isFinite(v.x) || !isFinite(v.y)) return null;
+    return { x: (v.x + 1) * 0.5 * r.width, y: (1 - v.y) * 0.5 * r.height, ndcZ: v.z,
+      clientX: r.left + (v.x + 1) * 0.5 * r.width, clientY: r.top + (1 - v.y) * 0.5 * r.height };
+  }
+
+  function play3dColorFor(rec) {
+    var el = rec.el, held = el && el.classList.contains("held");
+    var next = el && el.classList.contains("next") && !held;
+    var sus = el && el.classList.contains("sustained") && !held;
+    var focus = play3d && play3d.focusNote === rec.note && !rec.sil;
+    if (rec.black || rec.sil) {
+      if (next) return 0x5a4630;
+      if (held) return 0x1a1613;
+      return rec.sil ? 0x221d19 : 0x2a2420;
+    }
+    if (next) return 0xf0d29a;
+    if (held) return 0xd4c4ae;
+    if (sus) return 0xe8d5b0;
+    if (focus) return 0xf7f1e6;
+    return 0xf3ece0;
+  }
+
+  function play3dApplyFill(note) {
+    if (!play3dActive()) return;
+    var rec = play3d.keys[note];
+    if (!rec || !rec.mesh) return;
+    rec.mesh.material.color.setHex(play3dColorFor(rec));
+    rec.mesh.material.emissive.setHex(rec.el && rec.el.classList.contains("next") && !rec.el.classList.contains("held") ? 0x3a2208 : 0x000000);
+    rec.mesh.material.emissiveIntensity = rec.el && rec.el.classList.contains("next") && !rec.el.classList.contains("held") ? 0.18 : 0;
+  }
+
+  function play3dApplyPress(note, drop) {
+    if (!play3dActive()) return;
+    var rec = play3d.keys[note];
+    if (!rec || rec.sil || !rec.group) return;
+    var face = rec.black ? (playGeo ? playGeo.bface : 4) : (playGeo ? playGeo.face : 3);
+    var depth = face > 0 ? Math.max(0, drop) / face : 0;
+    if (depth > 1) depth = 1;
+    rec.group.rotation.x = depth * PLAY3D_MAX_ANGLE;
+  }
+
+  function play3dHitTest(clientX, clientY) {
+    if (!play3dActive()) {
+      var el = document.elementFromPoint(clientX, clientY);
+      var got = el && el.closest && el.closest("#keyboard .key");
+      if (!got || got.classList.contains("key-silhouette")) return null;
+      var n = +got.dataset.note;
+      return isFinite(n) ? n : null;
+    }
+    var r = play3d.canvas.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return null;
+    var ndc = play3d._ndc || (play3d._ndc = new THREE.Vector2());
+    ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    play3d.raycaster.setFromCamera(ndc, play3d.camera);
+    var hits = play3d.raycaster.intersectObjects(play3d.hitMeshes, false);
+    var i, rec;
+    for (i = 0; i < hits.length; i++) {
+      rec = hits[i].object && hits[i].object.userData;
+      if (rec && rec.playable && rec.note != null) return rec.note;
+    }
+    return null;
+  }
+
+  // Solve camera so back-top, front-top and front-bottom land on the handle lines
+  // and the front of the keyboard fills the canvas width.
+  function play3dSolveCamera(camera, cssW, cssH, world, keyH, face) {
+    var thick = world.thick, len = world.len, halfW = world.halfW;
+    var v = new THREE.Vector3();
+    function apply(cy, cz, pitch, fov) {
+      camera.fov = fov;
+      camera.aspect = cssW / Math.max(1, cssH);
+      camera.near = 0.08;
+      camera.far = 60;
+      camera.position.set(0, cy, cz);
+      camera.rotation.order = "YXZ";
+      camera.rotation.set(-pitch, 0, 0);
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
+    }
+    function sy(x, y, z) {
+      v.set(x, y, z).project(camera);
+      return (1 - v.y) * 0.5 * cssH;
+    }
+    function sx(x, y, z) {
+      v.set(x, y, z).project(camera);
+      return (v.x + 1) * 0.5 * cssW;
+    }
+    function inFront(cy, cz, pitch) {
+      // Camera looks along local -Z after rotation.x = -pitch.
+      var s = Math.sin(pitch), c = Math.cos(pitch);
+      function depth(y, z) {
+        var dy = y - cy, dz = z - cz;
+        // camera-space z (three.js): more negative is farther in front when looking -Z
+        // after Rx(-pitch): csZ = dy * sin(pitch) + dz * cos(pitch)
+        return dy * s + dz * c;
+      }
+      return depth(thick, -len) < -0.05 && depth(thick, 0) < -0.05 && depth(0, 0) < -0.05;
+    }
+    function resid(cy, cz, pitch, fov) {
+      if (!(cy > 0.15) || !(cz > 0.08) || pitch <= 0.05 || pitch >= 1.45 || fov < 14 || fov > 80 || !inFront(cy, cz, pitch)) {
+        return { bad: true, r: [1e6, 1e6, 1e6], e: 1e12 };
+      }
+      apply(cy, cz, pitch, fov);
+      var r = [sy(0, thick, -len), sy(0, thick, 0) - keyH, sy(0, 0, 0) - (keyH + face)];
+      if (!isFinite(r[0] + r[1] + r[2])) return { bad: true, r: r, e: 1e12 };
+      return { bad: false, r: r, e: r[0] * r[0] + r[1] * r[1] + r[2] * r[2] };
+    }
+    function solve3(J, r) {
+      var a = J[0], b = J[1], c = J[2], d = J[3], e = J[4], f = J[5], g = J[6], h = J[7], i = J[8];
+      var D = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+      if (Math.abs(D) < 1e-12) return null;
+      var n0 = -r[0], n1 = -r[1], n2 = -r[2];
+      return [
+        (n0 * (e * i - f * h) - b * (n1 * i - f * n2) + c * (n1 * h - e * n2)) / D,
+        (a * (n1 * i - f * n2) - n0 * (d * i - f * g) + c * (d * n2 - n1 * g)) / D,
+        (a * (e * n2 - n1 * h) - b * (d * n2 - n1 * g) + n0 * (d * h - e * g)) / D
+      ];
+    }
+    function refine(cy, cz, pitch, fov) {
+      var cur = resid(cy, cz, pitch, fov), it, epsY = 1e-3, epsP = 4e-4, J, d, next, step, k;
+      if (cur.bad) return cur;
+      for (it = 0; it < 18; it++) {
+        if (cur.e < 1e-3) break;
+        J = [];
+        var rcy = resid(cy + epsY, cz, pitch, fov);
+        var rcz = resid(cy, cz + epsY, pitch, fov);
+        var rp = resid(cy, cz, pitch + epsP, fov);
+        if (rcy.bad || rcz.bad || rp.bad) break;
+        J = [
+          (rcy.r[0] - cur.r[0]) / epsY, (rcz.r[0] - cur.r[0]) / epsY, (rp.r[0] - cur.r[0]) / epsP,
+          (rcy.r[1] - cur.r[1]) / epsY, (rcz.r[1] - cur.r[1]) / epsY, (rp.r[1] - cur.r[1]) / epsP,
+          (rcy.r[2] - cur.r[2]) / epsY, (rcz.r[2] - cur.r[2]) / epsY, (rp.r[2] - cur.r[2]) / epsP
+        ];
+        d = solve3(J, cur.r);
+        if (!d) break;
+        step = 1;
+        next = cur;
+        for (k = 0; k < 6; k++) {
+          var trial = resid(cy + d[0] * step, cz + d[1] * step, pitch + d[2] * step, fov);
+          if (!trial.bad && trial.e < next.e) { next = trial; cy += d[0] * step; cz += d[1] * step; pitch += d[2] * step; break; }
+          step *= 0.5;
+        }
+        if (next.e >= cur.e - 1e-8) break;
+        cur = next;
+        cur.cy = cy; cur.cz = cz; cur.pitch = pitch; cur.fov = fov;
+      }
+      cur.cy = cy; cur.cz = cz; cur.pitch = pitch; cur.fov = fov;
+      return cur;
+    }
+    var best = { e: 1e12 }, starts = [], fi, pi, yi, zi, fov, pitch, cy, cz, got;
+    var fovs = [22, 26, 30, 34, 38, 42, 48, 54, 62];
+    var faceRatio = face / Math.max(1, keyH + face);
+    // High, steep camera for a short face; lower and flatter for a tall face.
+    var guessPitch = Math.max(0.2, Math.min(1.25, 1.2 - faceRatio * 1.5));
+    var guessCy = thick + 1.2 + (1 - faceRatio) * 6;
+    var guessCz = 1.4 + faceRatio * 7;
+    for (fi = 0; fi < fovs.length; fi++) {
+      fov = fovs[fi];
+      for (pi = -2; pi <= 2; pi++) {
+        pitch = Math.max(0.12, Math.min(1.35, guessPitch + pi * 0.16));
+        for (yi = -2; yi <= 2; yi++) {
+          cy = Math.max(thick + 0.2, guessCy * (1 + yi * 0.28));
+          for (zi = -2; zi <= 2; zi++) {
+            cz = Math.max(0.3, guessCz * (1 + zi * 0.3));
+            starts.push([cy, cz, pitch, fov]);
+          }
+        }
+      }
+    }
+    // A few extra wide nets
+    var extraP = [0.25, 0.45, 0.7, 0.95, 1.15], extraY = [1.2, 2.5, 4, 6, 9], extraZ = [1, 2.5, 4.5, 7, 10];
+    for (fi = 0; fi < fovs.length; fi += 2) {
+      for (pi = 0; pi < extraP.length; pi++) {
+        for (yi = 0; yi < extraY.length; yi++) {
+          for (zi = 0; zi < extraZ.length; zi++) starts.push([extraY[yi], extraZ[zi], extraP[pi], fovs[fi]]);
+        }
+      }
+    }
+    for (fi = 0; fi < starts.length; fi++) {
+      got = refine(starts[fi][0], starts[fi][1], starts[fi][2], starts[fi][3]);
+      if (!got.bad && got.e < best.e) best = got;
+      if (best.e < 0.05) break;
+    }
+    // Among near-best Y fits, prefer the FOV whose projected front width is closest to cssW.
+    if (best.e < 400) {
+      var prefer = best, widthScore = 1e12, werr;
+      for (fi = 0; fi < fovs.length; fi++) {
+        got = refine(best.cy, best.cz, best.pitch, fovs[fi]);
+        if (got.bad || got.e > Math.max(4, best.e * 2 + 2)) continue;
+        apply(got.cy, got.cz, got.pitch, got.fov);
+        werr = Math.abs((sx(halfW, thick, 0) - sx(-halfW, thick, 0)) - cssW);
+        if (got.e + werr * werr * 0.15 < (prefer.e || 0) + widthScore * 0.15) {
+          prefer = got;
+          widthScore = werr;
+        }
+      }
+      best = prefer;
+    }
+    apply(best.cy, best.cz, best.pitch, best.fov);
+    var back = sy(0, thick, -len), front = sy(0, thick, 0), bot = sy(0, 0, 0);
+    var l2 = sx(-halfW, thick, 0), r2 = sx(halfW, thick, 0);
+    return {
+      y: best.cy, z: best.cz, pitch: best.pitch, fov: best.fov, err: best.e,
+      backErr: back, frontErr: front - keyH, bottomErr: bot - (keyH + face),
+      widthErr: (r2 - l2) - cssW
+    };
+  }
+
+  function play3dBindCanvas(canvas) {
+    if (canvas._pf3dBound) return;
+    canvas._pf3dBound = true;
+    canvas.addEventListener("pointerdown", function (e) {
+      if (e.button != null && e.button !== 0) return;
+      if (!play3dActive()) return;
+      var note = play3dHitTest(e.clientX, e.clientY);
+      if (note == null) return;
+      e.preventDefault();
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+      if (!play3d.pointers) play3d.pointers = {};
+      play3d.pointers[e.pointerId] = note;
+      noteOn(note, 80, 1, "touch");
+      logMessage([0x90, note, 80], performance.now(), "touch");
+    });
+    function releasePtr(e) {
+      if (!play3d || !play3d.pointers) return;
+      var note = play3d.pointers[e.pointerId];
+      if (note == null) return;
+      e.preventDefault();
+      delete play3d.pointers[e.pointerId];
+      noteOff(note, 0, 1, "touch");
+      logMessage([0x80, note, 0], performance.now(), "touch");
+    }
+    canvas.addEventListener("pointerup", releasePtr);
+    canvas.addEventListener("pointercancel", releasePtr);
+  }
+
+  function play3dBuild(kb, geo, opts) {
+    var cssW = geo.viewW, cssH = geo.yBottom;
+    var N = geo.whiteCount, whites = geo.whites, blackRatio = geo.blackRatio, blackLen = geo.blackLen;
+    var unit = 1, gap = PLAY3D_GAP, whiteW = unit - gap;
+    var halfW = N * unit / 2;
+    var whiteLen = PLAY_KEY_RATIO, whiteH = PLAY3D_WHITE_H;
+    var blackW = blackRatio * unit * 0.96;
+    var blackLenW = blackLen * whiteLen;
+    var blackH = whiteH + PLAY3D_BLACK_RISE;
+    var world = { thick: whiteH, len: whiteLen, halfW: halfW, blackH: blackH, blackLen: blackLenW };
+    var dpr = Math.min(window.devicePixelRatio || 1, PLAY3D_DPR_CAP);
+    var canvas, label, renderer, scene, camera, i, n, rec, mesh, group, mat, geoBox, xCenter, x0;
+    var range, whiteIndex, keysM;
+
+    if (!play3d || !play3d.renderer) {
+      canvas = document.createElement("canvas");
+      canvas.className = "kb-3d-canvas";
+      canvas.setAttribute("aria-hidden", "true");
+      label = document.createElement("canvas");
+      label.className = "kb-3d-labels";
+      label.setAttribute("aria-hidden", "true");
+      renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true, powerPreference: "default" });
+      renderer.setClearColor(0x000000, 0);
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(36, cssW / Math.max(1, cssH), 0.08, 60);
+      scene.add(new THREE.AmbientLight(0xfff4e8, 0.72));
+      var keyLight = new THREE.DirectionalLight(0xfff6e8, 1.25);
+      keyLight.position.set(-4.2, 7.5, 5.5);
+      scene.add(keyLight);
+      var fill = new THREE.DirectionalLight(0xe8f0ff, 0.28);
+      fill.position.set(4.5, 3.2, 3.5);
+      scene.add(fill);
+      var bounce = new THREE.DirectionalLight(0xffe8cc, 0.16);
+      bounce.position.set(0.2, 1.2, -4);
+      scene.add(bounce);
+      play3d = {
+        canvas: canvas, labelCanvas: label, renderer: renderer, scene: scene, camera: camera,
+        raycaster: new THREE.Raycaster(), keys: {}, keyList: [], hitMeshes: [], silhouettes: [],
+        extras: [], ready: false, raf: 0, pointers: {}, dpr: dpr, failed: false, lastFit: null,
+        world: world, focusNote: null
+      };
+      play3d.rig = new THREE.Group();
+      scene.add(play3d.rig);
+      play3dBindCanvas(canvas);
+      kb.addEventListener("focusin", function (e) {
+        var k = e.target && e.target.closest && e.target.closest("#keyboard .key");
+        play3d.focusNote = k && !k.classList.contains("key-silhouette") ? +k.dataset.note : null;
+        play3dRequestRender();
+      });
+      kb.addEventListener("focusout", function () {
+        setTimeout(function () {
+          var a = document.activeElement;
+          if (!a || !kb.contains(a) || !a.classList || !a.classList.contains("key")) {
+            if (play3d) play3d.focusNote = null;
+            play3dRequestRender();
+          }
+        }, 0);
+      });
+    } else {
+      canvas = play3d.canvas;
+      label = play3d.labelCanvas;
+      renderer = play3d.renderer;
+      scene = play3d.scene;
+      camera = play3d.camera;
+      play3dDisposeKeys();
+      play3d.hitMeshes = [];
+      play3d.world = world;
+      if (!play3d.rig) { play3d.rig = new THREE.Group(); scene.add(play3d.rig); }
+      play3d.rig.scale.set(1, 1, 1);
+    }
+    if (canvas.parentNode !== kb) kb.appendChild(canvas);
+    if (label.parentNode !== kb) kb.appendChild(label);
+    play3d.dpr = dpr;
+    renderer.setPixelRatio(dpr);
+    renderer.setSize(cssW, cssH, true);
+    canvas.style.width = cssW + "px";
+    canvas.style.height = cssH + "px";
+    label.style.width = cssW + "px";
+    label.style.height = cssH + "px";
+
+    // Keybed so gaps read as a piano, not empty space.
+    var bed = new THREE.Mesh(
+      new THREE.BoxGeometry(N * unit + 0.18, 0.1, whiteLen + 0.22),
+      new THREE.MeshStandardMaterial({ color: 0x1a1511, roughness: 0.82, metalness: 0.04 })
+    );
+    bed.position.set(0, -0.05, -whiteLen / 2 - 0.02);
+    bed.receiveShadow = false;
+    play3d.rig.add(bed);
+    play3d.bed = bed;
+
+    function makeMat(hex, rough) {
+      return new THREE.MeshStandardMaterial({
+        color: hex, roughness: rough, metalness: 0.06, envMapIntensity: 0
+      });
+    }
+
+    x0 = -halfW;
+    function addKey(note, cls, isBlack, silSide, boundary) {
+      var w, len, h, pivotZ, meshZ, meshY, meshX;
+      var el = keyEl(note);
+      if (isBlack) {
+        w = silSide ? blackW / 2 : blackW;
+        len = blackLenW;
+        h = blackH;
+        pivotZ = -whiteLen;
+        meshZ = len / 2;
+        meshY = h / 2;
+        meshX = silSide === "left" ? w / 2 : (silSide === "right" ? -w / 2 : 0);
+        xCenter = x0 + boundary * unit;
+      } else {
+        w = whiteW;
+        len = whiteLen;
+        h = whiteH;
+        pivotZ = -whiteLen;
+        meshZ = len / 2;
+        meshY = h / 2;
+        meshX = 0;
+        xCenter = x0 + (boundary + 0.5) * unit;
+      }
+      group = new THREE.Group();
+      group.position.set(xCenter, 0, pivotZ);
+      geoBox = new THREE.BoxGeometry(w, h, len);
+      mat = makeMat(isBlack || silSide ? 0x2a2420 : 0xf3ece0, isBlack || silSide ? 0.42 : 0.48);
+      mesh = new THREE.Mesh(geoBox, mat);
+      mesh.position.set(meshX, meshY, meshZ);
+      mesh.castShadow = false;
+      rec = {
+        note: note, black: !!isBlack, sil: !!silSide, side: silSide || null, boundary: boundary,
+        group: group, mesh: mesh, el: el, playable: !silSide,
+        x: xCenter, w: w, len: len, h: h,
+        labelX: xCenter, labelY: whiteH + 0.02, labelZ: -0.18
+      };
+      mesh.userData = rec;
+      group.add(mesh);
+      play3d.rig.add(group);
+      play3d.keys[note] = rec;
+      play3d.keyList.push(rec);
+      if (!silSide) play3d.hitMeshes.push(mesh);
+      else play3d.silhouettes.push(rec);
+      play3dApplyFill(note);
+      play3dApplyPress(note, playKeyDrop(note, !!isBlack));
+      return rec;
+    }
+
+    for (i = 0; i < whites.length; i++) addKey(whites[i], "white", false, null, i);
+    range = displayedRange();
+    whiteIndex = 0;
+    for (n = range.low; n <= range.high; n++) {
+      if (!isBlack(n)) { whiteIndex++; continue; }
+      addKey(n, "black", true, null, whiteIndex);
+    }
+    keysM = playKeysMode();
+    if (playKeyEdges(keysM)) {
+      if (range.low - 1 >= 0 && isBlack(range.low - 1)) addKey(range.low - 1, "sil", true, "left", 0);
+      if (range.high + 1 <= 127 && isBlack(range.high + 1)) addKey(range.high + 1, "sil", true, "right", N);
+    }
+
+    play3d.lastFit = play3dSolveCamera(camera, cssW, cssH, world, geo.keyH, geo.face);
+    // Y fit can leave the front wider than the screen; scale only X so every key stays in view
+    // without disturbing the handle lines.
+    var projW = cssW + (play3d.lastFit && play3d.lastFit.widthErr || 0);
+    var scaleX = projW > 1 ? cssW / projW : 1;
+    play3d.scaleX = scaleX;
+    play3d.rig.scale.set(scaleX, 1, 1);
+    play3d.rig.updateMatrixWorld(true);
+    if (play3d.lastFit) play3d.lastFit.widthErr = 0;
+    play3dMeasure(geo, world);
+    play3d.ready = true;
+    play3dRender();
+  }
+
+  function play3dKx(x) { return x * (play3d && play3d.scaleX ? play3d.scaleX : 1); }
+  function play3dMeasure(geo, world) {
+    if (!play3d || !play3d.camera) return;
+    var halfW = world.halfW, thick = world.thick, len = world.len;
+    var backL = play3dProject(play3dKx(-halfW), thick, -len);
+    var backR = play3dProject(play3dKx(halfW), thick, -len);
+    var frontL = play3dProject(play3dKx(-halfW), thick, 0);
+    var frontR = play3dProject(play3dKx(halfW), thick, 0);
+    var botL = play3dProject(play3dKx(-halfW), 0, 0);
+    var botR = play3dProject(play3dKx(halfW), 0, 0);
+    var blackFront = play3dProject(0, thick, -(len - world.blackLen));
+    if (backL && backR) geo.wBack = Math.abs(backR.x - backL.x);
+    if (frontL && frontR) geo.wFront = Math.abs(frontR.x - frontL.x);
+    if (botL && botR) geo.wBottom = Math.abs(botR.x - botL.x);
+    if (blackFront) geo.yBlack = blackFront.y;
+    play3d.screenBack = {};
+    var i, rec, l, rgt, c, fL, fR, tC, faceC;
+    for (i = 0; i < (play3d.keyList || []).length; i++) {
+      rec = play3d.keyList[i];
+      l = play3dProject(play3dKx(rec.x - rec.w / 2), rec.black ? world.thick : thick, rec.black ? -len : -len);
+      rgt = play3dProject(play3dKx(rec.x + rec.w / 2), rec.black ? world.thick : thick, -len);
+      c = play3dProject(play3dKx(rec.x), rec.black ? rec.h : thick, -len);
+      if (c) play3d.screenBack[rec.note] = { x: c.x, l: l ? l.x : c.x, r: rgt ? rgt.x : c.x, clientX: c.clientX, clientY: c.clientY };
+      rec.proj = rec.proj || {};
+      rec.proj.back = c;
+      rec.proj.top = play3dProject(play3dKx(rec.x), rec.h, rec.black ? -(len - rec.len / 2) : -len / 2);
+      rec.proj.face = play3dProject(play3dKx(rec.x), rec.h / 2, rec.black ? -(len - rec.len) : 0);
+      rec.proj.frontTop = play3dProject(play3dKx(rec.x), rec.h, rec.black ? -(len - rec.len) : 0);
+    }
+  }
+
+  function play3dCameraInfo() {
+    if (!play3dActive()) return null;
+    var f = play3d.lastFit || {};
+    return {
+      y: f.y, z: f.z, pitch: f.pitch, pitchDeg: f.pitch * 180 / Math.PI, fov: f.fov,
+      maxPressDeg: PLAY3D_MAX_ANGLE * 180 / Math.PI, dpr: play3d.dpr,
+      backErr: f.backErr, frontErr: f.frontErr, bottomErr: f.bottomErr, widthErr: f.widthErr, err: f.err
+    };
+  }
+
+  function play3dHandleMap() {
+    if (!play3dActive() || !playGeo) return null;
+    var geo = playGeo, world = play3d.world;
+    var cssW = geo.viewW, cssH = geo.yBottom;
+    var cam = new THREE.PerspectiveCamera(36, cssW / Math.max(1, cssH), 0.08, 60);
+    var a = play3dSolveCamera(cam, cssW, cssH, world, geo.keyH, geo.face);
+    var taller = Math.min(geo.face + 24, Math.max(geo.face + 8, (playFaceH && playFaceH.max) || geo.face + 24));
+    var b = play3dSolveCamera(cam, cssW, cssH, world, geo.keyH, taller);
+    // Restore the live camera after the scratch solves.
+    if (play3d.lastFit) play3dSolveCamera(play3d.camera, cssW, cssH, world, geo.keyH, geo.face);
+    return {
+      faceA: geo.face, faceB: taller, yA: a.y, yB: b.y, pitchA: a.pitch, pitchB: b.pitch,
+      lowerHandleLowersCamera: b.y < a.y - 0.02,
+      a: a, b: b
+    };
+  }
+
+  function play3dPressAngle(vel) { return keyPressDepth(vel) * PLAY3D_MAX_ANGLE; }
+
+  function play3dGeometryOverlay(out) {
+    if (!play3dActive() || !playGeo) return out;
+    var kb = els.keyboard.getBoundingClientRect();
+    var rec, n, top, face, back, drop;
+    out.renderer = "3d";
+    out.maxPressDeg = PLAY3D_MAX_ANGLE * 180 / Math.PI;
+    for (n in play3d.keys) {
+      if (!Object.prototype.hasOwnProperty.call(play3d.keys, n)) continue;
+      rec = play3d.keys[n];
+      if (rec.sil) continue;
+      drop = playKeyDrop(+n, rec.black);
+      // Reproject the current (possibly rotated) mesh front and top.
+      // Sample points on the visible surface: white-key tops are sampled in front of
+      // the black keys (mid-length sits under them). Black fronts are inset so the
+      // ray hits the mesh, not the white in front of it.
+      var localFrontTop = new THREE.Vector3(0, rec.h / 2, rec.len / 2 - 0.04);
+      var localTop = rec.black
+        ? new THREE.Vector3(0, rec.h / 2, 0)
+        : new THREE.Vector3(0, rec.h / 2, rec.len * 0.31);
+      var localBack = new THREE.Vector3(0, rec.h / 2, -rec.len / 2);
+      var localFace = rec.black
+        ? new THREE.Vector3(0, rec.h / 2 - 0.04, rec.len / 2 - 0.05)
+        : new THREE.Vector3(0, 0.02, rec.len / 2 - 0.03);
+      var ft = rec.mesh.localToWorld(localFrontTop.clone());
+      var tp = rec.mesh.localToWorld(localTop.clone());
+      var bk = rec.mesh.localToWorld(localBack.clone());
+      var fc = rec.mesh.localToWorld(localFace.clone());
+      function toScr(v) {
+        var p = play3dProject(v.x, v.y, v.z);
+        return p ? { x: p.clientX, y: p.clientY, px: p.x, py: p.y } : { x: 0, y: 0, px: 0, py: 0 };
+      }
+      var sTop = toScr(tp), sFace = toScr(fc), sBack = toScr(bk), sFront = toScr(ft);
+      if (!out.keys[+n]) out.keys[+n] = { black: rec.black };
+      var k = out.keys[+n];
+      k.drop = drop;
+      k.yFront = sFront.py;
+      k.cxTop = sTop.px; k.cyTop = sTop.py;
+      k.cxFace = sFace.px; k.cyFace = sFace.py;
+      k.cxBack = sBack.px;
+      k.screenTop = { x: sTop.x, y: sTop.y };
+      k.screenFace = { x: sFace.x, y: sFace.y };
+      k.screenBack = { x: sBack.x, y: sBack.y };
+      if (rec.black) {
+        var fl = rec.mesh.localToWorld(new THREE.Vector3(-rec.w / 2, rec.h / 2, rec.len / 2));
+        var fr = rec.mesh.localToWorld(new THREE.Vector3(rec.w / 2, rec.h / 2, rec.len / 2));
+        var pl = play3dProject(fl.x, fl.y, fl.z), pr = play3dProject(fr.x, fr.y, fr.z);
+        k.wFront = pl && pr ? Math.abs(pr.x - pl.x) : rec.w;
+        k.boundary = rec.boundary;
+      }
+    }
+    out.silhouettes = (play3d.silhouettes || []).map(function (rec) {
+      var fl = rec.mesh.localToWorld(new THREE.Vector3(-rec.w / 2, rec.h / 2, rec.len / 2));
+      var fr = rec.mesh.localToWorld(new THREE.Vector3(rec.w / 2, rec.h / 2, rec.len / 2));
+      var pl = play3dProject(fl.x, fl.y, fl.z), pr = play3dProject(fr.x, fr.y, fr.z);
+      var el = rec.el;
+      return {
+        note: rec.note, side: rec.side,
+        wFront: pl && pr ? Math.abs(pr.x - pl.x) : rec.w,
+        hidden: el ? el.getAttribute("aria-hidden") : "true",
+        pointerEvents: "none"
+      };
+    });
+    return out;
+  }
+
 
   function buildPlayKeyboard(kb, opts) {
     var whites = opts.whites, N = opts.whiteCount, prop = opts.prop, face = opts.face, pad = opts.pad;
@@ -813,6 +1460,19 @@
       });
     }
     kb.appendChild(svg);
+    kb.classList.remove("kb-3d");
+    if (play3dSupported()) {
+      try {
+        play3dBuild(kb, geo, opts);
+        kb.classList.add("kb-3d");
+      } catch (err) {
+        if (play3d) play3d.failed = true;
+        try { play3dDispose(); } catch (e2) {}
+        kb.classList.remove("kb-3d");
+      }
+    } else {
+      play3dDispose();
+    }
   }
 
   function buildKeyboard() {
@@ -899,6 +1559,8 @@
     }
     playGeo = null;
     kb.classList.remove("kb-geo");
+    kb.classList.remove("kb-3d");
+    play3dDispose();
     kb.style.width = width + "px";
     kb.style.height = Math.round(height) + "px";
     kb.style.margin = "0 auto";
@@ -1047,6 +1709,8 @@
       top.setAttribute("fill", next ? "url(#pf-wtn)" : (held ? "url(#pf-wth)" : (sus ? "url(#pf-wts)" : "url(#pf-wt)")));
       if (face) face.setAttribute("fill", "url(#pf-wf)");
     }
+    play3dApplyFill(+el.dataset.note);
+    play3dRequestRender();
   }
   function setKeyVisual(note) {
     var el = keyEl(note);
@@ -1078,6 +1742,8 @@
           polys = playWhitePolys(playGeo, i, target);
         }
         applyPlayKeyShape(el, polys);
+        play3dApplyPress(note, target);
+        play3dRequestRender();
       }
     } else {
       el.style.setProperty("--drop", target.toFixed(1) + "px");
@@ -3435,6 +4101,12 @@
       keyFace: function () { return { now: playFaceH.now, min: playFaceH.min, max: playFaceH.max, white: playFaceH.white, black: playFaceH.black }; },
       pressDepth: function (vel) { return keyPressDepth(vel); },
       pressDrop: function (vel, face) { return keyPressDrop(vel, face); },
+      pressAngle: function (vel) { return play3dPressAngle(vel); },
+      maxPressAngle: function () { return PLAY3D_MAX_ANGLE; },
+      hitTest: function (x, y) { return play3dHitTest(x, y); },
+      camera: function () { return play3dCameraInfo(); },
+      handleCamera: function () { return play3dHandleMap(); },
+      renderer: function () { return play3dActive() ? "3d" : (playGeo ? "svg" : null); },
       geometry: function () {
         if (!playGeo) return null;
         var g = playGeo, out = {
@@ -3466,6 +4138,8 @@
           polys = playBlackPolys(g, +k.getAttribute("data-boundary"), 0, side);
           out.silhouettes.push({ note: +k.dataset.note, side: side, wFront: polys.wFront, hidden: k.getAttribute("aria-hidden"), pointerEvents: (k.style && getComputedStyle(k).pointerEvents) || "" });
         });
+        out.renderer = play3dActive() ? "3d" : "svg";
+        if (play3dActive()) play3dGeometryOverlay(out);
         return out;
       },
       whiteX: function (i, y) { return playGeo ? playWhiteX(playGeo, i, y) : null; },

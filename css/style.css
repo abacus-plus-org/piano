@@ -1273,6 +1273,19 @@ body.mode-play .key-height::after {
   pointer-events: none;
 }
 body.mode-play .key-height:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Play keys: 3D canvas on top of the SVG fallback (hidden while WebGL is up). */
+body.mode-play .keyboard.kb-3d canvas.kb-3d-canvas,
+body.mode-play .keyboard.kb-3d canvas.kb-3d-labels {
+  display: block;
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+body.mode-play .keyboard.kb-3d canvas.kb-3d-canvas { pointer-events: auto; z-index: 1; touch-action: none; cursor: pointer; }
+body.mode-play .keyboard.kb-3d canvas.kb-3d-labels { z-index: 2; pointer-events: none; }
+body.mode-play .keyboard.kb-3d svg { opacity: 0; pointer-events: none; }
+body.mode-play .keyboard.kb-3d .key { pointer-events: none; }
 /* Play keys are an SVG: trapezoid tops plus a front-face polygon to the screen bottom. */
 body.mode-play .keyboard.kb-geo {
   overflow: visible;

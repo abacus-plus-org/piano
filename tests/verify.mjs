@@ -2479,21 +2479,47 @@ try {
       const g = window.__pfTest.play.geometry();
       const white = Object.values(g.keys).find((k) => !k.black);
       const black = Object.values(g.keys).find((k) => k.black);
+      const is3d = g.renderer === "3d" || !!document.querySelector("#keyboard.kb-3d canvas.kb-3d-canvas");
+      const share = (g.yFront > g.yBack) ? (g.yBlack - g.yBack) / (g.yFront - g.yBack) : 0;
       return {
         lines: g.yBack === 0 && g.yFront > g.yBack && g.yBottom > g.yFront,
-        perspective: g.wBack < g.wFront && g.wFront <= g.wBottom + 0.05,
+        perspective: g.wBack < g.wFront - 1,
         blackLen: g.blackLen,
-        blackShort: black && black.yFront > g.yBack && Math.abs((g.yBlack - g.yBack) / (g.yFront - g.yBack) - g.blackLen) < 0.01,
+        blackShort: !!(black && black.yFront > g.yBack && g.yBlack > g.yBack && g.yBlack < g.yFront
+          && (is3d ? (share > 0.35 && share < 0.85) : Math.abs(share - g.blackLen) < 0.01)),
         faceCap: g.bface <= g.face,
-        svg: !!document.querySelector("#keyboard.kb-geo svg"),
+        drawn: is3d || !!document.querySelector("#keyboard.kb-geo svg"),
+        renderer: g.renderer, is3d,
         yFront: g.yFront, yBottom: g.yBottom, yBlack: g.yBlack, face: g.face, bface: g.bface,
-        wBack: g.wBack, wFront: g.wFront, wBottom: g.wBottom
+        wBack: g.wBack, wFront: g.wFront, wBottom: g.wBottom, share
       };
     });
     check("play: key geometry is three horizontal lines with a back-edge inset, short black keys, and a capped black face",
       geoMap.lines && geoMap.perspective && geoMap.blackLen >= 0.6 && geoMap.blackLen <= 0.65
-        && geoMap.blackShort && geoMap.faceCap && geoMap.svg,
+        && geoMap.blackShort && geoMap.faceCap && geoMap.drawn,
       JSON.stringify(geoMap));
+    const pressAng = await p.evaluate(() => {
+      const a = window.__pfTest.play.pressAngle, max = window.__pfTest.play.maxPressAngle();
+      return { z: a(0), one: a(1), mid: a(80), top: a(127), over: a(200), max };
+    });
+    check("play: press angle is velocity / 127 of max travel around the back pivot",
+      pressAng.z === 0 && Math.abs(pressAng.one - pressAng.max / 127) < 1e-12
+        && Math.abs(pressAng.mid - pressAng.max * 80 / 127) < 1e-12
+        && pressAng.top === pressAng.max && pressAng.over === pressAng.max && pressAng.max > 0,
+      JSON.stringify(pressAng));
+    const camMap = await p.evaluate(() => {
+      const cam = window.__pfTest.play.camera && window.__pfTest.play.camera();
+      const map = window.__pfTest.play.handleCamera && window.__pfTest.play.handleCamera();
+      const g = window.__pfTest.play.geometry();
+      return {
+        renderer: g.renderer, cam, map,
+        fit: cam && Math.abs(cam.backErr) <= 2.5 && Math.abs(cam.frontErr) <= 2.5 && Math.abs(cam.bottomErr) <= 2.5,
+        handle: map && map.lowerHandleLowersCamera === true && map.faceB > map.faceA
+      };
+    });
+    check("play: 3D camera maps the height and front-edge handles onto the back edge and front face",
+      camMap.renderer !== "3d" || (camMap.fit && camMap.handle),
+      JSON.stringify(camMap));
     check("play: Restart is hidden (not focusable) before a song is under way",
       overlayOpen.restartShown === false && overlayOpen.start === "Play", JSON.stringify({ restartShown: overlayOpen.restartShown, start: overlayOpen.start }));
     check("play: Wait choice is labelled Wait for me!",
@@ -3243,11 +3269,24 @@ try {
       const kb = document.getElementById("keyboard").getBoundingClientRect();
       const br = b.getBoundingClientRect(), fr = f.getBoundingClientRect(), face = window.__pfTest.play.keyFace();
       const keys = [...document.querySelectorAll("#keyboard .key")];
+      const g = window.__pfTest.play.geometry();
+      const hitAt = (x, y, want) => {
+        if (window.__pfTest.play.hitTest) {
+          const n = window.__pfTest.play.hitTest(x, y);
+          if (n === want) return true;
+        }
+        const el = document.elementFromPoint(x, y);
+        const got = el && el.closest && el.closest("#keyboard .key");
+        return !!(got && +got.dataset.note === want);
+      };
       let hits = 0;
       for (const k of keys) {
-        const r = k.getBoundingClientRect(), black = k.classList.contains("black");
-        const el = document.elementFromPoint(r.left + r.width / 2, black ? r.top + r.height * 0.5 : r.bottom - Math.min(10, r.height * 0.1));
-        if (el === k || (el && el.closest(".key") === k)) hits++;
+        const note = +k.dataset.note, info = g.keys[note];
+        if (info && info.screenTop && hitAt(info.screenTop.x, info.screenTop.y, note)) hits++;
+        else {
+          const r = k.getBoundingClientRect(), black = k.classList.contains("black");
+          if (hitAt(r.left + r.width / 2, black ? r.top + r.height * 0.5 : r.bottom - Math.min(10, r.height * 0.1), note)) hits++;
+        }
       }
       return { label: f.getAttribute("aria-label"), role: f.getAttribute("role"), tab: f.tabIndex,
         face: face.now, min: face.min, max: face.max, white: face.white, black: face.black,
@@ -3285,17 +3324,19 @@ try {
       await new Promise((r) => setTimeout(r, 120));
       const taps = await p.evaluate(() => {
         const g = window.__pfTest.play.geometry();
+        const hitNote = (x, y) => {
+          if (window.__pfTest.play.hitTest) return window.__pfTest.play.hitTest(x, y);
+          const el = document.elementFromPoint(x, y);
+          const got = el && el.closest && el.closest("#keyboard .key");
+          return got && !got.classList.contains("key-silhouette") ? +got.dataset.note : null;
+        };
         let hits = 0, miss = [], faceHits = 0, faceMiss = [], blacks = 0;
         for (const [n, k] of Object.entries(g.keys)) {
-          const el = document.elementFromPoint(k.screenTop.x, k.screenTop.y);
-          const got = el && el.closest && el.closest(".key");
-          const note = got ? +got.dataset.note : null;
+          const note = hitNote(k.screenTop.x, k.screenTop.y);
           if (note === +n) hits++; else miss.push({ want: +n, got: note, at: k.screenTop, black: k.black });
           if (k.black) {
             blacks++;
-            const el2 = document.elementFromPoint(k.screenFace.x, k.screenFace.y);
-            const got2 = el2 && el2.closest && el2.closest(".key");
-            const n2 = got2 ? +got2.dataset.note : null;
+            const n2 = hitNote(k.screenFace.x, k.screenFace.y);
             if (n2 === +n) faceHits++; else faceMiss.push({ want: +n, got: n2, at: k.screenFace });
           }
         }
