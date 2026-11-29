@@ -161,7 +161,7 @@ h1 span {
 @media (prefers-reduced-motion: reduce) {
   .status .dots span { animation: none; opacity: 1; }
   .status { transition: none; }
-  .key, .key::after, .key.held, .key.held::after { transition: none; }
+  .key, button.key::after, button.key.held, button.key.held::after { transition: none; }
 }
 
 /* The status box itself is the connect control when a tap is needed. */
@@ -421,7 +421,7 @@ button {
   -webkit-user-select: none;
   user-select: none;
 }
-.key.white {
+button.key.white {
   flex: 1 0 0;
   min-width: 16px;
   height: auto;
@@ -431,8 +431,8 @@ button {
   border-radius: 0 0 var(--wr, 3px) var(--wr, 3px);
   box-shadow: 0 3px 0 #b6a690, 0 8px 10px rgba(0, 0, 0, 0.25);
 }
-.key.white:last-child { border-right: 0; }
-.key.white .oct {
+button.key.white:last-child { border-right: 0; }
+button.key.white .oct {
   position: absolute;
   bottom: 6px;
   left: 1px;
@@ -446,7 +446,7 @@ button {
 }
 /* Pressed highlight lives on ::after so it can snap on and fade (~100ms)
    off. Gradients themselves do not interpolate well. */
-.key::after {
+button.key::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -459,7 +459,7 @@ button {
 /* Fill and glow use var(--accent) (#e0a15a) — the same amber as the
    title, Reload/scan links, sustain pill, and connect control. Subtle
    same-hue mixes only; no yellower gold or copper shift. */
-.key.white::after {
+button.key.white::after {
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--accent), white 10%) 0%,
@@ -472,7 +472,7 @@ button {
     0 0 0 1px color-mix(in srgb, var(--accent) 95%, transparent),
     0 0 10px color-mix(in srgb, var(--accent) 55%, transparent);
 }
-.key.black::after {
+button.key.black::after {
   /* Same hue, a step darker so pressed black keys stay distinct. */
   background: linear-gradient(
     180deg,
@@ -488,13 +488,17 @@ button {
 .key {
   transition: box-shadow 80ms ease-out, border-color 80ms ease-out, --drop 80ms ease-out;
 }
-.key.held {
+button.key.held {
   transition: box-shadow 20ms ease-out, border-color 20ms ease-out, --drop 20ms ease-out;
 }
-.key.white.sustained:not(.held)::after {
+button.key.held::after {
+  opacity: 1;
+  transition: none;
+}
+button.key.white.sustained:not(.held)::after {
   opacity: 0.4;
 }
-.key.white.sustained:not(.held) .oct {
+button.key.white.sustained:not(.held) .oct {
   color: #5a4030;
 }
 .blacks {
@@ -505,7 +509,7 @@ button {
   pointer-events: none;
   z-index: 2;
 }
-.key.black {
+button.key.black {
   position: absolute;
   top: 0;
   width: 10px; /* set in JS */
@@ -519,10 +523,10 @@ button {
   border: 1px solid #000;
   border-top: 0;
 }
-.key.black.sustained:not(.held)::after {
+button.key.black.sustained:not(.held)::after {
   opacity: 0.4;
 }
-.key.black.sustained:not(.held) {
+button.key.black.sustained:not(.held) {
   border-color: color-mix(in srgb, var(--accent), black 45%);
 }
 
@@ -905,7 +909,7 @@ button {
   .log-wrap { container-type: inline-size; }
   .log-bar { flex-wrap: nowrap; }
   .log { flex: 1 1 auto; min-height: 0; max-height: none; }
-  .key.white .oct { bottom: 10px; }
+  button.key.white .oct { bottom: 10px; }
 
   /* The first screen keeps the keys as large as before, the section peeks in below,
      and the page scrolls on to the switch and pane. JS measures --kbh in this state. */
@@ -963,7 +967,7 @@ button {
     scrollbar-gutter: stable;
   }
   .log .row { width: 60ch; }
-  .key.white .oct { bottom: 10px; }
+  button.key.white .oct { bottom: 10px; }
 }
 
 /* Narrow log column in landscape: same tighter columns as on narrow phones. */
@@ -1224,20 +1228,7 @@ body.mode-play .play-pause:not([hidden]) {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.key.next:not(.held)::after { opacity: 0.45; }
-/* Play: keys with a lit top face and shade toward the fallboard; the front of the
-   playing surface stays even so it meets the front face at a sharp line. */
-body.mode-play .key.white {
-  background: linear-gradient(180deg, #cfc4b2 0%, #ece4d7 8%, #faf7f1 32%, #f3ece0 100%);
-  box-shadow: inset 0 7px 7px -6px rgba(0, 0, 0, 0.35), 0 3px 0 #a89780, 0 8px 12px rgba(0, 0, 0, 0.35);
-}
-/* Black keys: lit top darkening toward the front, then a lighter bevel strip at the front edge;
-   their side shadows fall on the white keys. */
-body.mode-play .key.black, body.mode-play .key-silhouette {
-  background: linear-gradient(180deg, #4a423a 0%, #342d27 40%, #221d19 100%);
-  box-shadow: 0 3px 0 #000, 3px 6px 9px rgba(0, 0, 0, 0.42), -2px 6px 9px rgba(0, 0, 0, 0.32),
-    inset 1px 0 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(0, 0, 0, 0.55);
-}
+button.key.next:not(.held)::after { opacity: 0.45; }
 /* Play: the keys' bottom (with its front face) sits on the screen's bottom edge. */
 body.mode-play { padding-bottom: var(--safe-b); }
 body.mode-play .kb-wrap { border-bottom-width: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
@@ -1282,71 +1273,48 @@ body.mode-play .key-height::after {
   pointer-events: none;
 }
 body.mode-play .key-height:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* Tilted keys (Play tilt > 0): a short front-face slab under each key (black
-   faces are never taller than white). Light from the upper left. */
-body.mode-play .kb-tilt .key.white {
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-  box-shadow: inset 0 8px 8px -6px rgba(0, 0, 0, 0.4), inset 1px 0 0 rgba(255, 255, 255, 0.7), inset -1px 0 0 rgba(0, 0, 0, 0.1),
-    1px 10px 12px rgba(0, 0, 0, 0.45);
+/* Play keys are an SVG: trapezoid tops plus a front-face polygon to the screen bottom. */
+body.mode-play .keyboard.kb-geo {
+  overflow: visible;
+  background: transparent;
+  box-shadow: none;
 }
-body.mode-play .kb-tilt .key.white.held {
-  background: linear-gradient(180deg, #c6bba8 0%, #e2d8ca 8%, #efe6d8 32%, #e6ddcf 100%);
-}
-body.mode-play .kb-tilt .key.black, body.mode-play .kb-tilt .key-silhouette {
-  background: linear-gradient(180deg, #4d453c 0%, #362f29 50%, #221d19 100%);
-  border-bottom-left-radius: 0;
-  border-bottom-right-radius: 0;
-  box-shadow: 3px 12px 9px rgba(0, 0, 0, 0.5), -2px 12px 9px rgba(0, 0, 0, 0.35),
-    inset 1px 0 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(0, 0, 0, 0.6);
-}
-body.mode-play .kb-tilt .key.black.held, body.mode-play .kb-tilt .key-silhouette.held {
-  background: linear-gradient(180deg, #3f3932 0%, #2c2621 50%, #1a1613 100%);
-}
-/* Front face slab: sharp 1px edge at the (possibly dropped) front of the top
-   surface; bottom of the face stays pinned. */
-body.mode-play .kb-tilt .key.white::before,
-body.mode-play .kb-tilt .key.black::before,
-body.mode-play .kb-tilt .key-silhouette::before {
-  content: "";
+body.mode-play .keyboard.kb-geo svg {
+  display: block;
   position: absolute;
-  pointer-events: none;
-  z-index: 0;
-  top: 100%;
-  background: linear-gradient(to bottom,
-    var(--press-top) 0,
-    var(--press-top) var(--drop, 0px),
-    var(--press-edge) var(--drop, 0px),
-    var(--press-edge) calc(var(--drop, 0px) + 1px),
-    var(--press-face) calc(var(--drop, 0px) + 1px),
-    var(--press-face) calc(100% - 1px),
-    var(--press-lip) calc(100% - 1px));
-}
-body.mode-play .kb-tilt .key.white::before {
   left: 0;
-  right: 0;
-  height: var(--face, 4px);
-  border-radius: 0 0 var(--wr, 3px) var(--wr, 3px);
-  --press-top: #f3ece0;
-  --press-edge: #8e7e67;
-  --press-face: #c4b598;
-  --press-lip: #8a7a62;
+  top: 0;
+  overflow: visible;
+  pointer-events: none;
 }
-body.mode-play .kb-tilt .key.white.held::before { --press-top: #e6ddcf; }
-body.mode-play .kb-tilt .key.black::before,
-body.mode-play .kb-tilt .key-silhouette::before {
-  left: -1px;
-  right: -1px;
-  height: var(--bface, 4px);
-  border-radius: 0 0 var(--br, 2px) var(--br, 2px);
-  --press-top: #221d19;
-  --press-edge: #000;
-  --press-face: #15110e;
-  --press-lip: #000;
+body.mode-play .keyboard.kb-geo .key { pointer-events: auto; cursor: pointer; outline: none; }
+body.mode-play .keyboard.kb-geo .key-silhouette { pointer-events: none; cursor: default; }
+body.mode-play .keyboard.kb-geo .key:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.mode-play .keyboard.kb-geo .key-top,
+body.mode-play .keyboard.kb-geo .key-face { stroke: none; }
+body.mode-play .keyboard.kb-geo .key-edge {
+  fill: none;
+  stroke: #8e7e67;
+  stroke-width: 1;
+  stroke-linecap: square;
+  pointer-events: none;
 }
-body.mode-play .kb-tilt .key.black.held::before,
-body.mode-play .kb-tilt .key-silhouette.held::before { --press-top: #1a1613; }
-.key.next:not(.held) { box-shadow: inset 0 0 0 2px var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent); }
+body.mode-play .keyboard.kb-geo .key.black .key-edge,
+body.mode-play .keyboard.kb-geo .key-silhouette .key-edge { stroke: #000; }
+body.mode-play .keyboard.kb-geo .key-div {
+  fill: none;
+  stroke: #c9bba6;
+  stroke-width: 1;
+  pointer-events: none;
+}
+body.mode-play .keyboard.kb-geo .oct {
+  font: 600 10px system-ui, sans-serif;
+  fill: #8a7c6c;
+  pointer-events: none;
+}
+body.mode-play .keyboard.kb-geo .key.held .oct { fill: #5a4030; }
+
+button.key.next:not(.held) { box-shadow: inset 0 0 0 2px var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent); }
 
 @media (orientation: landscape) and (max-height: 540px) {
   body.mode-play, body.mode-play.measuring {

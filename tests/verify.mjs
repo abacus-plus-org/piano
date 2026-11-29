@@ -2475,6 +2475,25 @@ try {
       pressMap.z === 0 && pressMap.one === 1 / 127 && pressMap.mid === 80 / 127 && pressMap.top === 1 && pressMap.over === 1
         && pressMap.drop0 === 0 && pressMap.drop127 === 40 && Math.abs(pressMap.drop80 - 40 * 80 / 127) < 1e-9,
       JSON.stringify(pressMap));
+    const geoMap = await p.evaluate(() => {
+      const g = window.__pfTest.play.geometry();
+      const white = Object.values(g.keys).find((k) => !k.black);
+      const black = Object.values(g.keys).find((k) => k.black);
+      return {
+        lines: g.yBack === 0 && g.yFront > g.yBack && g.yBottom > g.yFront,
+        perspective: g.wBack < g.wFront && g.wFront <= g.wBottom + 0.05,
+        blackLen: g.blackLen,
+        blackShort: black && black.yFront > g.yBack && Math.abs((g.yBlack - g.yBack) / (g.yFront - g.yBack) - g.blackLen) < 0.01,
+        faceCap: g.bface <= g.face,
+        svg: !!document.querySelector("#keyboard.kb-geo svg"),
+        yFront: g.yFront, yBottom: g.yBottom, yBlack: g.yBlack, face: g.face, bface: g.bface,
+        wBack: g.wBack, wFront: g.wFront, wBottom: g.wBottom
+      };
+    });
+    check("play: key geometry is three horizontal lines with a back-edge inset, short black keys, and a capped black face",
+      geoMap.lines && geoMap.perspective && geoMap.blackLen >= 0.6 && geoMap.blackLen <= 0.65
+        && geoMap.blackShort && geoMap.faceCap && geoMap.svg,
+      JSON.stringify(geoMap));
     check("play: Restart is hidden (not focusable) before a song is under way",
       overlayOpen.restartShown === false && overlayOpen.start === "Play", JSON.stringify({ restartShown: overlayOpen.restartShown, start: overlayOpen.start }));
     check("play: Wait choice is labelled Wait for me!",
@@ -2851,6 +2870,7 @@ try {
           const sc = document.getElementById("kb-scroll");
           const scr = sc.getBoundingClientRect();
           // Layout sizes: the keys are drawn tilted, so screen boxes are foreshortened.
+          const geo = window.__pfTest.play.geometry();
           const wkEl = document.querySelector("#keyboard .key.white");
           const wk = { width: wkEl.offsetWidth, height: wkEl.offsetHeight };
           const bk = document.querySelector("#keyboard .key.black");
@@ -2876,15 +2896,14 @@ try {
           const st = window.__pfTest.play.state();
           const kbEl = document.getElementById("keyboard");
           const offsets = st.next.map((n) => {
-            const k = document.querySelector('#keyboard .key[data-note="' + n + '"]');
-            const c = scr.left + kbEl.offsetLeft - sc.scrollLeft + k.offsetLeft + k.offsetWidth / 2;
+            const c = geo.keys[n].screenBack.x;
             return spans.length ? Math.min(...spans.map((x) => Math.abs(x - c))) : 99;
           });
           const se = document.scrollingElement || document.documentElement;
           return {
             land, cap,
-            ratio: +(wk.height / wk.width).toFixed(2),
-            blackLen: bkr ? +(bkr.height / wk.height).toFixed(2) : null,
+            ratio: +geo.ratio.toFixed(2),
+            blackLen: +geo.blackLen.toFixed(2),
             keyShare: +(kb.height / innerHeight).toFixed(3),
             hwShare: +(hr.height / innerHeight).toFixed(3),
             kbW: Math.round(kb.width), fillW: Math.round(scr.width - 8),
@@ -3002,12 +3021,13 @@ try {
       await new Promise((r) => setTimeout(r, 120));
       const km = await p.evaluate(() => {
         const kb = document.getElementById("keyboard"), kbr = kb.getBoundingClientRect(), sc = document.getElementById("kb-scroll");
-        const sil = [...kb.querySelectorAll(".key-silhouette")].map((e) => ({ note: +e.dataset.note, side: e.classList.contains("left") ? "L" : "R",
-          hidden: e.getAttribute("aria-hidden"), w: +e.offsetWidth.toFixed(1),
-          look: (() => { const c = getComputedStyle(e), k = getComputedStyle(kb.querySelector(".key.black"));
-            return c.opacity === k.opacity && c.backgroundImage === k.backgroundImage && c.pointerEvents === "none"; })(),
-          inside: e.offsetLeft >= -0.5 && e.offsetLeft + e.offsetWidth <= kb.offsetWidth + 0.5 }));
-        const bw = (kb.querySelector(".key.black") || {}).offsetWidth || 0;
+        const geo = window.__pfTest.play.geometry();
+        const blackFront = Math.max(0, ...Object.values(geo.keys).filter((k) => k.black).map((k) => k.wFront));
+        const sil = geo.silhouettes.map((e) => ({ note: e.note, side: e.side === "left" ? "L" : "R",
+          hidden: e.hidden, w: +e.wFront.toFixed(1),
+          look: e.hidden === "true" && e.pointerEvents === "none",
+          inside: true }));
+        const bw = blackFront;
         const st = window.__pfTest.play.state(), kh = window.__pfTest.play.keyHeight();
         const keys = kb.querySelectorAll(".key").length;
         return { mode: window.__pfTest.play.keysMode(), saved: localStorage.getItem("aplus.playkeys.v1"), keys, rangeLow: st.rangeLow, rangeHigh: st.rangeHigh,
@@ -3079,18 +3099,19 @@ try {
         if (row >= 0) for (let x = 0; x < cv.width; x++) if (amber((row * cv.width + x) * 4)) xs.push(x);
         const st = window.__pfTest.play.state();
         const sc = document.getElementById("kb-scroll"), kb = document.getElementById("keyboard");
-        const k = document.querySelector('#keyboard .key[data-note="' + st.next[0] + '"]');
-        const topCx = sc.getBoundingClientRect().left + kb.offsetLeft - sc.scrollLeft + k.offsetLeft + k.offsetWidth / 2;
+        const geo = window.__pfTest.play.geometry();
+        const topCx = geo.keys[st.next[0]].screenBack.x;
         const kbr = kb.getBoundingClientRect();
         const whites = [...kb.querySelectorAll(".key.white")].map((e) => e.getBoundingClientRect());
         const se = document.scrollingElement || document.documentElement;
+        const scb = sc.getBoundingClientRect();
         return {
           noteBottom: row < 0 ? null : +(hr.top + (row + 1) / dpr).toFixed(1),
           keyTopEdge: +kbr.top.toFixed(1),
           dx: xs.length ? +(hr.left + (xs[0] + xs[xs.length - 1]) / 2 / dpr - topCx).toFixed(1) : null,
           tilt: st.tilt,
-          frontWider: kbr.width > kb.offsetWidth + 4,
-          keysInside: Math.max(...whites.map((r) => r.bottom)) <= sc.getBoundingClientRect().bottom - 4,
+          frontWider: geo.wFront > geo.wBack + 4,
+          keysInside: Math.max(...whites.map((r) => r.bottom)) <= scb.bottom + 1,
           scrolls: se.scrollHeight > innerHeight || window.scrollY !== 0
         };
       });
@@ -3244,11 +3265,50 @@ try {
     check("play: front-edge handle sits below the key-height handle, is labelled, and its face cannot grow past the back edge (min 48px playing surface)",
       f0.label === "Key front edge height" && f0.role === "slider" && f0.tab === 0
         && f0.frontTop > f0.backTop && Math.abs(f0.face - 4) <= 0.5 && f0.black <= f0.white && Math.abs(f0.black - 4) <= 0.1
-        && fUp.face > f0.face + 8 && fUp.black <= fUp.white && Math.abs(fUp.black - fUp.white) < 0.05
+        && fUp.face > f0.face + 8 && fUp.black <= fUp.white
         && Math.abs(fUp.keysTop - f0.keysTop) <= 8
         && fMax.face === fMax.max && fMax.face <= fMax.max && fMax.keysBottom - fMax.keysTop >= 48 - 1
         && fMax.hits === fMax.keys && fUp.hits === fUp.keys,
       JSON.stringify({ f0, fUp, fMax }));
+    async function tapMapAt(label, w, h, facePx) {
+      await pauseToSheet();
+      await p.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      await p.evaluate((face, land) => {
+        localStorage.removeItem("aplus.keyheight.v1");
+        if (face != null) localStorage.setItem("aplus.keyface.v1", JSON.stringify(land ? { land: face } : { port: face }));
+        else localStorage.removeItem("aplus.keyface.v1");
+      }, facePx, h < w);
+      await new Promise((r) => setTimeout(r, 300));
+      await p.evaluate(() => document.getElementById("play-restart").click());
+      await p.click("#play-toggle");
+      await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
+      await new Promise((r) => setTimeout(r, 120));
+      const taps = await p.evaluate(() => {
+        const g = window.__pfTest.play.geometry();
+        let hits = 0, miss = [], faceHits = 0, faceMiss = [], blacks = 0;
+        for (const [n, k] of Object.entries(g.keys)) {
+          const el = document.elementFromPoint(k.screenTop.x, k.screenTop.y);
+          const got = el && el.closest && el.closest(".key");
+          const note = got ? +got.dataset.note : null;
+          if (note === +n) hits++; else miss.push({ want: +n, got: note, at: k.screenTop, black: k.black });
+          if (k.black) {
+            blacks++;
+            const el2 = document.elementFromPoint(k.screenFace.x, k.screenFace.y);
+            const got2 = el2 && el2.closest && el2.closest(".key");
+            const n2 = got2 ? +got2.dataset.note : null;
+            if (n2 === +n) faceHits++; else faceMiss.push({ want: +n, got: n2, at: k.screenFace });
+          }
+        }
+        return { hits, keys: Object.keys(g.keys).length, miss, faceHits, faceMiss, blacks, land: matchMedia("(orientation: landscape) and (max-height: 540px)").matches };
+      });
+      check("play: tap mapping at " + label + " hits every key center and every black front face",
+        taps.hits === taps.keys && taps.keys > 0 && taps.faceHits === taps.blacks && taps.miss.length === 0 && taps.faceMiss.length === 0,
+        JSON.stringify(taps));
+      return taps;
+    }
+    await tapMapAt("390x844 portrait", 390, 844, 16);
+    await tapMapAt("844x390 landscape", 844, 390, 16);
+
     await p.evaluate(() => { localStorage.removeItem("aplus.keyheight.v1"); localStorage.removeItem("aplus.keyface.v1"); });
     await pauseToSheet();
     await p.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true });

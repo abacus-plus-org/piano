@@ -522,6 +522,7 @@
   var playTiltDeg = 0;
   var playKeyH = { now: 0, min: 0, max: 0, view: 0, land: false, pad: 7 };
   var playFaceH = { now: PLAY_FACE_WHITE, min: PLAY_FACE_MIN, max: PLAY_FACE_WHITE, white: PLAY_FACE_WHITE, black: PLAY_FACE_BLACK };
+  var playGeo = null;
   function placeKeyHeightHandle() {
     var h = document.getElementById("key-height"), f = document.getElementById("key-face");
     if (!h) return;
@@ -556,6 +557,262 @@
       var v = JSON.parse(localStorage.getItem(KEY_FACE_STORE_KEY) || "{}")[land ? "land" : "port"];
       return typeof v === "number" && v >= PLAY_FACE_MIN && v < 1000 ? v : null;
     } catch (e) { return null; }
+  }
+
+  var pressNow = {};
+  var pressAnim = {};
+  var pressRaf = 0;
+  var SVG_NS = "http://www.w3.org/2000/svg";
+
+  function playWidthAt(geo, y) {
+    // Perspective on the playing surface only; front faces drop straight down
+    // (same width as the top front edge) so a tall face does not flare.
+    if (y >= geo.yFront) return geo.wFront;
+    var dy = geo.yFront - geo.yBack;
+    if (!(dy > 0)) return geo.wFront;
+    return geo.wBack + (geo.wFront - geo.wBack) * (y - geo.yBack) / dy;
+  }
+  function playX0(geo, y) {
+    return (geo.viewW - playWidthAt(geo, y)) / 2;
+  }
+  function playWhiteX(geo, i, y) {
+    return playX0(geo, y) + i * playWidthAt(geo, y) / geo.whiteCount;
+  }
+  function playBlackSpan(geo, boundary, y) {
+    var mid = playWhiteX(geo, boundary, y);
+    var bw = geo.blackRatio * (playWidthAt(geo, y) / geo.whiteCount);
+    return { l: mid - bw / 2, r: mid + bw / 2, mid: mid, w: bw };
+  }
+  function playPts(list) {
+    var s = "", i;
+    for (i = 0; i < list.length; i += 2) {
+      if (i) s += " ";
+      s += list[i].toFixed(2) + "," + list[i + 1].toFixed(2);
+    }
+    return s;
+  }
+  function playKeyDrop(note, isBlack) {
+    var cur = pressNow[note];
+    if (cur != null) return cur;
+    var h = state.held[note];
+    if (!h) return 0;
+    var face = isBlack ? (playGeo ? playGeo.bface : 4) : (playGeo ? playGeo.face : 3);
+    return keyPressDrop(h.vel, face);
+  }
+  function playWhitePolys(geo, i, drop) {
+    var yb = geo.yBack, yf = geo.yFront + Math.max(0, drop || 0), ye = geo.yBottom;
+    if (yf > ye) yf = ye;
+    var l0 = playWhiteX(geo, i, yb), r0 = playWhiteX(geo, i + 1, yb);
+    var l1 = playWhiteX(geo, i, yf), r1 = playWhiteX(geo, i + 1, yf);
+    var l2 = playWhiteX(geo, i, ye), r2 = playWhiteX(geo, i + 1, ye);
+    return {
+      top: playPts([l0, yb, r0, yb, r1, yf, l1, yf]),
+      face: playPts([l1, yf, r1, yf, r2, ye, l2, ye]),
+      edge: l1.toFixed(2) + "," + yf.toFixed(2) + " " + r1.toFixed(2) + "," + yf.toFixed(2),
+      yFront: yf,
+      cxTop: (l0 + r0 + l1 + r1) / 4,
+      cyTop: (yb + yf) / 2,
+      cxFace: (l1 + r1 + l2 + r2) / 4,
+      cyFace: (yf + ye) / 2
+    };
+  }
+  function playBlackPolys(geo, boundary, drop, half) {
+    var yb = geo.yBack, yk = geo.yBlack, ye = geo.yBlack + geo.bface;
+    var yf = yk + Math.max(0, drop || 0);
+    if (yf > ye) yf = ye;
+    var s0 = playBlackSpan(geo, boundary, yb);
+    var s1 = playBlackSpan(geo, boundary, yf);
+    var s2 = playBlackSpan(geo, boundary, ye);
+    var l0 = s0.l, r0 = s0.r, l1 = s1.l, r1 = s1.r, l2 = s2.l, r2 = s2.r;
+    if (half === "left") { l0 = s0.mid; l1 = s1.mid; l2 = s2.mid; }
+    if (half === "right") { r0 = s0.mid; r1 = s1.mid; r2 = s2.mid; }
+    return {
+      top: playPts([l0, yb, r0, yb, r1, yf, l1, yf]),
+      face: playPts([l1, yf, r1, yf, r2, ye, l2, ye]),
+      edge: l1.toFixed(2) + "," + yf.toFixed(2) + " " + r1.toFixed(2) + "," + yf.toFixed(2),
+      yFront: yf,
+      cxTop: (l0 + r0 + l1 + r1) / 4,
+      cyTop: (yb + yf) / 2,
+      cxFace: (l1 + r1 + l2 + r2) / 4,
+      cyFace: (yf + ye) / 2,
+      wFront: Math.abs(r1 - l1)
+    };
+  }
+  function svgEl(name, attrs) {
+    var el = document.createElementNS(SVG_NS, name), k;
+    for (k in attrs) if (Object.prototype.hasOwnProperty.call(attrs, k)) el.setAttribute(k, attrs[k]);
+    return el;
+  }
+  function svgGrad(id, x2, y2, stops) {
+    var g = svgEl("linearGradient", { id: id, x1: "0", y1: "0", x2: String(x2), y2: String(y2) });
+    var i, s;
+    for (i = 0; i < stops.length; i++) {
+      s = svgEl("stop", { offset: stops[i][0], "stop-color": stops[i][1] });
+      g.appendChild(s);
+    }
+    return g;
+  }
+  function playToScreen(geo, x, y) {
+    var kb = els.keyboard.getBoundingClientRect();
+    return { x: kb.left + (x / geo.viewW) * kb.width, y: kb.top + y };
+  }
+  function applyPlayKeyShape(g, polys) {
+    var top = g.querySelector(".key-top"), face = g.querySelector(".key-face"), edge = g.querySelector(".key-edge");
+    var lab = g.querySelector(".oct");
+    if (top) top.setAttribute("points", polys.top);
+    if (face) face.setAttribute("points", polys.face);
+    if (edge) edge.setAttribute("points", polys.edge);
+    if (lab) {
+      lab.setAttribute("x", polys.cxTop.toFixed(2));
+      lab.setAttribute("y", (polys.yFront - 8).toFixed(2));
+    }
+  }
+  function playEaseOut(t) { return 1 - (1 - t) * (1 - t); }
+  function tickPress(now) {
+    if (!playGeo) { pressRaf = 0; return; }
+    var running = false, note, a, t, v, el, black, polys, i, whites;
+    for (note in pressAnim) {
+      if (!Object.prototype.hasOwnProperty.call(pressAnim, note)) continue;
+      a = pressAnim[note];
+      t = a.dur <= 0 ? 1 : (now - a.t0) / a.dur;
+      if (t >= 1) { v = a.to; delete pressAnim[note]; }
+      else { v = a.from + (a.to - a.from) * playEaseOut(t); running = true; }
+      pressNow[note] = v;
+      el = keyEl(+note);
+      if (!el || !playGeo) continue;
+      black = el.classList.contains("black");
+      if (black) {
+        polys = playBlackPolys(playGeo, +el.getAttribute("data-boundary"), v, null);
+      } else {
+        whites = playGeo.whites;
+        i = whites.indexOf(+note);
+        if (i < 0) continue;
+        polys = playWhitePolys(playGeo, i, v);
+      }
+      applyPlayKeyShape(el, polys);
+    }
+    if (running) pressRaf = requestAnimationFrame(tickPress);
+    else pressRaf = 0;
+  }
+  function startPressAnim(note, target) {
+    var cur = pressNow[note] || 0;
+    if (Math.abs(cur - target) < 0.05) {
+      pressNow[note] = target;
+      delete pressAnim[note];
+      return false;
+    }
+    pressAnim[note] = { from: cur, to: target, t0: performance.now(), dur: target >= cur ? 20 : 80 };
+    return true;
+  }
+
+  function buildPlayKeyboard(kb, opts) {
+    var whites = opts.whites, N = opts.whiteCount, prop = opts.prop, face = opts.face, pad = opts.pad;
+    var keyH = opts.keyH, tiltDeg = opts.tiltDeg, tiltK = opts.tiltK, fit = opts.fit, availW = opts.availW;
+    var blackRatio = prop.blackWidthRatio, blackLen = PLAY_BLACK_LEN;
+    var yBack = 0, yFront = keyH, yBottom = keyH + face, yBlack = keyH * blackLen;
+    var wFront = availW, wBottom = availW;
+    var wBack = wFront / tiltK;
+    var viewW = wFront;
+    var geo = {
+      yBack: yBack, yFront: yFront, yBottom: yBottom, yBlack: yBlack,
+      wBack: wBack, wFront: wFront, wBottom: wBottom, viewW: viewW,
+      whiteCount: N, whites: whites.slice(), blackRatio: blackRatio, blackLen: blackLen,
+      face: face, bface: faceBlack(face, keyH), tilt: tiltDeg, tiltK: tiltK, ratio: fit.ratio,
+      pad: pad, keyH: keyH
+    };
+    playGeo = geo;
+    pressAnim = {};
+    kb.classList.add("kb-geo");
+    kb.classList.toggle("kb-tilt", tiltDeg > 0);
+    kb.style.width = viewW.toFixed(1) + "px";
+    kb.style.height = Math.round(keyH) + "px";
+    kb.style.margin = "0 auto";
+    kb.style.transform = "";
+    kb.style.transformOrigin = "";
+    kb.style.marginBottom = "";
+    kb.style.position = "relative";
+    els.kbScroll.style.paddingBottom = pad + "px";
+
+    var svg = svgEl("svg", {
+      viewBox: "0 0 " + viewW.toFixed(2) + " " + yBottom.toFixed(2),
+      width: String(viewW),
+      height: String(yBottom),
+      "aria-hidden": "false"
+    });
+    var defs = svgEl("defs", {});
+    defs.appendChild(svgGrad("pf-wt", 0.35, 1, [["0%", "#e4d9c8"], ["35%", "#faf7f1"], ["100%", "#f3ece0"]]));
+    defs.appendChild(svgGrad("pf-wth", 0.35, 1, [["0%", "#d4c9b8"], ["35%", "#efe6d8"], ["100%", "#e6ddcf"]]));
+    defs.appendChild(svgGrad("pf-wtn", 0.35, 1, [["0%", "#f3e6cc"], ["40%", "#f6e3b8"], ["100%", "#efd19a"]]));
+    defs.appendChild(svgGrad("pf-wts", 0.35, 1, [["0%", "#e6d3b4"], ["100%", "#e8d5b0"]]));
+    defs.appendChild(svgGrad("pf-wf", 0, 1, [["0%", "#c4b598"], ["90%", "#b8a888"], ["100%", "#8a7a62"]]));
+    defs.appendChild(svgGrad("pf-bt", 0.35, 1, [["0%", "#4d453c"], ["50%", "#362f29"], ["100%", "#221d19"]]));
+    defs.appendChild(svgGrad("pf-bth", 0.35, 1, [["0%", "#3f3932"], ["50%", "#2c2621"], ["100%", "#1a1613"]]));
+    defs.appendChild(svgGrad("pf-btn", 0.35, 1, [["0%", "#5a4630"], ["100%", "#3a2c1c"]]));
+    defs.appendChild(svgGrad("pf-bf", 0, 1, [["0%", "#15110e"], ["100%", "#000000"]]));
+    svg.appendChild(defs);
+
+    function makeKey(cls, note, polys, boundary) {
+      var g = svgEl("g", {
+        "class": cls,
+        "data-note": String(note),
+        role: "button",
+        tabindex: "0",
+        "aria-label": noteName(note)
+      });
+      if (boundary != null) g.setAttribute("data-boundary", String(boundary));
+      var dark = cls.indexOf("black") >= 0 || cls.indexOf("silhouette") >= 0;
+      var top = svgEl("polygon", { "class": "key-top", points: polys.top, fill: "url(#" + (dark ? "pf-bt" : "pf-wt") + ")" });
+      var face = svgEl("polygon", { "class": "key-face", points: polys.face, fill: "url(#" + (dark ? "pf-bf" : "pf-wf") + ")" });
+      var edge = svgEl("polyline", { "class": "key-edge", points: polys.edge });
+      g.appendChild(top);
+      g.appendChild(face);
+      g.appendChild(edge);
+      if (cls.indexOf("white") >= 0 && note % 12 === 0) {
+        var lab = svgEl("text", { "class": "oct", "text-anchor": "middle", x: polys.cxTop.toFixed(2), y: (polys.yFront - 8).toFixed(2) });
+        lab.textContent = noteName(note);
+        g.appendChild(lab);
+      }
+      if (cls.indexOf("silhouette") < 0) bindKey(g, note);
+      else {
+        g.removeAttribute("role");
+        g.removeAttribute("tabindex");
+        g.setAttribute("aria-hidden", "true");
+        g.removeAttribute("aria-label");
+      }
+      return g;
+    }
+
+    var i, n, polys, g, divs = svgEl("g", { "class": "key-divs", "aria-hidden": "true" });
+    for (i = 0; i < whites.length; i++) {
+      n = whites[i];
+      polys = playWhitePolys(geo, i, playKeyDrop(n, false));
+      pressNow[n] = playKeyDrop(n, false);
+      svg.appendChild(makeKey("key white", n, polys, null));
+      if (i > 0) {
+        var yb = geo.yBack, ye = geo.yBottom, x0 = playWhiteX(geo, i, yb), x1 = playWhiteX(geo, i, geo.yFront), x2 = playWhiteX(geo, i, ye);
+        divs.appendChild(svgEl("polyline", { "class": "key-div", points: playPts([x0, yb, x1, geo.yFront, x2, ye]) }));
+      }
+    }
+    svg.appendChild(divs);
+
+    var whiteIndex = 0, range = displayedRange();
+    for (n = range.low; n <= range.high; n++) {
+      if (!isBlack(n)) { whiteIndex++; continue; }
+      polys = playBlackPolys(geo, whiteIndex, playKeyDrop(n, true), null);
+      pressNow[n] = playKeyDrop(n, true);
+      svg.appendChild(makeKey("key black", n, polys, whiteIndex));
+    }
+    var keysM = playKeysMode();
+    if (playKeyEdges(keysM)) {
+      [[range.low - 1, 0, "left"], [range.high + 1, N, "right"]].forEach(function (e) {
+        if (e[0] < 0 || e[0] > 127 || !isBlack(e[0])) return;
+        polys = playBlackPolys(geo, e[1], 0, e[2]);
+        g = makeKey("key-silhouette " + e[2], e[0], polys, e[1]);
+        g.setAttribute("fill", "url(#pf-bt)");
+        svg.appendChild(g);
+      });
+    }
+    kb.appendChild(svg);
   }
 
   function buildKeyboard() {
@@ -599,7 +856,7 @@
       var pad = facePad(face);
       keyH = Math.max(kr.min, Math.min(kr.max, back - pad));
       playKeyH = { now: keyH, min: kr.min, max: kr.max, view: viewH, land: landscape, pad: pad };
-      playFaceH = { now: face, min: PLAY_FACE_MIN, max: faceMax, white: face, black: faceBlack(face) };
+      playFaceH = { now: face, min: PLAY_FACE_MIN, max: faceMax, white: face, black: faceBlack(face, keyH) };
       els.kbScroll.style.paddingBottom = pad + "px";
       var fit = playKeyFit(scrollW - inset * 2, whiteCount, keyH);
       KEY_RATIO = fit.ratio;
@@ -625,6 +882,23 @@
       if (height > maxH) height = maxH; // only when the min key width forces it
     }
     var width = whiteW * whiteCount;
+    if (playMode) {
+      buildPlayKeyboard(kb, {
+        whites: whites, whiteCount: whiteCount, prop: prop,
+        face: playFaceH.white, pad: playKeyH.pad, keyH: playKeyH.now,
+        tiltDeg: tiltDeg, tiltK: tiltK, fit: fit, availW: scrollW - inset * 2
+      });
+      placeKeyHeightHandle();
+      updateRangeLabel();
+      refreshKeyLights();
+      if (play) {
+        play.lit = "";
+        if (document.body.classList.contains("mode-play")) drawHighway();
+      }
+      return;
+    }
+    playGeo = null;
+    kb.classList.remove("kb-geo");
     kb.style.width = width + "px";
     kb.style.height = Math.round(height) + "px";
     kb.style.margin = "0 auto";
@@ -725,6 +999,20 @@
     }
     el.addEventListener("pointerup", release);
     el.addEventListener("pointercancel", release);
+    if (el.tagName === "BUTTON") return;
+    el.addEventListener("keydown", function (e) {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      if (e.repeat) return;
+      noteOn(note, 80, 1, "touch");
+      logMessage([0x90, note, 80], performance.now(), "touch");
+    });
+    el.addEventListener("keyup", function (e) {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      noteOff(note, 0, 1, "touch");
+      logMessage([0x80, note, 0], performance.now(), "touch");
+    });
   }
 
   function keyEl(note) {
@@ -744,19 +1032,55 @@
     if (el.classList.contains("black")) return document.body.classList.contains("mode-play") ? playFaceH.black : 4;
     return document.body.classList.contains("mode-play") ? playFaceH.white : 3;
   }
+  function setPlayKeyFill(el) {
+    if (!el || !playGeo) return;
+    var black = el.classList.contains("black") || el.classList.contains("key-silhouette");
+    var held = el.classList.contains("held");
+    var next = el.classList.contains("next") && !held;
+    var sus = el.classList.contains("sustained") && !held;
+    var top = el.querySelector(".key-top"), face = el.querySelector(".key-face");
+    if (!top) return;
+    if (black) {
+      top.setAttribute("fill", next ? "url(#pf-btn)" : (held ? "url(#pf-bth)" : "url(#pf-bt)"));
+      if (face) face.setAttribute("fill", "url(#pf-bf)");
+    } else {
+      top.setAttribute("fill", next ? "url(#pf-wtn)" : (held ? "url(#pf-wth)" : (sus ? "url(#pf-wts)" : "url(#pf-wt)")));
+      if (face) face.setAttribute("fill", "url(#pf-wf)");
+    }
+  }
   function setKeyVisual(note) {
     var el = keyEl(note);
     if (!el) return;
     var h = state.held[note];
     var sus = !!state.sustained[note];
+    var target;
     if (h) {
       el.classList.add("held");
       el.classList.toggle("sustained", sus);
-      el.style.setProperty("--drop", keyPressDrop(h.vel, keyFacePx(el)).toFixed(1) + "px");
+      target = keyPressDrop(h.vel, keyFacePx(el));
     } else {
       el.classList.remove("held");
-      el.style.setProperty("--drop", "0px");
       el.classList.toggle("sustained", sus);
+      target = 0;
+    }
+    if (playGeo && el.closest && el.closest(".kb-geo")) {
+      setPlayKeyFill(el);
+      if (startPressAnim(note, target)) {
+        if (!pressRaf) pressRaf = requestAnimationFrame(tickPress);
+      } else {
+        var black = el.classList.contains("black");
+        var i, polys;
+        pressNow[note] = target;
+        if (black) polys = playBlackPolys(playGeo, +el.getAttribute("data-boundary"), target, null);
+        else {
+          i = playGeo.whites.indexOf(note);
+          if (i < 0) return;
+          polys = playWhitePolys(playGeo, i, target);
+        }
+        applyPlayKeyShape(el, polys);
+      }
+    } else {
+      el.style.setProperty("--drop", target.toFixed(1) + "px");
     }
   }
 
@@ -2306,8 +2630,16 @@
   var KEY_FACE_STORE_KEY = "aplus.keyface.v1";
   var PLAY_FACE_WHITE = 4, PLAY_FACE_BLACK = 4, PLAY_FACE_MIN = 2, PLAY_FACE_PAD = 3;
   function facePad(f) { return Math.max(7, Math.round(f) + PLAY_FACE_PAD); }
-  // Black front faces stay short: never taller than the white face.
-  function faceBlack(f) { return +Math.max(PLAY_FACE_MIN, +f || 0).toFixed(1); }
+  // Black front faces stay short: never taller than the white face, and never
+  // long enough to run from the black-key end down to the white front edge.
+  function faceBlack(f, keyH) {
+    f = +f;
+    if (!(f > 0)) return PLAY_FACE_MIN;
+    var h = keyH == null ? (playKeyH && playKeyH.now) : keyH;
+    var gap = Math.max(0, (1 - PLAY_BLACK_LEN) * Math.max(0, +h || 0));
+    var cap = gap > 0 ? Math.max(PLAY_FACE_MIN, gap * 0.4) : f;
+    return +Math.min(f, cap).toFixed(1);
+  }
   var LEAD_IN_BEATS = 3;     // notes fall this long before the first one reaches the keys
   var EARLY_BEATS = 0.25;    // a key pressed this close before its note still counts
   var RUNG_FILES = [["rh", "rh_midi"], ["roots", "roots_midi"], ["full", "full_midi"]];
@@ -2661,6 +2993,7 @@
     var keys = els.keyboard.querySelectorAll(".key");
     for (var i = 0; i < keys.length; i++) {
       keys[i].classList.toggle("next", want.indexOf(parseInt(keys[i].dataset.note, 10)) >= 0);
+      if (playGeo) setPlayKeyFill(keys[i]);
     }
   }
 
@@ -2702,16 +3035,42 @@
     // Key columns from the live keyboard, so notes land on the keys after any scroll or resize.
     var cols = {}, edges = [];
     var keys = els.keyboard.querySelectorAll(".key");
-    // Layout offsets give the keys' top edge even when the keys are tilted.
     var sr = els.kbScroll.getBoundingClientRect();
     var kbX = sr.left - r.left + els.keyboard.offsetLeft - els.kbScroll.scrollLeft;
-    for (var i = 0; i < keys.length; i++) {
-      var black = keys[i].classList.contains("black");
-      var kx = kbX + keys[i].offsetLeft;
-      cols[keys[i].dataset.note] = { x: kx, w: keys[i].offsetWidth, black: black };
-      if (!black) edges.push(kx);
+    var geo = playGeo, i, black, kx, kw, note, backL, backR;
+    if (geo) {
+      function sx(x) {
+        var kb = els.keyboard.getBoundingClientRect();
+        return kb.left - r.left + (x / geo.viewW) * kb.width;
+      }
+      backL = sx(playX0(geo, geo.yBack));
+      backR = sx(playX0(geo, geo.yBack) + playWidthAt(geo, geo.yBack));
+      for (i = 0; i < keys.length; i++) {
+        note = +keys[i].dataset.note;
+        black = keys[i].classList.contains("black");
+        if (black) {
+          var bspan = playBlackSpan(geo, +keys[i].getAttribute("data-boundary"), geo.yBack);
+          kx = sx(bspan.l); kw = sx(bspan.r) - kx;
+        } else {
+          var wi = geo.whites.indexOf(note);
+          kx = sx(playWhiteX(geo, wi, geo.yBack));
+          kw = sx(playWhiteX(geo, wi + 1, geo.yBack)) - kx;
+        }
+        cols[keys[i].dataset.note] = { x: kx, w: kw, black: black };
+        if (!black) edges.push(kx);
+      }
+      kbX = backL;
+    } else {
+      for (i = 0; i < keys.length; i++) {
+        black = keys[i].classList.contains("black");
+        kx = kbX + keys[i].offsetLeft;
+        cols[keys[i].dataset.note] = { x: kx, w: keys[i].offsetWidth, black: black };
+        if (!black) edges.push(kx);
+      }
+      backL = kbX;
+      backR = kbX + els.keyboard.offsetWidth;
     }
-    var nearL = Math.max(0, kbX), nearR = Math.min(r.width, kbX + els.keyboard.offsetWidth);
+    var nearL = Math.max(0, backL), nearR = Math.min(r.width, backR);
     var cx = (nearL + nearR) / 2;
     function xAt(x, s) { return cx + (x - cx) * s; }
 
@@ -3076,6 +3435,41 @@
       keyFace: function () { return { now: playFaceH.now, min: playFaceH.min, max: playFaceH.max, white: playFaceH.white, black: playFaceH.black }; },
       pressDepth: function (vel) { return keyPressDepth(vel); },
       pressDrop: function (vel, face) { return keyPressDrop(vel, face); },
+      geometry: function () {
+        if (!playGeo) return null;
+        var g = playGeo, out = {
+          yBack: g.yBack, yFront: g.yFront, yBottom: g.yBottom, yBlack: g.yBlack,
+          wBack: g.wBack, wFront: g.wFront, wBottom: g.wBottom, viewW: g.viewW,
+          face: g.face, bface: g.bface, tilt: g.tilt, tiltK: g.tiltK, ratio: g.ratio,
+          blackLen: g.blackLen, whiteCount: g.whiteCount, keyH: g.keyH, pad: g.pad,
+          keys: {}, silhouettes: []
+        };
+        var i, n, drop, polys, el, sil;
+        for (i = 0; i < g.whites.length; i++) {
+          n = g.whites[i];
+          drop = playKeyDrop(n, false);
+          polys = playWhitePolys(g, i, drop);
+          el = keyEl(n);
+          var cxBack = (playWhiteX(g, i, g.yBack) + playWhiteX(g, i + 1, g.yBack)) / 2;
+          out.keys[n] = { black: false, drop: drop, yFront: polys.yFront, cxTop: polys.cxTop, cyTop: polys.cyTop, cxFace: polys.cxFace, cyFace: polys.cyFace, cxBack: cxBack, screenTop: playToScreen(g, polys.cxTop, polys.cyTop), screenFace: playToScreen(g, polys.cxFace, polys.cyFace), screenBack: playToScreen(g, cxBack, g.yBack), bound: el ? el.getAttribute("data-boundary") : null };
+        }
+        els.keyboard.querySelectorAll(".key.black").forEach(function (k) {
+          n = +k.dataset.note;
+          drop = playKeyDrop(n, true);
+          var b = +k.getAttribute("data-boundary");
+          polys = playBlackPolys(g, b, drop, null);
+          var bs = playBlackSpan(g, b, g.yBack);
+          out.keys[n] = { black: true, drop: drop, yFront: polys.yFront, cxTop: polys.cxTop, cyTop: polys.cyTop, cxFace: polys.cxFace, cyFace: polys.cyFace, cxBack: bs.mid, screenTop: playToScreen(g, polys.cxTop, polys.cyTop), screenFace: playToScreen(g, polys.cxFace, polys.cyFace), screenBack: playToScreen(g, bs.mid, g.yBack), wFront: polys.wFront, boundary: b };
+        });
+        els.keyboard.querySelectorAll(".key-silhouette").forEach(function (k) {
+          var side = k.classList.contains("left") ? "left" : "right";
+          polys = playBlackPolys(g, +k.getAttribute("data-boundary"), 0, side);
+          out.silhouettes.push({ note: +k.dataset.note, side: side, wFront: polys.wFront, hidden: k.getAttribute("aria-hidden"), pointerEvents: (k.style && getComputedStyle(k).pointerEvents) || "" });
+        });
+        return out;
+      },
+      whiteX: function (i, y) { return playGeo ? playWhiteX(playGeo, i, y) : null; },
+      widthAt: function (y) { return playGeo ? playWidthAt(playGeo, y) : null; },
       drawMs: function (n) {
         n = n || 60;
         var t = performance.now();
