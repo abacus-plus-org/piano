@@ -1178,7 +1178,7 @@ body.mode-play .play-sheet:not([hidden]) {
   font-size: 0.86rem;
   color: var(--text);
 }
-.play-keys label {
+.play-keys label:not(.play-prop-label) {
   position: relative;
   flex: 1 1 auto;
   text-align: center;
@@ -1191,9 +1191,43 @@ body.mode-play .play-sheet:not([hidden]) {
   cursor: pointer;
   white-space: nowrap;
 }
-.play-keys input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
-.play-keys label:has(input:checked) { background: var(--accent); border-color: transparent; color: #1a120a; font-weight: 650; }
-.play-keys label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.play-keys input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.play-keys label:not(.play-prop-label):has(input:checked) { background: var(--accent); border-color: transparent; color: #1a120a; font-weight: 650; }
+.play-keys label:not(.play-prop-label):has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.play-keys-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 3px;
+  width: 100%;
+  min-width: 0;
+}
+.play-keys-modes label {
+  position: relative;
+  flex: 1 1 auto;
+  text-align: center;
+  padding: 5px 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 0.8rem;
+  color: var(--text-dim);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.play-keys-modes input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.play-keys-modes label:has(input:checked) { background: var(--accent); border-color: transparent; color: #1a120a; font-weight: 650; }
+.play-keys-modes label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.play-prop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 2px;
+}
+.play-prop-label { flex: 0 0 auto; min-width: 8.5em; font-size: 0.86rem; color: var(--text); }
+.play-prop-row input[type="range"] { flex: 1 1 auto; min-width: 50px; accent-color: var(--accent); }
+.play-prop-row output { width: 5.5ch; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); font-size: 0.8rem; }
 /* Black key just outside the shown range: half of it at the edge, colored like the black keys, not playable. */
 .key-silhouette {
   position: absolute;

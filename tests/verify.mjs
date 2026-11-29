@@ -2513,13 +2513,69 @@ try {
       const g = window.__pfTest.play.geometry();
       return {
         renderer: g.renderer, cam, map,
-        fit: cam && Math.abs(cam.backErr) <= 2.5 && Math.abs(cam.frontErr) <= 2.5 && Math.abs(cam.bottomErr) <= 2.5,
-        handle: map && map.lowerHandleLowersCamera === true && map.faceB > map.faceA
+        fit: cam && Math.abs(cam.backErr) <= 2.5 && Math.abs(cam.frontErr) <= 2.5 && Math.abs(cam.bottomErr) <= 2.5 && Math.abs(cam.widthErr) <= 4,
+        blackBack: cam && cam.backErr >= -0.6,
+        handle: map && map.faceB > map.faceA && map.pitchB < map.pitchA
       };
     });
     check("play: 3D camera maps the height and front-edge handles onto the back edge and front face",
-      camMap.renderer !== "3d" || (camMap.fit && camMap.handle),
+      camMap.renderer !== "3d" || (camMap.fit && camMap.handle && camMap.blackBack),
       JSON.stringify(camMap));
+    const propMap = await p.evaluate(() => {
+      const P = window.__pfTest.play.prop;
+      const d = P.defaults();
+      return {
+        defLen: Math.abs(d.blackLen - d.blackLenMm / d.whiteLenMm) < 1e-12,
+        defWid: Math.abs(d.width - d.whitePitchMm / d.whiteLenMm) < 1e-12,
+        curLen: P.blackLen(), curWid: P.width(),
+        nowIsDefault: Math.abs(P.blackLen() - d.blackLen) < 1e-9 && Math.abs(P.width() - d.width) < 1e-9,
+        clampLenLow: P.clampBlackLen(-1) === d.blackLenMin, clampLenHigh: P.clampBlackLen(9) === d.blackLenMax,
+        clampLenBad: P.clampBlackLen("x") === d.blackLen, clampLenMid: P.clampBlackLen(0.55) === 0.55,
+        clampWidLow: P.clampWidth(0) === d.widthMin, clampWidHigh: P.clampWidth(1) === d.widthMax,
+        clampWidBad: P.clampWidth(null) === d.width,
+        labels: {
+          len: document.getElementById("play-black-len") && document.getElementById("play-black-len").getAttribute("aria-label"),
+          width: document.getElementById("play-key-width") && document.getElementById("play-key-width").getAttribute("aria-label")
+        }
+      };
+    });
+    check("play: black-length and key-width sliders default to real piano proportions, clamp, and are labelled",
+      propMap.defLen && propMap.defWid && propMap.nowIsDefault
+        && propMap.clampLenLow && propMap.clampLenHigh && propMap.clampLenBad && propMap.clampLenMid
+        && propMap.clampWidLow && propMap.clampWidHigh && propMap.clampWidBad
+        && propMap.labels.len === "Black key length" && propMap.labels.width === "Key width",
+      JSON.stringify(propMap));
+    const propFit = await p.evaluate(async () => {
+      const P = window.__pfTest.play.prop, d = P.defaults();
+      function camOk() {
+        const c = window.__pfTest.play.camera();
+        return c && c.backErr >= -0.6 && c.widthErr <= 2 && Math.abs(c.frontErr) <= 6 && Math.abs(c.bottomErr) <= 8;
+      }
+      function set(len, wid) {
+        const b = document.getElementById("play-black-len"), w = document.getElementById("play-key-width");
+        b.value = String(len); w.value = String(wid);
+        b.dispatchEvent(new Event("input", { bubbles: true }));
+        w.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      const trials = [
+        ["lenMin", d.blackLenMin, d.width],
+        ["lenMax", d.blackLenMax, d.width],
+        ["widMin", d.blackLen, d.widthMin],
+        ["widMax", d.blackLen, d.widthMax]
+      ];
+      const out = { renderer: window.__pfTest.play.renderer() };
+      for (const [name, len, wid] of trials) {
+        set(len, wid);
+        const c = window.__pfTest.play.camera();
+        out[name] = c && { ok: camOk(), backErr: c.backErr, widthErr: c.widthErr, frontErr: c.frontErr, bottomErr: c.bottomErr, pitchDeg: c.pitchDeg };
+      }
+      set(d.blackLen, d.width);
+      out.restored = Math.abs(P.blackLen() - d.blackLen) < 0.01 && Math.abs(P.width() - d.width) < 0.01 && camOk();
+      return out;
+    });
+    check("play: camera keeps black backs visible and sides unclipped at proportion slider extremes",
+      (propFit.renderer !== "3d" || (propFit.lenMin && propFit.lenMin.ok && propFit.lenMax.ok && propFit.widMin.ok && propFit.widMax.ok && propFit.restored)),
+      JSON.stringify(propFit));
     check("play: Restart is hidden (not focusable) before a song is under way",
       overlayOpen.restartShown === false && overlayOpen.start === "Play", JSON.stringify({ restartShown: overlayOpen.restartShown, start: overlayOpen.start }));
     check("play: Wait choice is labelled Wait for me!",
@@ -2548,7 +2604,7 @@ try {
     });
     const keysRow = await p.evaluate(() => {
       const fs = document.getElementById("play-keys"), lg = fs.querySelector("legend");
-      const labels = [...fs.querySelectorAll("label")], radios = [...fs.querySelectorAll('input[type="radio"]')];
+      const labels = [...fs.querySelectorAll(".play-keys-modes label")], radios = [...fs.querySelectorAll('input[name="play-keys"]')];
       const lr = lg.getBoundingClientRect(), last = labels[labels.length - 1].getBoundingClientRect();
       const tl = document.querySelector(".play-tempo-label").getBoundingClientRect(), sr = document.getElementById("play-song").getBoundingClientRect();
       const mid = (r) => (r.top + r.bottom) / 2;
@@ -3257,7 +3313,7 @@ try {
           && Math.abs(k2.now - gP.keyH) <= 1.5 && k2.land === (side === "land"),
         JSON.stringify({ saved, paused: gP.keyH, reloaded: k2 }));
     }
-    await p.evaluate(() => { localStorage.removeItem("aplus.keyheight.v1"); localStorage.removeItem("aplus.keyface.v1"); });
+    await p.evaluate(() => { localStorage.removeItem("aplus.keyheight.v1"); localStorage.removeItem("aplus.keyface.v1"); localStorage.removeItem("aplus.keyprop.v1"); });
     await pauseToSheet();
     await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await new Promise((r) => setTimeout(r, 300));
@@ -3330,7 +3386,7 @@ try {
           const got = el && el.closest && el.closest("#keyboard .key");
           return got && !got.classList.contains("key-silhouette") ? +got.dataset.note : null;
         };
-        let hits = 0, miss = [], faceHits = 0, faceMiss = [], blacks = 0;
+        let hits = 0, miss = [], faceHits = 0, faceMiss = [], topBackHits = 0, topBackMiss = [], blacks = 0;
         for (const [n, k] of Object.entries(g.keys)) {
           const note = hitNote(k.screenTop.x, k.screenTop.y);
           if (note === +n) hits++; else miss.push({ want: +n, got: note, at: k.screenTop, black: k.black });
@@ -3338,19 +3394,24 @@ try {
             blacks++;
             const n2 = hitNote(k.screenFace.x, k.screenFace.y);
             if (n2 === +n) faceHits++; else faceMiss.push({ want: +n, got: n2, at: k.screenFace });
+            const backAt = k.screenBlackBack || k.screenBack;
+            const n3 = hitNote(backAt.x, backAt.y);
+            if (n3 === +n) topBackHits++; else topBackMiss.push({ want: +n, got: n3, at: backAt });
           }
         }
-        return { hits, keys: Object.keys(g.keys).length, miss, faceHits, faceMiss, blacks, land: matchMedia("(orientation: landscape) and (max-height: 540px)").matches };
+        return { hits, keys: Object.keys(g.keys).length, miss, faceHits, faceMiss, topBackHits, topBackMiss, blacks, land: matchMedia("(orientation: landscape) and (max-height: 540px)").matches };
       });
       check("play: tap mapping at " + label + " hits every key center and every black front face",
-        taps.hits === taps.keys && taps.keys > 0 && taps.faceHits === taps.blacks && taps.miss.length === 0 && taps.faceMiss.length === 0,
+        taps.hits === taps.keys && taps.keys > 0 && taps.faceHits === taps.blacks && taps.topBackHits === taps.blacks
+          && taps.miss.length === 0 && taps.faceMiss.length === 0 && taps.topBackMiss.length === 0,
         JSON.stringify(taps));
       return taps;
     }
     await tapMapAt("390x844 portrait", 390, 844, 16);
+    await tapMapAt("412x915 portrait", 412, 915, 16);
     await tapMapAt("844x390 landscape", 844, 390, 16);
 
-    await p.evaluate(() => { localStorage.removeItem("aplus.keyheight.v1"); localStorage.removeItem("aplus.keyface.v1"); });
+    await p.evaluate(() => { localStorage.removeItem("aplus.keyheight.v1"); localStorage.removeItem("aplus.keyface.v1"); localStorage.removeItem("aplus.keyprop.v1"); });
     await pauseToSheet();
     await p.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await new Promise((r) => setTimeout(r, 300));

@@ -8,7 +8,7 @@
   <meta name="description" content="A+Piano MIDI Input Test: note detection and visual feedback.">
   <title>A+Piano — MIDI Input Test</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314110e'/%3E%3Crect x='3' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='6.4' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='9.8' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='4.6' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3Crect x='8' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=1795962328">
+  <link rel="stylesheet" href="css/style.css?v=1795964704">
 </head>
 <body>
   <div class="top">
@@ -87,11 +87,23 @@
         </div>
         <fieldset class="play-keys" id="play-keys">
           <legend>Display</legend>
-          <label title="Only the white keys the part uses."><input type="radio" name="play-keys" value="tight"> Tight</label>
-          <label title="One more white key on each side."><input type="radio" name="play-keys" value="plus"> Plus One</label>
-          <label title="Whole C–E and F–B groups."><input type="radio" name="play-keys" value="groups"> Groups</label>
-          <label title="From the C at or below the lowest note to the C at or above the highest."><input type="radio" name="play-keys" value="coctave"> C Octave</label>
-          <label title="The song's keys, padded to at least an octave."><input type="radio" name="play-keys" value="octave"> Octave</label>
+          <div class="play-keys-modes">
+            <label title="Only the white keys the part uses."><input type="radio" name="play-keys" value="tight"> Tight</label>
+            <label title="One more white key on each side."><input type="radio" name="play-keys" value="plus"> Plus One</label>
+            <label title="Whole C–E and F–B groups."><input type="radio" name="play-keys" value="groups"> Groups</label>
+            <label title="From the C at or below the lowest note to the C at or above the highest."><input type="radio" name="play-keys" value="coctave"> C Octave</label>
+            <label title="The song's keys, padded to at least an octave."><input type="radio" name="play-keys" value="octave"> Octave</label>
+          </div>
+          <div class="play-prop-row">
+            <label for="play-black-len" class="play-prop-label">Black key length</label>
+            <input type="range" id="play-black-len" min="0.45" max="0.80" step="0.005" value="0.633">
+            <output id="play-black-len-out" for="play-black-len"></output>
+          </div>
+          <div class="play-prop-row">
+            <label for="play-key-width" class="play-prop-label">Key width</label>
+            <input type="range" id="play-key-width" min="0.10" max="0.20" step="0.002" value="0.157">
+            <output id="play-key-width-out" for="play-key-width"></output>
+          </div>
         </fieldset>
         <div class="play-actions">
           <button type="button" id="play-toggle">Play</button>
@@ -156,6 +168,6 @@
   </div>
 
   <script src="js/vendor/three.min.js?v=0.187.0" defer></script>
-  <script src="js/app.js?v=1795962328" defer></script>
+  <script src="js/app.js?v=1795964704" defer></script>
 </body>
 </html>
