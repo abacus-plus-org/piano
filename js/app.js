@@ -524,7 +524,7 @@
   var playFaceH = { now: PLAY_FACE_WHITE, min: PLAY_FACE_MIN, max: PLAY_FACE_WHITE, white: PLAY_FACE_WHITE, black: PLAY_FACE_BLACK };
   var playGeo = null;
   function placeKeyHeightHandle() {
-    if (typeof syncKeyPropSliders === "function") syncKeyPropSliders();
+    if (typeof syncKeyPropSliders === "function" && !playLiveProp) syncKeyPropSliders();
     var h = document.getElementById("key-height"), f = document.getElementById("key-face");
     if (!h) return;
     var k = playKeyH, pct = function (v) { return Math.round(v / k.view * 100); };
@@ -1024,7 +1024,44 @@
       return cur;
     }
     function refine(cy, cz, pitch, fov) { return refineN([cy, cz, pitch, fov], 4, false); }
-    var best = { e: 1e12 }, fi, pi, yi, zi, fov, pitch, cy, cz, got, i;
+    function pack(sol) {
+      apply(sol.cy, sol.cz, sol.pitch, sol.fov);
+      var back = sy(0, blackH, -len), front = sy(0, thick, 0), bot = sy(0, 0, 0);
+      var l2 = sx(-halfW, thick, 0), r2 = sx(halfW, thick, 0);
+      return {
+        y: sol.cy, z: sol.cz, pitch: sol.pitch, fov: sol.fov, err: sol.e,
+        backErr: back - backY, frontErr: front - keyH, bottomErr: bot - (keyH + face),
+        widthErr: (r2 - l2) - (cssW - 1)
+      };
+    }
+    var best = { e: 1e12, bad: true }, fi, pi, yi, zi, fov, pitch, cy, cz, got, i;
+    var prev = play3d && play3d.lastFit;
+    var fastFit = play3dFitMode === "fast" || !!(typeof playLayoutLock !== "undefined" && playLayoutLock);
+    if (prev && isFinite(prev.y) && isFinite(prev.z) && isFinite(prev.pitch) && isFinite(prev.fov)) {
+      got = refine(prev.y, prev.z, prev.pitch, prev.fov);
+      if (!got.bad) best = got;
+      if (!got.bad && got.e < (fastFit ? 6 : 0.8)) return pack(got);
+      // Nearby FOVs from the last pose, cheap enough to try before a full sweep.
+      var nearFov = [prev.fov - 6, prev.fov - 3, prev.fov + 3, prev.fov + 6, prev.fov + 10, prev.fov - 10];
+      for (i = 0; i < nearFov.length; i++) {
+        fov = Math.max(16, Math.min(80, nearFov[i]));
+        got = refineN([prev.y, prev.z, prev.pitch, fov], 3, true);
+        if (!got.bad && got.e < best.e) best = got;
+        if (best.e < 0.8) break;
+      }
+      if (!best.bad && best.e < 0.8) {
+        got = refine(best.cy, best.cz, best.pitch, best.fov);
+        if (!got.bad && got.e <= best.e) best = got;
+        return pack(best);
+      }
+      if (fastFit && !best.bad) return pack(best);
+    }
+    if (fastFit) {
+      if (best.e < 1e12) return pack(best);
+      // No usable prior pose: one cheap guess, then give up the long search so the drag stays live.
+      got = refine(blackH + 40 + (1 - face / Math.max(1, keyH + face)) * 160, 80, 0.7, 32);
+      if (!got.bad) return pack(got);
+    }
     var faceRatio = face / Math.max(1, keyH + face);
     var guessPitch = Math.max(0.2, Math.min(1.2, 1.15 - faceRatio * 1.35));
     var guessCy = blackH + 30 + (1 - faceRatio) * 160;
@@ -1296,6 +1333,74 @@
     play3dMeasure(geo, world);
     play3d.ready = true;
     play3dRender();
+  }
+
+  function play3dRefitView() {
+    var geo = playGeo, keyH, face, pad, cssW, cssH, svg, prevMode;
+    if (!geo || !playKeyH) return false;
+    prevMode = play3dFitMode;
+    play3dFitMode = "fast";
+    keyH = playKeyH.now;
+    face = playFaceH.now;
+    pad = facePad(face);
+    playKeyH.pad = pad;
+    playFaceH.white = face;
+    playFaceH.black = faceBlack(face, keyH);
+    geo.keyH = keyH;
+    geo.face = face;
+    geo.bface = playFaceH.black;
+    geo.pad = pad;
+    geo.yFront = keyH;
+    geo.yBottom = keyH + face;
+    geo.yBlack = keyH * (geo.blackLen || play3dBlackLenRatio());
+    playLayoutLock++;
+    try {
+      els.keyboard.style.height = Math.round(keyH) + "px";
+      els.kbScroll.style.paddingBottom = pad + "px";
+      svg = els.keyboard.querySelector("svg");
+      if (svg) {
+        svg.setAttribute("height", String(geo.yBottom));
+        svg.setAttribute("viewBox", "0 0 " + geo.viewW.toFixed(2) + " " + geo.yBottom.toFixed(2));
+      }
+      if (play3dActive()) {
+        cssW = geo.viewW;
+        cssH = geo.yBottom;
+        play3d.renderer.setSize(cssW, cssH, true);
+        play3d.canvas.style.width = cssW + "px";
+        play3d.canvas.style.height = cssH + "px";
+        if (play3d.labelCanvas) {
+          play3d.labelCanvas.style.width = cssW + "px";
+          play3d.labelCanvas.style.height = cssH + "px";
+        }
+        play3d.camera.aspect = cssW / Math.max(1, cssH);
+        play3d.lastFit = play3dSolveCamera(play3d.camera, cssW, cssH, play3d.world, keyH, face);
+        play3d.rig.updateMatrixWorld(true);
+        play3dMeasure(geo, play3d.world);
+        play3dRender();
+      }
+      placeKeyHeightHandle();
+      if (play && document.body.classList.contains("mode-play")) drawHighway();
+    } finally {
+      playLayoutLock--;
+      play3dFitMode = prevMode;
+    }
+    return true;
+  }
+
+  function play3dRefreshWorld() {
+    if (!play3dActive() || !playGeo) return false;
+    var prevMode = play3dFitMode;
+    play3dFitMode = "fast";
+    playLayoutLock++;
+    try {
+      play3dBuild(els.keyboard, playGeo);
+      placeKeyHeightHandle();
+      if (play && document.body.classList.contains("mode-play")) drawHighway();
+    } finally {
+      playLayoutLock--;
+      play3dFitMode = prevMode;
+    }
+    return true;
   }
 
   function play3dKx(x) { return x * (play3d && play3d.scaleX ? play3d.scaleX : 1); }
@@ -3342,18 +3447,26 @@
   });
 
   var building = false;
+  var playLayoutLock = 0;
+  var playLiveProp = null;
+  var play3dFitMode = "full";
+  var playAdjusting = false;
   function rebuildKeyboard() {
-    if (building) return;
+    if (building || playLayoutLock || playAdjusting) return;
     building = true;
     try { buildKeyboard(); } finally { building = false; }
   }
   if (typeof ResizeObserver !== "undefined") {
-    new ResizeObserver(function () { rebuildKeyboard(); }).observe(els.kbScroll);
+    new ResizeObserver(function () {
+      if (building || playLayoutLock || playAdjusting) return;
+      rebuildKeyboard();
+    }).observe(els.kbScroll);
   } else {
     window.addEventListener("resize", rebuildKeyboard);
   }
   window.addEventListener("resize", function () {
     // Follow orientation changes even if the scrollport size report is delayed.
+    if (playLayoutLock || playAdjusting) return;
     requestAnimationFrame(rebuildKeyboard);
   });
 
@@ -3408,8 +3521,14 @@
       localStorage.setItem(KEY_PROP_STORE_KEY, JSON.stringify(all));
     } catch (e) {}
   }
-  function play3dBlackLenRatio() { return loadKeyProp(playKeyH && playKeyH.land).blackLen; }
-  function play3dWidthRatio() { return loadKeyProp(playKeyH && playKeyH.land).width; }
+  function play3dBlackLenRatio() {
+    if (playLiveProp && playLiveProp.blackLen != null) return clampBlackLen(playLiveProp.blackLen);
+    return loadKeyProp(playKeyH && playKeyH.land).blackLen;
+  }
+  function play3dWidthRatio() {
+    if (playLiveProp && playLiveProp.width != null) return clampKeyWidth(playLiveProp.width);
+    return loadKeyProp(playKeyH && playKeyH.land).width;
+  }
   function keyPropText(kind, v) {
     if (kind === "blackLen") return Math.round(clampBlackLen(v) * 100) + "%";
     return Math.round(clampKeyWidth(v) * 1000) / 10 + "%";
@@ -4003,23 +4122,19 @@
   pe.toggle.addEventListener("click", startPlay);
   pe.restart.addEventListener("click", restartPlay);
   // Key height / front-edge handles: drag or arrow keys. Same pointer and key pattern for both.
-  function setKeyHeight(px) {
+  function persistKeyHeight(v) {
     var k = playKeyH;
     if (!k.view) return;
-    var v = Math.max(k.min, Math.min(k.max, px));
     try {
       var all = JSON.parse(localStorage.getItem(KEY_HEIGHT_STORE_KEY) || "{}");
       // Stored value is the playing height as of a 7px pad, so the back edge stays put across face sizes.
       all[k.land ? "land" : "port"] = +((v + (k.pad || 7) - 7) / k.view).toFixed(4);
       localStorage.setItem(KEY_HEIGHT_STORE_KEY, JSON.stringify(all));
     } catch (e) {}
-    rebuildKeyboard();
   }
-  function setKeyFace(px) {
-    var k = playKeyH, f = playFaceH;
+  function persistKeyFace(face, back) {
+    var k = playKeyH;
     if (!k.view) return;
-    var back = k.now + (k.pad || 7);
-    var face = Math.max(f.min, Math.min(f.max, px));
     try {
       var faces = JSON.parse(localStorage.getItem(KEY_FACE_STORE_KEY) || "{}");
       faces[k.land ? "land" : "port"] = +face.toFixed(1);
@@ -4029,7 +4144,39 @@
       all[k.land ? "land" : "port"] = +((back - 7) / k.view).toFixed(4);
       localStorage.setItem(KEY_HEIGHT_STORE_KEY, JSON.stringify(all));
     } catch (e) {}
-    rebuildKeyboard();
+  }
+  function applyPlayHandleLayout() {
+    if (play3dActive() && playGeo) play3dRefitView();
+    else rebuildKeyboard();
+  }
+  function setKeyHeight(px, persist) {
+    var k = playKeyH, f = playFaceH;
+    if (!k.view) return;
+    var v = Math.max(k.min, Math.min(k.max, px));
+    var back = v + (k.pad || 7);
+    var faceMax = Math.max(PLAY_FACE_MIN, back - k.min - PLAY_FACE_PAD);
+    var face = Math.max(PLAY_FACE_MIN, Math.min(faceMax, f.now));
+    var pad = facePad(face);
+    v = Math.max(k.min, Math.min(k.max, back - pad));
+    playKeyH.now = v;
+    playKeyH.pad = pad;
+    playFaceH.now = face;
+    playFaceH.max = faceMax;
+    applyPlayHandleLayout();
+    if (persist !== false) persistKeyHeight(v);
+  }
+  function setKeyFace(px, persist) {
+    var k = playKeyH, f = playFaceH;
+    if (!k.view) return;
+    var back = k.now + (k.pad || 7);
+    var face = Math.max(f.min, Math.min(f.max, px));
+    var pad = facePad(face);
+    var keyH = Math.max(k.min, Math.min(k.max, back - pad));
+    playFaceH.now = face;
+    playKeyH.now = keyH;
+    playKeyH.pad = pad;
+    applyPlayHandleLayout();
+    if (persist !== false) persistKeyFace(face, back);
   }
   function bindKeyHandle(el, get, set, step, min, max) {
     if (!el) return;
@@ -4039,15 +4186,24 @@
       e.preventDefault();
       try { el.setPointerCapture(e.pointerId); } catch (err) {}
       drag = { y: e.clientY, v: get() };
+      playAdjusting = true;
       el.classList.add("dragging");
     });
     el.addEventListener("pointermove", function (e) {
       if (!drag) return;
-      var want = drag.v + (drag.y - e.clientY);
+      drag.want = drag.v + (drag.y - e.clientY);
       if (raf) cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(function () { raf = 0; set(want); });
+      raf = requestAnimationFrame(function () { raf = 0; if (drag) set(drag.want, false); });
     });
-    var end = function () { drag = null; el.classList.remove("dragging"); };
+    var end = function () {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (drag && drag.want != null) set(drag.want, true);
+      drag = null;
+      playAdjusting = false;
+      el.classList.remove("dragging");
+      // One rebuild on release refreshes the hidden SVG a11y layer and tilt/fit packing.
+      if (document.body.classList.contains("mode-play")) rebuildKeyboard();
+    };
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
     el.addEventListener("keydown", function (e) {
@@ -4135,22 +4291,66 @@
       if (wo) wo.textContent = keyPropText("width", prop.width);
     }
   }
-  function onKeyPropInput() {
+  var keyPropRaf = 0;
+  function readKeyPropSliders() {
     var b = document.getElementById("play-black-len");
     var w = document.getElementById("play-key-width");
-    saveKeyProp(b ? +b.value : PLAY3D_BLACK_LEN_DEF, w ? +w.value : PLAY3D_WIDTH_DEF);
-    syncKeyPropSliders();
+    return {
+      blackLen: clampBlackLen(b ? +b.value : PLAY3D_BLACK_LEN_DEF),
+      width: clampKeyWidth(w ? +w.value : PLAY3D_WIDTH_DEF)
+    };
+  }
+  function applyKeyPropLive() {
+    keyPropRaf = 0;
+    var next = readKeyPropSliders();
+    playLiveProp = next;
+    var b = document.getElementById("play-black-len"), bo = document.getElementById("play-black-len-out");
+    var w = document.getElementById("play-key-width"), wo = document.getElementById("play-key-width-out");
+    if (b) {
+      b.setAttribute("aria-valuenow", String(next.blackLen));
+      b.setAttribute("aria-valuetext", keyPropText("blackLen", next.blackLen) + " of the white key");
+      if (bo) bo.textContent = keyPropText("blackLen", next.blackLen);
+    }
+    if (w) {
+      w.setAttribute("aria-valuenow", String(next.width));
+      w.setAttribute("aria-valuetext", keyPropText("width", next.width) + " of the key length");
+      if (wo) wo.textContent = keyPropText("width", next.width);
+    }
+    if (document.body.classList.contains("mode-play")) {
+      if (play3dActive() && playGeo) play3dRefreshWorld();
+      else rebuildKeyboard();
+    }
+  }
+  function onKeyPropInput() {
+    playAdjusting = true;
+    playLiveProp = readKeyPropSliders();
+    if (keyPropRaf) return;
+    keyPropRaf = requestAnimationFrame(applyKeyPropLive);
+  }
+  function onKeyPropChange() {
+    if (keyPropRaf) { cancelAnimationFrame(keyPropRaf); keyPropRaf = 0; }
+    var next = readKeyPropSliders();
+    playLiveProp = next;
+    saveKeyProp(next.blackLen, next.width);
+    playLiveProp = null;
+    playAdjusting = false;
     if (document.body.classList.contains("mode-play")) rebuildKeyboard();
+    else syncKeyPropSliders();
+  }
+  function flushKeyProp() {
+    if (keyPropRaf) { cancelAnimationFrame(keyPropRaf); keyPropRaf = 0; applyKeyPropLive(); }
   }
   var blackLenEl = document.getElementById("play-black-len");
   var keyWidthEl = document.getElementById("play-key-width");
   if (blackLenEl) {
     blackLenEl.setAttribute("aria-label", "Black key length");
     blackLenEl.addEventListener("input", onKeyPropInput);
+    blackLenEl.addEventListener("change", onKeyPropChange);
   }
   if (keyWidthEl) {
     keyWidthEl.setAttribute("aria-label", "Key width");
     keyWidthEl.addEventListener("input", onKeyPropInput);
+    keyWidthEl.addEventListener("change", onKeyPropChange);
   }
   syncKeyPropSliders();
   pe.tempo.addEventListener("input", function () {
@@ -4289,10 +4489,11 @@
         clampWidth: function (v) { return clampKeyWidth(v); }
       },
       hitTest: function (x, y) { return play3dHitTest(x, y); },
-      camera: function () { return play3dCameraInfo(); },
-      handleCamera: function () { return play3dHandleMap(); },
+      camera: function () { if (typeof flushKeyProp === "function") flushKeyProp(); return play3dCameraInfo(); },
+      handleCamera: function () { if (typeof flushKeyProp === "function") flushKeyProp(); return play3dHandleMap(); },
       renderer: function () { return play3dActive() ? "3d" : (playGeo ? "svg" : null); },
       geometry: function () {
+        if (typeof flushKeyProp === "function") flushKeyProp();
         if (!playGeo) return null;
         var g = playGeo, out = {
           yBack: g.yBack, yFront: g.yFront, yBottom: g.yBottom, yBlack: g.yBlack,

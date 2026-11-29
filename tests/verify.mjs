@@ -2556,6 +2556,8 @@ try {
         b.value = String(len); w.value = String(wid);
         b.dispatchEvent(new Event("input", { bubbles: true }));
         w.dispatchEvent(new Event("input", { bubbles: true }));
+        b.dispatchEvent(new Event("change", { bubbles: true }));
+        w.dispatchEvent(new Event("change", { bubbles: true }));
       }
       const trials = [
         ["lenMin", d.blackLenMin, d.width],
