@@ -1312,11 +1312,11 @@ body.mode-play .key-height:focus-visible { outline: 2px solid var(--accent); out
    black keys a taller one, so both read as solid blocks. */
 body.mode-play .kb-tilt .key.white {
   box-shadow: inset 0 8px 8px -6px rgba(0, 0, 0, 0.4), inset 1px 0 0 rgba(255, 255, 255, 0.7), inset -1px 0 0 rgba(0, 0, 0, 0.1),
-    0 4px 0 #cdbea5, 0 5px 0 #8e7e67, 1px 10px 12px rgba(0, 0, 0, 0.45);
+    0 var(--face, 4px) 0 #cdbea5, 0 calc(var(--face, 4px) + 1px) 0 #8e7e67, 1px 10px 12px rgba(0, 0, 0, 0.45);
 }
 body.mode-play .kb-tilt .key.black, body.mode-play .kb-tilt .key-silhouette {
   background: linear-gradient(180deg, #4d453c 0%, #362f29 45%, #221d19 90%, #5c534a 93%, #2e2822 100%);
-  box-shadow: 0 10px 0 #15110e, 0 11px 0 #000, 3px 12px 9px rgba(0, 0, 0, 0.5), -2px 12px 9px rgba(0, 0, 0, 0.35),
+  box-shadow: 0 var(--bface, 10px) 0 #15110e, 0 calc(var(--bface, 10px) + 1px) 0 #000, 3px 12px 9px rgba(0, 0, 0, 0.5), -2px 12px 9px rgba(0, 0, 0, 0.35),
     inset 1px 0 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(0, 0, 0, 0.6);
 }
 .key.next:not(.held) { box-shadow: inset 0 0 0 2px var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent); }

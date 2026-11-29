@@ -520,23 +520,41 @@
     return { min: min, max: max };
   }
   var playTiltDeg = 0;
-  var playKeyH = { now: 0, min: 0, max: 0, view: 0, land: false };
+  var playKeyH = { now: 0, min: 0, max: 0, view: 0, land: false, pad: 7 };
+  var playFaceH = { now: PLAY_FACE_WHITE, min: PLAY_FACE_MIN, max: PLAY_FACE_WHITE, white: PLAY_FACE_WHITE, black: PLAY_FACE_BLACK };
   function placeKeyHeightHandle() {
-    var h = document.getElementById("key-height");
+    var h = document.getElementById("key-height"), f = document.getElementById("key-face");
     if (!h) return;
     var k = playKeyH, pct = function (v) { return Math.round(v / k.view * 100); };
     var wrap = h.parentElement.getBoundingClientRect();
-    var top = els.keyboard.getBoundingClientRect().top - wrap.top;
+    var kb = els.keyboard.getBoundingClientRect();
+    var top = kb.top - wrap.top;
     h.style.top = Math.round(top - h.offsetHeight - 2) + "px";
     h.setAttribute("aria-valuemin", String(pct(k.min)));
     h.setAttribute("aria-valuemax", String(pct(k.max)));
     h.setAttribute("aria-valuenow", String(pct(k.now)));
     h.setAttribute("aria-valuetext", pct(k.now) + "% of the screen");
+    if (!f) return;
+    // Center the front-edge handle on the top of the front face, kept on screen and below the back-edge handle.
+    var edge = kb.bottom - wrap.top, ft = edge - f.offsetHeight / 2;
+    var below = h.offsetTop + h.offsetHeight + 2;
+    ft = Math.max(below, Math.min(ft, wrap.height - f.offsetHeight));
+    f.style.top = Math.round(ft) + "px";
+    f.setAttribute("aria-valuemin", String(Math.round(playFaceH.min)));
+    f.setAttribute("aria-valuemax", String(Math.round(playFaceH.max)));
+    f.setAttribute("aria-valuenow", String(Math.round(playFaceH.now)));
+    f.setAttribute("aria-valuetext", Math.round(playFaceH.now) + " pixels");
   }
   function playKeyPref(land) {
     try {
       var v = JSON.parse(localStorage.getItem(KEY_HEIGHT_STORE_KEY) || "{}")[land ? "land" : "port"];
       return typeof v === "number" && v > 0 && v < 1 ? v : null;
+    } catch (e) { return null; }
+  }
+  function playFacePref(land) {
+    try {
+      var v = JSON.parse(localStorage.getItem(KEY_FACE_STORE_KEY) || "{}")[land ? "land" : "port"];
+      return typeof v === "number" && v >= PLAY_FACE_MIN && v < 1000 ? v : null;
     } catch (e) { return null; }
   }
 
@@ -574,7 +592,15 @@
       var pref = playKeyPref(landscape);
       var keyH = (pref == null ? (landscape ? PLAY_KEY_CAP_LAND : PLAY_KEY_CAP_PORT) : pref) * viewH;
       keyH = Math.max(kr.min, Math.min(kr.max, keyH));
-      playKeyH = { now: keyH, min: kr.min, max: kr.max, view: viewH, land: landscape };
+      // The stored key height is the playing-surface height as of a 7px face pad; keep the back edge there.
+      var back = keyH + 7, facePref = playFacePref(landscape);
+      var faceMax = Math.max(PLAY_FACE_MIN, back - kr.min - PLAY_FACE_PAD);
+      var face = facePref == null ? PLAY_FACE_WHITE : Math.max(PLAY_FACE_MIN, Math.min(faceMax, facePref));
+      var pad = facePad(face);
+      keyH = Math.max(kr.min, Math.min(kr.max, back - pad));
+      playKeyH = { now: keyH, min: kr.min, max: kr.max, view: viewH, land: landscape, pad: pad };
+      playFaceH = { now: face, min: PLAY_FACE_MIN, max: faceMax, white: face, black: faceBlack(face) };
+      els.kbScroll.style.paddingBottom = pad + "px";
       var fit = playKeyFit(scrollW - inset * 2, whiteCount, keyH);
       KEY_RATIO = fit.ratio;
       maxH = Infinity;
@@ -612,6 +638,12 @@
     // Corner rounding scales with key width (a real key is only slightly rounded).
     kb.style.setProperty("--wr", Math.min(4, Math.max(1, whiteW * 0.08)).toFixed(1) + "px");
     kb.style.setProperty("--br", Math.min(2.5, Math.max(0.8, whiteW * 0.05)).toFixed(1) + "px");
+    if (playMode) {
+      kb.style.setProperty("--face", playFaceH.white.toFixed(1) + "px");
+      kb.style.setProperty("--bface", playFaceH.black.toFixed(1) + "px");
+    } else {
+      els.kbScroll.style.paddingBottom = "";
+    }
 
     for (var i = 0; i < whites.length; i++) {
       var n = whites[i];
@@ -2258,6 +2290,10 @@
   var PLAY_KEY_MIN = 0.1;    // lowest, share of screen height (at least PLAY_KEY_MIN_PX)
   var PLAY_KEY_MIN_PX = 48;
   var KEY_HEIGHT_STORE_KEY = "aplus.keyheight.v1";
+  var KEY_FACE_STORE_KEY = "aplus.keyface.v1";
+  var PLAY_FACE_WHITE = 4, PLAY_FACE_BLACK = 10, PLAY_FACE_MIN = 2, PLAY_FACE_PAD = 3;
+  function facePad(f) { return Math.max(7, Math.round(f) + PLAY_FACE_PAD); }
+  function faceBlack(f) { return +(f * PLAY_FACE_BLACK / PLAY_FACE_WHITE).toFixed(1); }
   var LEAD_IN_BEATS = 3;     // notes fall this long before the first one reaches the keys
   var EARLY_BEATS = 0.25;    // a key pressed this close before its note still counts
   var RUNG_FILES = [["rh", "rh_midi"], ["roots", "roots_midi"], ["full", "full_midi"]];
@@ -2281,6 +2317,7 @@
     sheet: document.getElementById("play-sheet"),
     pause: document.getElementById("play-pause"),
     keyHeight: document.getElementById("key-height"),
+    keyFace: document.getElementById("key-face"),
     midiMsg: document.getElementById("play-midi-msg"),
     midiConnect: document.getElementById("play-midi-connect"),
     toTest: document.getElementById("play-to-test")
@@ -2787,50 +2824,76 @@
   pe.rung.addEventListener("change", function () { selectRung(pe.rung.value); });
   pe.toggle.addEventListener("click", startPlay);
   pe.restart.addEventListener("click", restartPlay);
-  // Key height handle: drag or arrow keys set where the keys' top edge sits.
+  // Key height / front-edge handles: drag or arrow keys. Same pointer and key pattern for both.
   function setKeyHeight(px) {
     var k = playKeyH;
     if (!k.view) return;
     var v = Math.max(k.min, Math.min(k.max, px));
     try {
       var all = JSON.parse(localStorage.getItem(KEY_HEIGHT_STORE_KEY) || "{}");
-      all[k.land ? "land" : "port"] = +(v / k.view).toFixed(4);
+      // Stored value is the playing height as of a 7px pad, so the back edge stays put across face sizes.
+      all[k.land ? "land" : "port"] = +((v + (k.pad || 7) - 7) / k.view).toFixed(4);
       localStorage.setItem(KEY_HEIGHT_STORE_KEY, JSON.stringify(all));
     } catch (e) {}
     rebuildKeyboard();
   }
-  if (pe.keyHeight) {
-    var khDrag = null, khRaf = 0;
-    pe.keyHeight.addEventListener("pointerdown", function (e) {
+  function setKeyFace(px) {
+    var k = playKeyH, f = playFaceH;
+    if (!k.view) return;
+    var back = k.now + (k.pad || 7);
+    var face = Math.max(f.min, Math.min(f.max, px));
+    try {
+      var faces = JSON.parse(localStorage.getItem(KEY_FACE_STORE_KEY) || "{}");
+      faces[k.land ? "land" : "port"] = +face.toFixed(1);
+      localStorage.setItem(KEY_FACE_STORE_KEY, JSON.stringify(faces));
+      // Keep the back edge where it is: the stored key height is the playing surface at a 7px pad.
+      var all = JSON.parse(localStorage.getItem(KEY_HEIGHT_STORE_KEY) || "{}");
+      all[k.land ? "land" : "port"] = +((back - 7) / k.view).toFixed(4);
+      localStorage.setItem(KEY_HEIGHT_STORE_KEY, JSON.stringify(all));
+    } catch (e) {}
+    rebuildKeyboard();
+  }
+  function bindKeyHandle(el, get, set, step, min, max) {
+    if (!el) return;
+    var drag = null, raf = 0;
+    el.addEventListener("pointerdown", function (e) {
       if (e.button != null && e.button !== 0) return;
       e.preventDefault();
-      try { pe.keyHeight.setPointerCapture(e.pointerId); } catch (err) {}
-      khDrag = { y: e.clientY, h: playKeyH.now };
-      pe.keyHeight.classList.add("dragging");
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+      drag = { y: e.clientY, v: get() };
+      el.classList.add("dragging");
     });
-    pe.keyHeight.addEventListener("pointermove", function (e) {
-      if (!khDrag) return;
-      var want = khDrag.h + (khDrag.y - e.clientY);
-      if (khRaf) cancelAnimationFrame(khRaf);
-      khRaf = requestAnimationFrame(function () { khRaf = 0; setKeyHeight(want); });
+    el.addEventListener("pointermove", function (e) {
+      if (!drag) return;
+      var want = drag.v + (drag.y - e.clientY);
+      if (raf) cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(function () { raf = 0; set(want); });
     });
-    var khEnd = function () { khDrag = null; pe.keyHeight.classList.remove("dragging"); };
-    pe.keyHeight.addEventListener("pointerup", khEnd);
-    pe.keyHeight.addEventListener("pointercancel", khEnd);
-    pe.keyHeight.addEventListener("keydown", function (e) {
-      var step = playKeyH.view * 0.02, k = playKeyH, to = null;
-      if (e.key === "ArrowUp" || e.key === "ArrowRight") to = k.now + step;
-      else if (e.key === "ArrowDown" || e.key === "ArrowLeft") to = k.now - step;
-      else if (e.key === "PageUp") to = k.now + step * 5;
-      else if (e.key === "PageDown") to = k.now - step * 5;
-      else if (e.key === "Home") to = k.min;
-      else if (e.key === "End") to = k.max;
+    var end = function () { drag = null; el.classList.remove("dragging"); };
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+    el.addEventListener("keydown", function (e) {
+      var to = null, cur = get();
+      if (e.key === "ArrowUp" || e.key === "ArrowRight") to = cur + step();
+      else if (e.key === "ArrowDown" || e.key === "ArrowLeft") to = cur - step();
+      else if (e.key === "PageUp") to = cur + step() * 5;
+      else if (e.key === "PageDown") to = cur - step() * 5;
+      else if (e.key === "Home") to = min();
+      else if (e.key === "End") to = max();
       if (to == null) return;
       e.preventDefault();
       e.stopPropagation();
-      setKeyHeight(to);
+      set(to);
     });
   }
+  bindKeyHandle(pe.keyHeight,
+    function () { return playKeyH.now; }, setKeyHeight,
+    function () { return playKeyH.view * 0.02; },
+    function () { return playKeyH.min; }, function () { return playKeyH.max; });
+  bindKeyHandle(pe.keyFace,
+    function () { return playFaceH.now; }, setKeyFace,
+    function () { return 2; },
+    function () { return playFaceH.min; }, function () { return playFaceH.max; });
 
   pe.pause.addEventListener("click", function () {
     if (play.playing) pausePlay();
@@ -2896,6 +2959,7 @@
       if (!el.disabled && el.offsetParent !== null) list.push(el);
     }
     if (pe.keyHeight && pe.keyHeight.offsetParent !== null) list.push(pe.keyHeight);
+    if (pe.keyFace && pe.keyFace.offsetParent !== null) list.push(pe.keyFace);
     if (!list.length) return;
     var idx = list.indexOf(document.activeElement);
     if (e.shiftKey && (idx <= 0)) { e.preventDefault(); focusEl(list[list.length - 1]); }
@@ -2994,7 +3058,8 @@
       keysRange: function (lo, hi, mode) { return songKeyboardRange([{ note: lo }, { note: hi }], mode); },
       keysMode: function () { return playKeysMode(); },
       keyRange: function (w, n, v) { return playKeyHeightRange(w, n, v); },
-      keyHeight: function () { return { now: playKeyH.now, min: playKeyH.min, max: playKeyH.max, land: playKeyH.land }; },
+      keyHeight: function () { return { now: playKeyH.now, min: playKeyH.min, max: playKeyH.max, land: playKeyH.land, pad: playKeyH.pad }; },
+      keyFace: function () { return { now: playFaceH.now, min: playFaceH.min, max: playFaceH.max, white: playFaceH.white, black: playFaceH.black }; },
       drawMs: function (n) {
         n = n || 60;
         var t = performance.now();

@@ -3201,7 +3201,46 @@ try {
           && Math.abs(k2.now - gP.keyH) <= 1.5 && k2.land === (side === "land"),
         JSON.stringify({ saved, paused: gP.keyH, reloaded: k2 }));
     }
-    await p.evaluate(() => localStorage.removeItem("aplus.keyheight.v1"));
+    await p.evaluate(() => { localStorage.removeItem("aplus.keyheight.v1"); localStorage.removeItem("aplus.keyface.v1"); });
+    await pauseToSheet();
+    await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await new Promise((r) => setTimeout(r, 300));
+    await p.evaluate(() => document.getElementById("play-restart").click());
+    await p.click("#play-toggle");
+    await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
+    const faceInfo = () => p.evaluate(() => {
+      const b = document.getElementById("key-height"), f = document.getElementById("key-face");
+      const kb = document.getElementById("keyboard").getBoundingClientRect();
+      const br = b.getBoundingClientRect(), fr = f.getBoundingClientRect(), face = window.__pfTest.play.keyFace();
+      const keys = [...document.querySelectorAll("#keyboard .key")];
+      let hits = 0;
+      for (const k of keys) {
+        const r = k.getBoundingClientRect(), black = k.classList.contains("black");
+        const el = document.elementFromPoint(r.left + r.width / 2, black ? r.top + r.height * 0.5 : r.bottom - Math.min(10, r.height * 0.1));
+        if (el === k || (el && el.closest(".key") === k)) hits++;
+      }
+      return { label: f.getAttribute("aria-label"), role: f.getAttribute("role"), tab: f.tabIndex,
+        face: face.now, min: face.min, max: face.max, white: face.white, black: face.black,
+        backTop: +br.top.toFixed(1), frontTop: +fr.top.toFixed(1), keysTop: +kb.top.toFixed(1), keysBottom: +kb.bottom.toFixed(1),
+        hits, keys: keys.length, saved: localStorage.getItem("aplus.keyface.v1") };
+    });
+    const f0 = await faceInfo();
+    await p.focus("#key-face");
+    for (let i = 0; i < 80; i++) await p.keyboard.press("ArrowUp");
+    await new Promise((r) => setTimeout(r, 150));
+    const fUp = await faceInfo();
+    await p.keyboard.press("End");
+    await new Promise((r) => setTimeout(r, 150));
+    const fMax = await faceInfo();
+    check("play: front-edge handle sits below the key-height handle, is labelled, and its face cannot grow past the back edge (min 48px playing surface)",
+      f0.label === "Key front edge height" && f0.role === "slider" && f0.tab === 0
+        && f0.frontTop > f0.backTop && Math.abs(f0.face - 4) <= 0.5 && Math.abs(f0.black - 10) <= 0.1
+        && fUp.face > f0.face + 8 && Math.abs(fUp.black / fUp.white - 2.5) < 0.05
+        && Math.abs(fUp.keysTop - f0.keysTop) <= 8
+        && fMax.face === fMax.max && fMax.face <= fMax.max && fMax.keysBottom - fMax.keysTop >= 48 - 1
+        && fMax.hits === fMax.keys && fUp.hits === fUp.keys,
+      JSON.stringify({ f0, fUp, fMax }));
+    await p.evaluate(() => { localStorage.removeItem("aplus.keyheight.v1"); localStorage.removeItem("aplus.keyface.v1"); });
     await pauseToSheet();
     await p.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await new Promise((r) => setTimeout(r, 300));
