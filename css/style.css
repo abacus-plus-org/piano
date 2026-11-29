@@ -408,6 +408,11 @@ button {
   height: 100%;
   width: 100%;
 }
+@property --drop {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 .key {
   position: relative;
   padding: 0;
@@ -424,7 +429,7 @@ button {
   background: linear-gradient(180deg, #f6f1e8 0%, #fbf8f2 35%, var(--key-white) 80%, #e3d8c6 93%, var(--key-white-edge) 100%);
   border-right: 1px solid #c9bba6;
   border-radius: 0 0 var(--wr, 3px) var(--wr, 3px);
-  box-shadow: 0 3px 0 #b6a690, 0 8px 10px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 var(--drop, 0px) 0 #e3d8c6, 0 3px 0 #b6a690, 0 8px 10px rgba(0, 0, 0, 0.25);
 }
 .key.white:last-child { border-right: 0; }
 .key.white .oct {
@@ -481,37 +486,10 @@ button {
     0 0 10px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .key {
-  transition: box-shadow 100ms ease-out, border-color 100ms ease-out;
+  transition: box-shadow 80ms ease-out, border-color 80ms ease-out, --drop 80ms ease-out;
 }
 .key.held {
-  transition: none;
-}
-.key.held::after {
-  opacity: 1;
-  transition: none;
-}
-/* Velocity can lift the top slightly; hue stays on --accent. */
-.key.white.held::after {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent), white calc(8% + var(--vel, 0.7) * 8%)) 0%,
-    var(--accent) 55%,
-    color-mix(in srgb, var(--accent), black 10%) 100%
-  );
-}
-.key.black.held::after {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent), black calc(8% + (1 - var(--vel, 0.7)) * 6%)) 0%,
-    color-mix(in srgb, var(--accent), black 28%) 100%
-  );
-}
-.key.white.held {
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--accent), black 45%), 0 3px 6px rgba(0, 0, 0, 0.22);
-}
-.key.white.held .oct {
-  color: #3a2410;
-  text-shadow: 0 1px 0 color-mix(in srgb, var(--accent), white 55%);
+  transition: box-shadow 20ms ease-out, border-color 20ms ease-out, --drop 20ms ease-out;
 }
 .key.white.sustained:not(.held)::after {
   opacity: 0.4;
@@ -536,14 +514,10 @@ button {
   z-index: 2;
   background: linear-gradient(180deg, #4a423a 0%, #332c26 40%, #1d1915 86%, #5a5148 88%, #2e2822 94%, #120f0c 100%);
   border-radius: 0 0 var(--br, 2px) var(--br, 2px);
-  box-shadow: 0 4px 0 #000, 2px 6px 8px rgba(0, 0, 0, 0.4), -1px 6px 8px rgba(0, 0, 0, 0.3),
+  box-shadow: 0 var(--drop, 0px) 0 #1d1915, 0 4px 0 #000, 2px 6px 8px rgba(0, 0, 0, 0.4), -1px 6px 8px rgba(0, 0, 0, 0.3),
     inset 1px 0 0 rgba(255, 255, 255, 0.07), inset -1px 0 0 rgba(0, 0, 0, 0.5);
   border: 1px solid #000;
   border-top: 0;
-}
-.key.black.held {
-  box-shadow: 0 2px 0 #000, 0 3px 5px rgba(0, 0, 0, 0.4);
-  border-color: color-mix(in srgb, var(--accent), black 25%);
 }
 .key.black.sustained:not(.held)::after {
   opacity: 0.4;
@@ -1254,13 +1228,13 @@ body.mode-play .play-pause:not([hidden]) {
 /* Play: keys with a lit top face, shade toward the fallboard and a darker front lip. */
 body.mode-play .key.white {
   background: linear-gradient(180deg, #cfc4b2 0%, #ece4d7 9%, #faf7f1 45%, #f2ece1 82%, #e2d7c4 90%, #d6c9b2 93%, #c4b59c 100%);
-  box-shadow: inset 0 7px 7px -6px rgba(0, 0, 0, 0.35), 0 3px 0 #a89780, 0 8px 12px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 7px 7px -6px rgba(0, 0, 0, 0.35), 0 var(--drop, 0px) 0 #d6c9b2, 0 3px 0 #a89780, 0 8px 12px rgba(0, 0, 0, 0.35);
 }
 /* Black keys: lit top darkening toward the front, then a lighter bevel strip at the front edge;
    their side shadows fall on the white keys. */
 body.mode-play .key.black, body.mode-play .key-silhouette {
   background: linear-gradient(180deg, #4a423a 0%, #342d27 35%, #1e1a16 84%, #5c534a 86.5%, #3a332c 92%, #0f0c0a 100%);
-  box-shadow: 0 3px 0 #000, 3px 6px 9px rgba(0, 0, 0, 0.42), -2px 6px 9px rgba(0, 0, 0, 0.32),
+  box-shadow: 0 var(--drop, 0px) 0 #1e1a16, 0 3px 0 #000, 3px 6px 9px rgba(0, 0, 0, 0.42), -2px 6px 9px rgba(0, 0, 0, 0.32),
     inset 1px 0 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(0, 0, 0, 0.55);
 }
 /* Play: the keys' bottom (with its front face) sits on the screen's bottom edge. */
@@ -1312,11 +1286,11 @@ body.mode-play .key-height:focus-visible { outline: 2px solid var(--accent); out
    black keys a taller one, so both read as solid blocks. */
 body.mode-play .kb-tilt .key.white {
   box-shadow: inset 0 8px 8px -6px rgba(0, 0, 0, 0.4), inset 1px 0 0 rgba(255, 255, 255, 0.7), inset -1px 0 0 rgba(0, 0, 0, 0.1),
-    0 var(--face, 4px) 0 #cdbea5, 0 calc(var(--face, 4px) + 1px) 0 #8e7e67, 1px 10px 12px rgba(0, 0, 0, 0.45);
+    0 var(--drop, 0px) 0 #d6c9b2, 0 var(--face, 4px) 0 #cdbea5, 0 calc(var(--face, 4px) + 1px) 0 #8e7e67, 1px 10px 12px rgba(0, 0, 0, 0.45);
 }
 body.mode-play .kb-tilt .key.black, body.mode-play .kb-tilt .key-silhouette {
   background: linear-gradient(180deg, #4d453c 0%, #362f29 45%, #221d19 90%, #5c534a 93%, #2e2822 100%);
-  box-shadow: 0 var(--bface, 10px) 0 #15110e, 0 calc(var(--bface, 10px) + 1px) 0 #000, 3px 12px 9px rgba(0, 0, 0, 0.5), -2px 12px 9px rgba(0, 0, 0, 0.35),
+  box-shadow: 0 var(--drop, 0px) 0 #221d19, 0 var(--bface, 10px) 0 #15110e, 0 calc(var(--bface, 10px) + 1px) 0 #000, 3px 12px 9px rgba(0, 0, 0, 0.5), -2px 12px 9px rgba(0, 0, 0, 0.35),
     inset 1px 0 0 rgba(255, 255, 255, 0.08), inset -1px 0 0 rgba(0, 0, 0, 0.6);
 }
 .key.next:not(.held) { box-shadow: inset 0 0 0 2px var(--accent), 0 0 12px color-mix(in srgb, var(--accent) 60%, transparent); }

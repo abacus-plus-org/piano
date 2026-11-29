@@ -715,8 +715,8 @@
       if (e.button != null && e.button !== 0) return;
       e.preventDefault();
       try { el.setPointerCapture(e.pointerId); } catch (err) {}
-      noteOn(note, 100, 1, "touch");
-      logMessage([0x90, note, 100], performance.now(), "touch");
+      noteOn(note, 80, 1, "touch");
+      logMessage([0x90, note, 80], performance.now(), "touch");
     });
     function release(e) {
       e.preventDefault();
@@ -731,6 +731,19 @@
     return els.keyboard.querySelector('[data-note="' + note + '"]');
   }
 
+  // Press depth: velocity 1-127 drops the front edge by that share of the key's front face.
+  function keyPressDepth(vel) {
+    vel = +vel;
+    if (!(vel > 0)) return 0;
+    return Math.min(127, vel) / 127;
+  }
+  function keyPressDrop(vel, face) {
+    return keyPressDepth(vel) * Math.max(0, +face || 0);
+  }
+  function keyFacePx(el) {
+    if (el.classList.contains("black")) return document.body.classList.contains("mode-play") ? playFaceH.black : 4;
+    return document.body.classList.contains("mode-play") ? playFaceH.white : 3;
+  }
   function setKeyVisual(note) {
     var el = keyEl(note);
     if (!el) return;
@@ -739,10 +752,10 @@
     if (h) {
       el.classList.add("held");
       el.classList.toggle("sustained", sus);
-      el.style.setProperty("--vel", String(Math.max(0.55, h.vel / 127)));
+      el.style.setProperty("--drop", keyPressDrop(h.vel, keyFacePx(el)).toFixed(1) + "px");
     } else {
       el.classList.remove("held");
-      el.style.removeProperty("--vel");
+      el.style.setProperty("--drop", "0px");
       el.classList.toggle("sustained", sus);
     }
   }
@@ -3060,6 +3073,8 @@
       keyRange: function (w, n, v) { return playKeyHeightRange(w, n, v); },
       keyHeight: function () { return { now: playKeyH.now, min: playKeyH.min, max: playKeyH.max, land: playKeyH.land, pad: playKeyH.pad }; },
       keyFace: function () { return { now: playFaceH.now, min: playFaceH.min, max: playFaceH.max, white: playFaceH.white, black: playFaceH.black }; },
+      pressDepth: function (vel) { return keyPressDepth(vel); },
+      pressDrop: function (vel, face) { return keyPressDrop(vel, face); },
       drawMs: function (n) {
         n = n || 60;
         var t = performance.now();

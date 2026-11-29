@@ -2466,6 +2466,15 @@ try {
     check("play: sheet has the sound controls and a Test switch, and the header is hidden",
       overlayOpen.soundInSheet === true && overlayOpen.testSwitch === true && overlayOpen.headerVisible === false,
       JSON.stringify({ soundInSheet: overlayOpen.soundInSheet, testSwitch: overlayOpen.testSwitch, headerVisible: overlayOpen.headerVisible }));
+    const pressMap = await p.evaluate(() => {
+      const d = window.__pfTest.play.pressDepth, drop = window.__pfTest.play.pressDrop;
+      return { z: d(0), one: d(1), mid: d(80), top: d(127), over: d(200),
+        drop0: drop(0, 40), drop127: drop(127, 40), drop80: drop(80, 40) };
+    });
+    check("play: press depth is velocity / 127, and the front edge drops that share of the face",
+      pressMap.z === 0 && pressMap.one === 1 / 127 && pressMap.mid === 80 / 127 && pressMap.top === 1 && pressMap.over === 1
+        && pressMap.drop0 === 0 && pressMap.drop127 === 40 && Math.abs(pressMap.drop80 - 40 * 80 / 127) < 1e-9,
+      JSON.stringify(pressMap));
     check("play: Restart is hidden (not focusable) before a song is under way",
       overlayOpen.restartShown === false && overlayOpen.start === "Play", JSON.stringify({ restartShown: overlayOpen.restartShown, start: overlayOpen.start }));
     check("play: Wait choice is labelled Wait for me!",
