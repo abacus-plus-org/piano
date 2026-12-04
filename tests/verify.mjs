@@ -1964,7 +1964,7 @@ try {
       && /^Browser$/m.test(dbg.copied)
       && /Web MIDI support:/.test(dbg.copied)
       && /Permission:/.test(dbg.copied)
-      && /Sound profile: (Small speaker|Full range)\./.test(dbg.copied),
+      && /Sound profile: (Small speaker|Full range)$/m.test(dbg.copied),
     (dbg.copied || "").slice(0, 400));
   check("troubleshooting panel updates when a statechange adds an input",
     /Inputs \(0\)/.test(dbg.emptyOpen.report)

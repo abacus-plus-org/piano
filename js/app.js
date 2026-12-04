@@ -4946,23 +4946,22 @@
     if (live.length > 1) {
       return "Keyboards connected: " + live.map(function (p) { return p.name; }).join(", ") + ".";
     }
-    if (snap.hasAccess) return "Browser sees no MIDI keyboard.";
+    if (snap.hasAccess) return "Browser sees no MIDI keyboard";
     return "MIDI access has not been obtained.";
   }
 
   function describeAccess(snap) {
-    if (!snap.hasAccess) return "Not obtained.";
-    return "Obtained at " + fmtDebugTime(snap.accessAt) + ".";
+    if (!snap.hasAccess) return "Not obtained";
+    return "Obtained at " + fmtDebugTime(snap.accessAt);
   }
 
   function describeRefresh(snap) {
-    var s = String(snap.refreshCount) + " time" + (snap.refreshCount === 1 ? "" : "s");
-    return s + ".";
+    return String(snap.refreshCount) + " time" + (snap.refreshCount === 1 ? "" : "s");
   }
 
   function describeLastRefresh(snap) {
     if (!snap.lastRefreshReason) return "—";
-    return snap.lastRefreshReason + " (" + fmtDebugTime(snap.lastRefreshAt) + ").";
+    return snap.lastRefreshReason + " (" + fmtDebugTime(snap.lastRefreshAt) + ")";
   }
 
   function describeAuto(snap) {
@@ -4972,23 +4971,23 @@
       if (snap.lastPollResult === "found") s += " (found a device)";
       else if (snap.lastPollResult === "none") s += " (none)";
     }
-    return s + ".";
+    return s;
   }
 
   function describePage(snap) {
     var s = snap.pageHidden ? "Hidden" : "Visible";
     if (snap.lastReturnAt) s += ", last returned " + fmtDebugTime(snap.lastReturnAt);
-    return s + ".";
+    return s;
   }
 
   function describeStateChange(rec) {
     if (!rec) return "—";
-    return fmtDebugTime(rec.t) + ", " + rec.name + (rec.type ? " (" + rec.type + ")" : "") + ", " + (rec.state || "unknown") + ".";
+    return fmtDebugTime(rec.t) + ", " + rec.name + (rec.type ? " (" + rec.type + ")" : "") + ", " + (rec.state || "unknown");
   }
 
   function describeMidi(rec) {
     if (!rec) return "—";
-    return fmtDebugTime(rec.t) + ", " + hexBytes(rec.bytes) + ".";
+    return fmtDebugTime(rec.t) + ", " + hexBytes(rec.bytes);
   }
 
   function renderPort(p) {
@@ -5004,7 +5003,7 @@
 
   function renderPortGroup(label, ports) {
     var html = "<div class=\"debug-sub\">" + escapeHtml(label) + "</div>";
-    if (!ports.length) return html + "<p class=\"debug-none\">None.</p>";
+    if (!ports.length) return html + "<p class=\"debug-none\">None</p>";
     return html + "<div class=\"debug-ports\">" + ports.map(renderPort).join("") + "</div>";
   }
 
@@ -5022,7 +5021,7 @@
     if (!window.AplusNative || typeof window.AplusNative.diag !== "function") return null;
     var d;
     try { d = JSON.parse(window.AplusNative.diag()); } catch (e) { return [["Native diagnostics", "Unreadable: " + e]]; }
-    var yn = function (v) { return v ? "Yes." : "No."; };
+    var yn = function (v) { return v ? "Yes" : "No"; };
     var usbMidi = (d.usb || []).filter(function (u) {
       return (u.interfaces || []).some(function (i) { return i[0] === 1 && i[1] === 3; });
     });
@@ -5061,7 +5060,7 @@
     lines.push("Devices");
     lines.push("  Inputs (" + snap.inputs.length + ")");
     if (!snap.inputs.length) {
-      lines.push("    None.");
+      lines.push("    None");
     } else {
       snap.inputs.forEach(function (p) {
         var meta = [];
@@ -5074,7 +5073,7 @@
     }
     lines.push("  Outputs (" + snap.outputs.length + ")");
     if (!snap.outputs.length) {
-      lines.push("    None.");
+      lines.push("    None");
     } else {
       snap.outputs.forEach(function (p) {
         var meta = [];
@@ -5087,7 +5086,7 @@
     }
     lines.push("");
     lines.push("Connection");
-    lines.push("  Permission: " + snap.permission + ".");
+    lines.push("  Permission: " + snap.permission);
     lines.push("  MIDI access: " + describeAccess(snap));
     lines.push("  Refreshed: " + describeRefresh(snap));
     if (snap.lastRefreshReason) lines.push("  Last refresh: " + describeLastRefresh(snap));
@@ -5100,7 +5099,7 @@
     lines.push("  Secure context: " + (snap.secure ? "yes" : "no"));
     lines.push("  Page: " + describePage(snap));
     lines.push("  Browser: " + snap.browser);
-    lines.push("  Sound profile: " + soundProfile(snap.soundProfile).label + ".");
+    lines.push("  Sound profile: " + soundProfile(snap.soundProfile).label);
     lines.push("  User agent: " + (snap.userAgent || "—"));
     lines.push("");
     var nrows = nativeDiagRows();
@@ -5131,7 +5130,7 @@
         "<span class=\"m\">" + escapeHtml(e.text) + "</span></li>";
     }).join("");
     var conn = "<div class=\"debug-grid\">" +
-      gridRow("Permission", snap.permission + ".") +
+      gridRow("Permission", snap.permission) +
       gridRow("MIDI access", describeAccess(snap)) +
       gridRow("Refreshed", describeRefresh(snap)) +
       (snap.lastRefreshReason ? gridRow("Last refresh", describeLastRefresh(snap)) : "") +
@@ -5140,11 +5139,11 @@
       gridRow("Last MIDI message", describeMidi(snap.lastMidi)) +
       "</div>";
     var browser = "<div class=\"debug-grid\">" +
-      gridRow("Web MIDI", snap.midiSupported ? "Yes." : "No.") +
-      gridRow("Secure context", snap.secure ? "Yes." : "No.") +
+      gridRow("Web MIDI", snap.midiSupported ? "Yes" : "No") +
+      gridRow("Secure context", snap.secure ? "Yes" : "No") +
       gridRow("Page", describePage(snap)) +
-      gridRow("Browser", snap.browser + ".") +
-      gridRow("Sound profile", soundProfile(snap.soundProfile).label + ".") +
+      gridRow("Browser", snap.browser) +
+      gridRow("Sound profile", soundProfile(snap.soundProfile).label) +
       gridRow("User agent", snap.userAgent || "—", "debug-ua") +
       "</div>";
     var nrows = nativeDiagRows();
