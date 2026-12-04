@@ -20,6 +20,7 @@
   --key-black: #1a1512;
   --key-black-face: #2a241f;
   --glow: #ffb45a;
+  --bg-glow: #2a2018;
   --radius: 14px;
   --pad: 14px;
   --status-h: calc(22px + 2.408rem); /* status box: two text lines, padding, border */
@@ -45,7 +46,7 @@ body {
   flex-direction: column;
   padding: calc(10px + var(--safe-t)) calc(12px + var(--safe-r)) calc(8px + var(--safe-b)) calc(12px + var(--safe-l));
   background:
-    radial-gradient(1200px 500px at 50% -10%, #2a2018 0%, transparent 60%),
+    radial-gradient(1200px 500px at 50% -10%, var(--bg-glow, #2a2018) 0%, transparent 60%),
     var(--bg);
 }
 
@@ -457,9 +458,9 @@ button.key::after {
   opacity: 0;
   transition: opacity 100ms ease-out;
 }
-/* Fill and glow use var(--accent) (#e0a15a) — the same amber as the
-   title, Reload/scan links, sustain pill, and connect control. Subtle
-   same-hue mixes only; no yellower gold or copper shift. */
+/* Fill and glow use var(--accent) — the same accent as the title,
+   Reload/scan links, sustain pill, and connect control. Subtle
+   same-hue mixes only. */
 button.key.white::after {
   background: linear-gradient(
     180deg,
@@ -1343,6 +1344,80 @@ body.mode-play .play-sheet:not([hidden]) {
 .play-prop-label { flex: 0 0 auto; min-width: 9.5em; font-size: 0.86rem; color: var(--text); white-space: nowrap; }
 .play-prop-row input[type="range"] { flex: 1 1 auto; min-width: 50px; accent-color: var(--accent); }
 .play-prop-row output { width: 5.5ch; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); font-size: 0.8rem; }
+.play-color-row { margin-top: 8px; }
+.play-color-row output { width: 13ch; }
+#play-color {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: linear-gradient(to right, #f09286 0%, #f09286 8.3333%, #ec9771 8.3333%, #ec9771 16.6667%, #e89b65 16.6667%, #e89b65 25%, #e0a15a 25%, #e0a15a 33.3333%, #c6af53 33.3333%, #c6af53 41.6667%, #a6ba63 41.6667%, #a6ba63 50%, #7fc381 50%, #7fc381 58.3333%, #3dc7c0 58.3333%, #3dc7c0 66.6667%, #7cb3f8 66.6667%, #7cb3f8 75%, #a8a5f6 75%, #a8a5f6 83.3333%, #cb99e2 83.3333%, #cb99e2 91.6667%, #e491c0 91.6667%, #e491c0 100%);
+  outline: none;
+}
+#play-color::-webkit-slider-runnable-track {
+  height: 12px;
+  border-radius: 999px;
+  background: transparent;
+}
+#play-color::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--bg);
+  box-shadow: 0 0 0 1px var(--border), 0 1px 3px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+#play-color::-moz-range-track {
+  height: 12px;
+  border-radius: 999px;
+  background: transparent;
+  border: 0;
+}
+#play-color::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--bg);
+  box-shadow: 0 0 0 1px var(--border), 0 1px 3px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+}
+#play-color:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+/* Other hues retint the key gradients and labels from the theme tokens.
+   Amber keeps the hard-coded stops so today's look stays exact. */
+html[data-color]:not([data-color="amber"]) button.key.white {
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--key-white), white 16%) 0%,
+    color-mix(in srgb, var(--key-white), white 35%) 35%,
+    var(--key-white) 80%,
+    color-mix(in srgb, var(--key-white), var(--key-white-edge) 55%) 93%,
+    var(--key-white-edge) 100%);
+  border-right: 1px solid color-mix(in srgb, var(--key-white-edge), black 10%);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--key-white-edge), black 16%), 0 8px 10px rgba(0, 0, 0, 0.25);
+}
+html[data-color]:not([data-color="amber"]) button.key.white .oct { color: var(--text-faint); }
+html[data-color]:not([data-color="amber"]) button.key.white.sustained:not(.held) .oct {
+  color: color-mix(in srgb, var(--accent), black 45%);
+}
+html[data-color]:not([data-color="amber"]) button.key.black,
+html[data-color]:not([data-color="amber"]) .key-silhouette {
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--key-black-face), white 22%) 0%,
+    var(--key-black-face) 40%,
+    var(--key-black) 86%,
+    color-mix(in srgb, var(--key-black-face), white 28%) 88%,
+    color-mix(in srgb, var(--key-black-face), black 10%) 94%,
+    color-mix(in srgb, var(--key-black), black 30%) 100%);
+}
+html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .key-edge { stroke: color-mix(in srgb, var(--key-white-edge), black 22%); }
+html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .key-div { stroke: color-mix(in srgb, var(--key-white-edge), black 10%); }
+html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .oct { fill: var(--text-faint); }
+html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .key.held .oct { fill: color-mix(in srgb, var(--accent), black 45%); }
 .play-keys .play-prop-reset {
   flex: 0 0 auto;
   width: auto;
@@ -1377,7 +1452,7 @@ body.mode-play .play-pause:not([hidden]) {
   right: 8px;
   z-index: 3;
   appearance: none;
-  background: rgba(36, 30, 25, 0.88);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 6px 10px;
@@ -1422,7 +1497,7 @@ body.mode-play .key-height::before {
   background: var(--accent);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
-body.mode-play .key-height:hover::before, body.mode-play .key-height.dragging::before { background: #ffb45a; }
+body.mode-play .key-height:hover::before, body.mode-play .key-height.dragging::before { background: var(--glow); }
 /* Grip: three short dark lines across the dot (it drags up and down). */
 body.mode-play .key-height::after {
   content: "";

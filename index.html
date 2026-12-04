@@ -8,7 +8,64 @@
   <meta name="description" content="A+Piano MIDI Input Test: note detection and visual feedback.">
   <title>A+Piano — MIDI Input Test</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314110e'/%3E%3Crect x='3' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='6.4' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='9.8' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='4.6' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3Crect x='8' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=1796407998">
+<script>
+/* Apply the stored Color theme before the stylesheet paints, so the first
+   frame is already the chosen hue. The table is the only source; app.js
+   reads window.__apColor. */
+(function () {
+  var KEY = "aplus.color.v1";
+  var DEFAULT = "amber";
+  var THEMES = [
+    { id: "red", name: "Red", vars: { "--accent": "#f09286", "--accent-soft": "rgba(240, 146, 134, 0.18)", "--glow": "#ffada1", "--bg": "#151010", "--bg-elev": "#1d1716", "--surface": "#251d1c", "--surface-2": "#2e2523", "--border": "#3f3231", "--text": "#f7e9e5", "--text-dim": "#baa5a1", "--text-faint": "#7d6c6a", "--key-white": "#f8ece7", "--key-white-edge": "#e2c8bf", "--key-black": "#1b1415", "--key-black-face": "#2b2322", "--bg-glow": "#2c1e1e" } },
+    { id: "red-orange", name: "Red-Orange", vars: { "--accent": "#ec9771", "--accent-soft": "rgba(236, 151, 113, 0.18)", "--glow": "#ffb08b", "--bg": "#15110f", "--bg-elev": "#1d1715", "--surface": "#251d1b", "--surface-2": "#2d2522", "--border": "#3f332f", "--text": "#f6eae3", "--text-dim": "#b8a69d", "--text-faint": "#7d6c66", "--key-white": "#f7ede5", "--key-white-edge": "#dfcabb", "--key-black": "#1b1513", "--key-black-face": "#2b2321", "--bg-glow": "#2c1f1b" } },
+    { id: "orange", name: "Orange", vars: { "--accent": "#e89b65", "--accent-soft": "rgba(232, 155, 101, 0.18)", "--glow": "#ffb27a", "--bg": "#14110e", "--bg-elev": "#1d1815", "--surface": "#251e1a", "--surface-2": "#2d2521", "--border": "#3e332d", "--text": "#f5eae2", "--text-dim": "#b7a79c", "--text-faint": "#7c6d65", "--key-white": "#f6ede5", "--key-white-edge": "#ddcbb9", "--key-black": "#1a1513", "--key-black-face": "#2b2420", "--bg-glow": "#2b1f1a" } },
+    { id: "amber", name: "Amber", vars: { "--accent": "#e0a15a", "--accent-soft": "rgba(224, 161, 90, 0.18)", "--glow": "#ffb45a", "--bg": "#14110e", "--bg-elev": "#1c1814", "--surface": "#241e19", "--surface-2": "#2c2620", "--border": "#3d342c", "--text": "#f3ebe1", "--text-dim": "#b5a89a", "--text-faint": "#7a6e63", "--key-white": "#f4eee4", "--key-white-edge": "#d9cdb8", "--key-black": "#1a1512", "--key-black-face": "#2a241f", "--bg-glow": "#2a2018" } },
+    { id: "yellow", name: "Yellow", vars: { "--accent": "#c6af53", "--accent-soft": "rgba(198, 175, 83, 0.18)", "--glow": "#e0c551", "--bg": "#13120e", "--bg-elev": "#1a1914", "--surface": "#221f18", "--surface-2": "#292720", "--border": "#39362b", "--text": "#eeede1", "--text-dim": "#afab99", "--text-faint": "#757062", "--key-white": "#eff0e5", "--key-white-edge": "#d0d1b9", "--key-black": "#191611", "--key-black-face": "#28251e", "--bg-glow": "#272217" } },
+    { id: "yellow-green", name: "Yellow-Green", vars: { "--accent": "#a6ba63", "--accent-soft": "rgba(166, 186, 99, 0.18)", "--glow": "#b8d368", "--bg": "#11120e", "--bg-elev": "#181a14", "--surface": "#1f2019", "--surface-2": "#262821", "--border": "#35372c", "--text": "#eaeee3", "--text-dim": "#a8ad9c", "--text-faint": "#6f7264", "--key-white": "#ebf1e7", "--key-white-edge": "#c6d3bf", "--key-black": "#171611", "--key-black-face": "#25261f", "--bg-glow": "#222318" } },
+    { id: "green", name: "Green", vars: { "--accent": "#7fc381", "--accent-soft": "rgba(127, 195, 129, 0.18)", "--glow": "#88dd8f", "--bg": "#10130f", "--bg-elev": "#161a16", "--surface": "#1c211b", "--surface-2": "#232923", "--border": "#31382f", "--text": "#e5f0e7", "--text-dim": "#a1afa1", "--text-faint": "#697468", "--key-white": "#e7f2eb", "--key-white-edge": "#bed5c7", "--key-black": "#151712", "--key-black-face": "#222721", "--bg-glow": "#1d251b" } },
+    { id: "blue-green", name: "Blue-Green", vars: { "--accent": "#3dc7c0", "--accent-soft": "rgba(61, 199, 192, 0.18)", "--glow": "#25e1db", "--bg": "#0e1312", "--bg-elev": "#141a1a", "--surface": "#182120", "--surface-2": "#202a29", "--border": "#2b3937", "--text": "#e1f0f0", "--text-dim": "#99b0ae", "--text-faint": "#627573", "--key-white": "#e4f2f3", "--key-white-edge": "#b8d5d8", "--key-black": "#121816", "--key-black-face": "#1f2726", "--bg-glow": "#172623" } },
+    { id: "blue", name: "Blue", vars: { "--accent": "#7cb3f8", "--accent-soft": "rgba(124, 179, 248, 0.18)", "--glow": "#a0c8ff", "--bg": "#0f1215", "--bg-elev": "#16191d", "--surface": "#1b2025", "--surface-2": "#23282e", "--border": "#2f373f", "--text": "#e6edf7", "--text-dim": "#a1abba", "--text-faint": "#67727e", "--key-white": "#eaeff9", "--key-white-edge": "#c6cee4", "--key-black": "#12171a", "--key-black-face": "#21262b", "--bg-glow": "#1a232c" } },
+    { id: "blue-violet", name: "Blue-Violet", vars: { "--accent": "#a8a5f6", "--accent-soft": "rgba(168, 165, 246, 0.18)", "--glow": "#c0bdff", "--bg": "#111115", "--bg-elev": "#18181d", "--surface": "#1e1f26", "--surface-2": "#26262e", "--border": "#343540", "--text": "#ecebf7", "--text-dim": "#a9a8ba", "--text-faint": "#6e6f7e", "--key-white": "#f0edf8", "--key-white-edge": "#d1cae1", "--key-black": "#14161b", "--key-black-face": "#24252c", "--bg-glow": "#20212d" } },
+    { id: "violet", name: "Violet", vars: { "--accent": "#cb99e2", "--accent-soft": "rgba(203, 153, 226, 0.18)", "--glow": "#e7abff", "--bg": "#131114", "--bg-elev": "#1b171c", "--surface": "#211e24", "--surface-2": "#2a252c", "--border": "#39333d", "--text": "#f1e9f3", "--text-dim": "#b1a6b5", "--text-faint": "#756d7a", "--key-white": "#f5ebf4", "--key-white-edge": "#dbc8d9", "--key-black": "#17151a", "--key-black-face": "#27242a", "--bg-glow": "#25202a" } },
+    { id: "red-violet", name: "Red-Violet", vars: { "--accent": "#e491c0", "--accent-soft": "rgba(228, 145, 192, 0.18)", "--glow": "#ffa5d6", "--bg": "#141012", "--bg-elev": "#1c171a", "--surface": "#241d21", "--surface-2": "#2c2529", "--border": "#3d3239", "--text": "#f5e8ee", "--text-dim": "#b7a4ad", "--text-faint": "#7a6b74", "--key-white": "#f8ebef", "--key-white-edge": "#e1c6ce", "--key-black": "#191518", "--key-black-face": "#2a2327", "--bg-glow": "#291e26" } },
+  ];
+  var byId = {};
+  var i;
+  for (i = 0; i < THEMES.length; i++) byId[THEMES[i].id] = THEMES[i];
+  function readId() {
+    try {
+      var o = JSON.parse(localStorage.getItem(KEY) || "{}");
+      if (typeof o === "string" && byId[o]) return o;
+      if (o && byId[o.id]) return o.id;
+      if (o && typeof o.hue === "number" && THEMES[o.hue]) return THEMES[o.hue].id;
+    } catch (e) {}
+    return DEFAULT;
+  }
+  function apply(id, save) {
+    var t = byId[id] || byId[DEFAULT];
+    var r = document.documentElement, k;
+    r.setAttribute("data-color", t.id);
+    for (k in t.vars) if (Object.prototype.hasOwnProperty.call(t.vars, k)) r.style.setProperty(k, t.vars[k]);
+    var m = document.querySelector('meta[name="theme-color"]');
+    if (m) m.setAttribute("content", t.vars["--bg"]);
+    if (save) {
+      try { localStorage.setItem(KEY, JSON.stringify({ id: t.id })); } catch (e) {}
+    }
+    return t.id;
+  }
+  var current = apply(readId(), false);
+  window.__apColor = {
+    KEY: KEY,
+    DEFAULT: DEFAULT,
+    THEMES: THEMES,
+    byId: byId,
+    current: function () { return current; },
+    theme: function (id) { return byId[id] || byId[DEFAULT]; },
+    apply: function (id, save) { current = apply(id, save); return current; }
+  };
+})();
+</script>
+  <link rel="stylesheet" href="css/style.css?v=1796411594">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -108,6 +165,11 @@
           </div>
           <button type="button" id="play-key-prop-reset" class="play-prop-reset">Reset to Defaults</button>
         </fieldset>
+        <div class="play-prop-row play-color-row">
+          <label for="play-color" class="play-prop-label">Color</label>
+          <input type="range" id="play-color" min="0" max="11" step="1" value="3" aria-valuetext="Amber">
+          <output id="play-color-out" for="play-color">Amber</output>
+        </div>
         </div>
         <div id="play-panel-sound" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-sound" hidden>
           <fieldset class="play-keys" id="play-voice">
@@ -185,6 +247,6 @@
     <div id="key-face" class="key-height" role="slider" tabindex="0" aria-label="Key front edge height" aria-orientation="vertical" hidden></div>
   </div>
 
-  <script src="js/app.js?v=1796407998" defer></script>
+  <script src="js/app.js?v=1796411594" defer></script>
 </body>
 </html>

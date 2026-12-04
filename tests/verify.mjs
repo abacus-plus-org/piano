@@ -85,7 +85,7 @@ try {
     }
   });
 
-  await page.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.pane.v1"); localStorage.removeItem("aplus.sound.v1"); } catch (e) {} });
+  await page.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.pane.v1"); localStorage.removeItem("aplus.sound.v1"); localStorage.removeItem("aplus.color.v1"); } catch (e) {} });
   const resp = await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
   await new Promise((r) => setTimeout(r, 200));
   check("page HTTP status", resp && resp.ok(), resp ? String(resp.status()) : "no response");
@@ -234,7 +234,7 @@ try {
     isMobile: true, hasTouch: true, isLandscape: true
   });
   await pLandSound.evaluateOnNewDocument(() => {
-    try { localStorage.removeItem("aplus.pane.v1"); localStorage.removeItem("aplus.sound.v1"); } catch (e) {}
+    try { localStorage.removeItem("aplus.pane.v1"); localStorage.removeItem("aplus.sound.v1"); localStorage.removeItem("aplus.color.v1"); } catch (e) {}
   });
   await pLandSound.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
   await new Promise((r) => setTimeout(r, 300));
@@ -348,7 +348,7 @@ try {
     await pFit.evaluateOnNewDocument(() => {
       try {
         localStorage.removeItem("aplus.pane.v1");
-        localStorage.removeItem("aplus.sound.v1");
+        localStorage.removeItem("aplus.sound.v1"); localStorage.removeItem("aplus.color.v1");
         localStorage.removeItem("aplus.mode.v1");
         localStorage.removeItem("aplus.playsheet.tab.v1"); localStorage.removeItem("aplus.playsheet.tab.v2");
       } catch (e) {}
@@ -1815,7 +1815,7 @@ try {
     async function openPage(mode, hash) {
       const p = await browser.newPage();
       p.on("pageerror", (err) => jsErrors.push(String(err)));
-      await p.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.pane.v1"); localStorage.removeItem("aplus.sound.v1"); } catch (e) {} });
+      await p.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.pane.v1"); localStorage.removeItem("aplus.sound.v1"); localStorage.removeItem("aplus.color.v1"); } catch (e) {} });
       await p.evaluateOnNewDocument(fakeMidiBootstrap, mode || "empty");
       await p.goto(URL + (hash || ""), { waitUntil: "domcontentloaded", timeout: 15000 });
       await p.waitForFunction(() => window.__pfTest && window.__pfTest.play && window.__pfTest.play.state().steps > 0 && document.querySelector("#keyboard .key"), { timeout: 8000 });
@@ -2017,7 +2017,7 @@ try {
     const p = await browser.newPage();
     p.on("pageerror", (err) => jsErrors.push(String(err)));
     await p.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: !!mobile, hasTouch: !!mobile });
-    await p.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.pane.v1"); localStorage.removeItem("aplus.sound.v1"); } catch (e) {} });
+    await p.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.pane.v1"); localStorage.removeItem("aplus.sound.v1"); localStorage.removeItem("aplus.color.v1"); } catch (e) {} });
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
     await new Promise((r) => setTimeout(r, 200));
     const info = await p.evaluate((states) => {
@@ -2589,6 +2589,146 @@ try {
         && tabD.panels.music === false && tabD.panels.display === true && tabD.panels.sound === false && tabD.panels.test === false
         && tabD.song === false && tabD.keys === true && tabD.soundBtn === false && tabD.midi === true && tabD.play === false,
       JSON.stringify(tabD));
+    const colorMap = await p.evaluate(() => {
+      const C = window.__pfTest.color;
+      const d = C.defaults();
+      const themes = C.themes();
+      const keys = ["--accent","--accent-soft","--glow","--bg","--bg-elev","--surface","--border","--text","--text-dim","--text-faint","--key-white","--key-white-edge","--key-black","--key-black-face"];
+      function hexToRgb(h) {
+        const m = /^#([0-9a-f]{6})$/i.exec(String(h || "").trim());
+        if (!m) {
+          const m2 = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(String(h || ""));
+          return m2 ? [+m2[1], +m2[2], +m2[3]] : null;
+        }
+        const n = parseInt(m[1], 16);
+        return [n >> 16, (n >> 8) & 255, n & 255];
+      }
+      function lum(r, g, b) {
+        const f = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      }
+      function contrast(a, b) {
+        const A = hexToRgb(a), B = hexToRgb(b);
+        if (!A || !B) return 0;
+        const L1 = lum(...A), L2 = lum(...B);
+        const hi = Math.max(L1, L2), lo = Math.min(L1, L2);
+        return (hi + 0.05) / (lo + 0.05);
+      }
+      const AMBER = {
+        "--accent": "#e0a15a",
+        "--accent-soft": "rgba(224, 161, 90, 0.18)",
+        "--glow": "#ffb45a",
+        "--bg": "#14110e",
+        "--bg-elev": "#1c1814",
+        "--surface": "#241e19",
+        "--border": "#3d342c",
+        "--text": "#f3ebe1",
+        "--text-dim": "#b5a89a",
+        "--text-faint": "#7a6e63",
+        "--key-white": "#f4eee4",
+        "--key-white-edge": "#d9cdb8",
+        "--key-black": "#1a1512",
+        "--key-black-face": "#2a241f"
+      };
+      const ids = ["red","red-orange","orange","amber","yellow","yellow-green","green","blue-green","blue","blue-violet","violet","red-violet"];
+      const names = ["Red","Red-Orange","Orange","Amber","Yellow","Yellow-Green","Green","Blue-Green","Blue","Blue-Violet","Violet","Red-Violet"];
+      let minTextBg = 99, minTextSurface = 99, minDimBg = 99, minDimSurface = 99, minAccentBg = 99, minAccentKey = 99;
+      const missing = [];
+      const contrastFail = [];
+      themes.forEach((t) => {
+        keys.forEach((k) => { if (!t.vars || !t.vars[k]) missing.push(t.id + ":" + k); });
+        const v = t.vars || {};
+        const c = {
+          textBg: contrast(v["--text"], v["--bg"]),
+          textSurface: contrast(v["--text"], v["--surface"]),
+          dimBg: contrast(v["--text-dim"], v["--bg"]),
+          dimSurface: contrast(v["--text-dim"], v["--surface"]),
+          accentBg: contrast(v["--accent"], v["--bg"]),
+          accentKey: contrast(v["--accent"], v["--key-white"])
+        };
+        minTextBg = Math.min(minTextBg, c.textBg);
+        minTextSurface = Math.min(minTextSurface, c.textSurface);
+        minDimBg = Math.min(minDimBg, c.dimBg);
+        minDimSurface = Math.min(minDimSurface, c.dimSurface);
+        minAccentBg = Math.min(minAccentBg, c.accentBg);
+        minAccentKey = Math.min(minAccentKey, c.accentKey);
+        if (c.textBg < 4.5 || c.textSurface < 4.5 || c.dimBg < 4.5 || c.dimSurface < 4.5 || c.accentBg < 3) {
+          contrastFail.push(t.id);
+        }
+      });
+      const amber = themes.find((t) => t.id === "amber");
+      const amberExact = amber && keys.every((k) => amber.vars[k] === AMBER[k]);
+      const el = document.getElementById("play-color");
+      const out = document.getElementById("play-color-out");
+      const start = {
+        id: C.id(),
+        value: el && el.value,
+        text: el && el.getAttribute("aria-valuetext"),
+        out: out && out.textContent,
+        meta: document.querySelector('meta[name="theme-color"]') && document.querySelector('meta[name="theme-color"]').getAttribute("content"),
+        data: document.documentElement.getAttribute("data-color")
+      };
+      C.set("blue", true);
+      const mid = {
+        id: C.id(),
+        value: el && el.value,
+        text: el && el.getAttribute("aria-valuetext"),
+        out: out && out.textContent,
+        saved: (function () { try { return JSON.parse(localStorage.getItem("aplus.color.v1") || "{}"); } catch (e) { return {}; } })(),
+        accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
+        accentOk: (function () {
+          const a = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().toLowerCase();
+          const b = (C.theme("blue").vars["--accent"] || "").toLowerCase();
+          if (a === b) return true;
+          const pa = hexToRgb(a), pb = hexToRgb(b);
+          return !!(pa && pb && pa[0] === pb[0] && pa[1] === pb[1] && pa[2] === pb[2]);
+        })(),
+        meta: document.querySelector('meta[name="theme-color"]').getAttribute("content"),
+        data: document.documentElement.getAttribute("data-color")
+      };
+      C.set("nope", true);
+      const fallback = C.id();
+      C.set("amber", true);
+      return {
+        count: themes.length,
+        ids: themes.map((t) => t.id),
+        names: themes.map((t) => t.name),
+        def: d.id,
+        defIds: d.ids,
+        missing,
+        contrastFail,
+        mins: { textBg: minTextBg, textSurface: minTextSurface, dimBg: minDimBg, dimSurface: minDimSurface, accentBg: minAccentBg, accentKey: minAccentKey },
+        amberExact,
+        start,
+        mid,
+        fallback,
+        restored: C.id(),
+        wantIds: ids,
+        wantNames: names,
+        blueAccent: C.theme("blue") && C.theme("blue").vars["--accent"],
+        blueBg: C.theme("blue") && C.theme("blue").vars["--bg"]
+      };
+    });
+    check("play: Color themes are 12 hues with contrast, Amber defaults, and the slider saves",
+      colorMap.count === 12
+        && colorMap.ids.join(",") === colorMap.wantIds.join(",")
+        && colorMap.names.join(",") === colorMap.wantNames.join(",")
+        && colorMap.def === "amber" && colorMap.defIds.join(",") === colorMap.wantIds.join(",")
+        && colorMap.missing.length === 0 && colorMap.contrastFail.length === 0
+        && colorMap.mins.textBg >= 4.5 && colorMap.mins.textSurface >= 4.5
+        && colorMap.mins.dimBg >= 4.5 && colorMap.mins.dimSurface >= 4.5
+        && colorMap.mins.accentBg >= 3 && colorMap.mins.accentKey > 1.5
+        && colorMap.amberExact
+        && colorMap.start.id === "amber" && colorMap.start.value === "3"
+        && colorMap.start.text === "Amber" && colorMap.start.out === "Amber"
+        && colorMap.start.meta === "#14110e" && colorMap.start.data === "amber"
+        && colorMap.mid.id === "blue" && colorMap.mid.value === "8"
+        && colorMap.mid.text === "Blue" && colorMap.mid.out === "Blue"
+        && colorMap.mid.saved.id === "blue"
+        && colorMap.mid.accentOk && colorMap.mid.meta === colorMap.blueBg
+        && colorMap.mid.data === "blue"
+        && colorMap.fallback === "amber" && colorMap.restored === "amber",
+      JSON.stringify(colorMap));
     await p.click("#play-tab-sound");
     const tabS = await sheetTabInfo();
     check("play: Sound tab shows only the sound controls",

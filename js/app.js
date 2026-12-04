@@ -4149,6 +4149,25 @@
     g.closePath();
   }
 
+  function cssThemeVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+  function cssThemeRgb(name) {
+    var raw = cssThemeVar(name), m = /^#([0-9a-f]{6})$/i.exec(raw), n, m2;
+    if (m) { n = parseInt(m[1], 16); return { r: n >> 16, g: (n >> 8) & 255, b: n & 255 }; }
+    m2 = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(raw);
+    if (m2) return { r: +m2[1], g: +m2[2], b: +m2[3] };
+    return { r: 224, g: 161, b: 90 };
+  }
+  function cssThemeRgba(name, a) {
+    var c = cssThemeRgb(name);
+    return "rgba(" + c.r + ", " + c.g + ", " + c.b + ", " + a + ")";
+  }
+  function cssThemeShade(name, towardBlack) {
+    var c = cssThemeRgb(name), k = 1 - towardBlack;
+    return "rgb(" + Math.round(c.r * k) + ", " + Math.round(c.g * k) + ", " + Math.round(c.b * k) + ")";
+  }
+
   function drawHighway() {
     var cv = pe.canvas;
     lightNextKeys();
@@ -4226,28 +4245,28 @@
     if (nearR > nearL) {
       // Lane board: a trapezoid over the keyboard that narrows toward the top.
       var board = g.createLinearGradient(0, 0, 0, H);
-      board.addColorStop(0, "rgba(244, 238, 228, 0.015)");
-      board.addColorStop(1, "rgba(244, 238, 228, 0.06)");
+      board.addColorStop(0, cssThemeRgba("--key-white", 0.015));
+      board.addColorStop(1, cssThemeRgba("--key-white", 0.06));
       g.fillStyle = board;
       g.beginPath();
       g.moveTo(nearL, H); g.lineTo(nearR, H);
       g.lineTo(xAt(nearR, Math.min(1, FAR_SCALE)), 0); g.lineTo(xAt(nearL, Math.min(1, FAR_SCALE)), 0);
       g.closePath(); g.fill();
       g.lineWidth = 1;
-      g.strokeStyle = "rgba(244, 238, 228, 0.06)";
+      g.strokeStyle = cssThemeRgba("--key-white", 0.06);
       g.beginPath();
       for (var e = 1; e < edges.length; e++) {
         g.moveTo(edges[e], H); g.lineTo(xAt(edges[e], Math.min(1, FAR_SCALE)), 0);
       }
       g.stroke();
-      g.strokeStyle = "rgba(244, 238, 228, 0.16)";
+      g.strokeStyle = cssThemeRgba("--key-white", 0.16);
       g.beginPath();
       g.moveTo(nearL, H); g.lineTo(xAt(nearL, Math.min(1, FAR_SCALE)), 0);
       g.moveTo(nearR, H); g.lineTo(xAt(nearR, Math.min(1, FAR_SCALE)), 0);
       g.stroke();
     }
     if (play.midi) {
-      g.strokeStyle = "rgba(244, 238, 228, 0.09)";
+      g.strokeStyle = cssThemeRgba("--key-white", 0.09);
       g.lineWidth = 1;
       g.beginPath();
       for (var bar = Math.ceil(play.beat / play.midi.beatsPerBar) * play.midi.beatsPerBar; bar <= play.beat + LOOKAHEAD_BEATS; bar += play.midi.beatsPerBar) {
@@ -4269,10 +4288,10 @@
         var xl = c.x + 1.5, xr = c.x + Math.max(4.5, c.w - 1.5);
         var xl0 = xAt(xl, s0), xr0 = xAt(xr, s0), xl1 = xAt(xl, s1), xr1 = xAt(xr, s1);
         g.globalAlpha = done ? 0.25 : (isNext ? 1 : 0.8);
-        g.fillStyle = n.note < 60 ? "#b98249" : "#e0a15a";
+        g.fillStyle = n.note < 60 ? cssThemeShade("--accent", 0.185) : cssThemeVar("--accent");
         quadPath(g, xl0, xr0, yb, xl1, xr1, yt, Math.min(4 * s0, (xr0 - xl0) / 3, (yb - yt) / 2));
         g.fill();
-        if (isNext) { g.globalAlpha = 1; g.strokeStyle = "#ffb45a"; g.lineWidth = 2; g.stroke(); }
+        if (isNext) { g.globalAlpha = 1; g.strokeStyle = cssThemeVar("--glow"); g.lineWidth = 2; g.stroke(); }
         var fs = Math.round(Math.max(9, Math.min(12, 12 * s0)));
         if (xr0 - xl0 >= 12 && yb - yt >= fs + 6) {
           g.globalAlpha = done ? 0.35 : 1;
@@ -4286,14 +4305,14 @@
     }
     if (nearR > nearL) {
       // Hit line along the top of the keys.
-      g.strokeStyle = "rgba(244, 238, 228, 0.32)";
+      g.strokeStyle = cssThemeRgba("--key-white", 0.32);
       g.lineWidth = 1;
       g.beginPath(); g.moveTo(nearL, H - 0.5); g.lineTo(nearR, H - 0.5); g.stroke();
     }
     var msg = !play.midi ? "Loading song…" : (!play.playing && play.beat <= -LEAD_IN_BEATS ? "Press Play." :
       (!play.playing && play.step >= play.steps.length ? "Done. Press Play to play again." : ""));
     if (msg) {
-      g.fillStyle = "#b5a89a";
+      g.fillStyle = cssThemeVar("--text-dim") || "#b5a89a";
       g.font = "500 14px system-ui, sans-serif";
       g.textAlign = "center";
       g.fillText(msg, r.width / 2, Math.round(H / 2));
@@ -4658,6 +4677,78 @@
     whiteHEl.addEventListener("input", onKeyPropInput);
     whiteHEl.addEventListener("change", onKeyPropChange);
   }
+
+  var COLOR_DEFAULT = "amber";
+  var colorRaf = 0;
+  function colorApi() { return window.__apColor || null; }
+  function colorThemes() { return (colorApi() && colorApi().THEMES) || []; }
+  function colorTheme(id) {
+    var api = colorApi();
+    return api ? api.theme(id) : null;
+  }
+  function currentColorId() {
+    var api = colorApi();
+    return api ? api.current() : COLOR_DEFAULT;
+  }
+  function colorIndex(id) {
+    var list = colorThemes(), i;
+    for (i = 0; i < list.length; i++) if (list[i].id === id) return i;
+    for (i = 0; i < list.length; i++) if (list[i].id === COLOR_DEFAULT) return i;
+    return 3;
+  }
+  function colorFromSlider(v) {
+    var list = colorThemes(), i = Math.round(+v);
+    if (!isFinite(i)) i = 3;
+    if (i < 0) i = 0;
+    if (i >= list.length) i = Math.max(0, list.length - 1);
+    return list[i] || colorTheme(COLOR_DEFAULT);
+  }
+  function syncColorUI() {
+    var t = colorTheme(currentColorId()) || colorFromSlider(3);
+    if (!t) return;
+    var el = document.getElementById("play-color");
+    var out = document.getElementById("play-color-out");
+    if (el) {
+      el.value = String(colorIndex(t.id));
+      el.setAttribute("aria-valuetext", t.name);
+    }
+    if (out) out.textContent = t.name;
+  }
+  function applyColorLive() {
+    colorRaf = 0;
+    var el = document.getElementById("play-color");
+    var t = colorFromSlider(el && el.value);
+    if (!t || !colorApi()) return;
+    colorApi().apply(t.id, false);
+    syncColorUI();
+    drawHighway();
+  }
+  function onColorInput() {
+    if (colorRaf) return;
+    colorRaf = requestAnimationFrame(applyColorLive);
+  }
+  function onColorChange() {
+    if (colorRaf) { cancelAnimationFrame(colorRaf); colorRaf = 0; }
+    var el = document.getElementById("play-color");
+    var t = colorFromSlider(el && el.value);
+    if (!t || !colorApi()) return;
+    colorApi().apply(t.id, true);
+    syncColorUI();
+    drawHighway();
+  }
+  function setColor(id, save) {
+    if (!colorApi()) return COLOR_DEFAULT;
+    var next = colorApi().apply(id, save !== false);
+    syncColorUI();
+    drawHighway();
+    return next;
+  }
+  var colorEl = document.getElementById("play-color");
+  if (colorEl) {
+    colorEl.addEventListener("input", onColorInput);
+    colorEl.addEventListener("change", onColorChange);
+  }
+  syncColorUI();
   if (keyPropReset) {
     keyPropReset.addEventListener("click", resetKeyPropsForOrientation);
   }
@@ -4760,6 +4851,13 @@
     previewProfile: function (id) {
       previewProfile = id || null;
       buildKeyboard();
+    },
+    color: {
+      id: function () { return currentColorId(); },
+      set: function (id, save) { return setColor(id, save); },
+      themes: function () { return colorThemes(); },
+      theme: function (id) { return colorTheme(id); },
+      defaults: function () { return { id: COLOR_DEFAULT, ids: colorThemes().map(function (t) { return t.id; }) }; }
     },
     sound: {
       enabled: function () { return audio.enabled; },
