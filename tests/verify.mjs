@@ -2597,6 +2597,64 @@ try {
         && tabS.soundBtn === true && tabS.soundVol === true && tabS.keys === false && tabS.song === false
         && tabS.midi === true && tabS.play === false,
       JSON.stringify(tabS));
+    const voiceMap = await p.evaluate(() => {
+      const S = window.__pfTest.sound;
+      const d = S.defaults();
+      const group = document.querySelector('#play-voice .play-keys-modes');
+      const radios = [...document.querySelectorAll('#play-voice input[name="play-voice"]')];
+      const labels = [...document.querySelectorAll("#play-voice .play-keys-modes label")].map((l) => l.textContent.trim());
+      const legend = document.querySelector("#play-voice legend");
+      const soft = S.voicePreset("soft-piano");
+      const ep = S.voicePreset("electric-piano");
+      const organ = S.voicePreset("organ");
+      const classic = (note, pid) => {
+        const P = { "small-speaker": { harmonics: [0.3, 0.18, 0.1], boostEnd: 72 }, "full-range": { harmonics: [0.16, 0, 0], boostEnd: 84 } }[pid];
+        const fade = note >= P.boostEnd ? 0 : note <= 48 ? 1 : (() => { const t = (note - 48) / (P.boostEnd - 48); return 1 - t * t * (3 - 2 * t); })();
+        const ref = 0.72 * 0.72 + 0.58 * 0.58;
+        let power = ref;
+        for (let i = 0; i < 3; i++) { const a = (P.harmonics[i] || 0) * fade; power += a * a; }
+        return Math.sqrt(ref / Math.max(power, 1e-6));
+      };
+      const store0 = (() => { try { return JSON.parse(localStorage.getItem("aplus.sound.v1") || "{}"); } catch (e) { return {}; } })();
+      const afterEl = document.querySelector('#play-voice input[value="electric-piano"]');
+      afterEl.checked = true;
+      afterEl.dispatchEvent(new Event("change", { bubbles: true }));
+      const mid = { voice: S.voice(), pressed: radios.map((r) => r.getAttribute("aria-pressed")), saved: JSON.parse(localStorage.getItem("aplus.sound.v1") || "{}").voice };
+      S.setVoice("nope");
+      const fallback = S.voice();
+      S.setVoice("organ");
+      const organSet = S.voice();
+      S.setVoice(d.voice);
+      return {
+        ids: d.ids, def: d.voice, start: store0.voice || S.voice(),
+        legend: legend && legend.textContent.trim(),
+        group: group && group.getAttribute("role") + ":" + group.getAttribute("aria-label"),
+        labels, values: radios.map((r) => r.value),
+        pressed0: radios.map((r) => (r.value === "soft-piano" ? "true" : "false")),
+        mid, fallback, organSet, restored: S.voice(),
+        softEnv: JSON.stringify(soft.env), epEnv: JSON.stringify(ep.env),
+        softOsc: soft.oscs.map((o) => o.type + ":" + o.detune + ":" + o.level).join(","),
+        softFilter: soft.filter, epBrighter: ep.filter.base > soft.filter.base && ep.filter.vel > soft.filter.vel,
+        organSustain: organ.sustain === true && organ.env.points.length === 0 && organ.release < soft.release,
+        mix: [48, 60, 72].every((n) => Math.abs(S.mixNorm(n, "full-range", "soft-piano") - classic(n, "full-range")) < 1e-12)
+          && [48, 60, 72].every((n) => Math.abs(S.mixNorm(n, "small-speaker", "soft-piano") - classic(n, "small-speaker")) < 1e-12)
+      };
+    });
+    check("play: Voice choice defaults to Soft Piano, saves, clamps, and keeps today's piano mix",
+      voiceMap.def === "soft-piano" && voiceMap.ids.join(",") === "soft-piano,electric-piano,organ"
+        && voiceMap.legend === "Voice" && voiceMap.group === "radiogroup:Voice"
+        && voiceMap.labels.join(",") === "Soft Piano,Electric Piano,Organ"
+        && voiceMap.values.join(",") === "soft-piano,electric-piano,organ"
+        && voiceMap.softOsc === "triangle:-7:0.72,triangle:6:0.58"
+        && voiceMap.softEnv === JSON.stringify({ attack: 0.008, points: [[0.67, 0.06], [0.3, 1.6], [0, 7.5]] })
+        && voiceMap.softFilter.base === 700 && voiceMap.softFilter.vel === 4800 && voiceMap.softFilter.sweep === 0.42
+        && voiceMap.epEnv === JSON.stringify({ attack: 0.006, points: [[0.67, 0.06], [0.3, 1.6], [0, 7.5]] })
+        && voiceMap.epBrighter
+        && voiceMap.organSustain && voiceMap.mix
+        && voiceMap.mid.voice === "electric-piano" && voiceMap.mid.saved === "electric-piano"
+        && voiceMap.mid.pressed.join(",") === "false,true,false"
+        && voiceMap.fallback === "soft-piano" && voiceMap.organSet === "organ" && voiceMap.restored === "soft-piano",
+      JSON.stringify(voiceMap));
     await p.focus("#play-tab-sound");
     await p.keyboard.press("ArrowRight");
     const tabK = await sheetTabInfo();

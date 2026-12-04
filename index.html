@@ -8,7 +8,7 @@
   <meta name="description" content="A+Piano MIDI Input Test: note detection and visual feedback.">
   <title>A+Piano — MIDI Input Test</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314110e'/%3E%3Crect x='3' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='6.4' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='9.8' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='4.6' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3Crect x='8' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=1796390622">
+  <link rel="stylesheet" href="css/style.css?v=1796407998">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -109,7 +109,16 @@
           <button type="button" id="play-key-prop-reset" class="play-prop-reset">Reset to Defaults</button>
         </fieldset>
         </div>
-        <div id="play-panel-sound" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-sound" hidden></div>
+        <div id="play-panel-sound" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-sound" hidden>
+          <fieldset class="play-keys" id="play-voice">
+            <legend>Voice</legend>
+            <div class="play-keys-modes" role="radiogroup" aria-label="Voice">
+              <label title="Today's soft piano tone."><input type="radio" name="play-voice" value="soft-piano" checked aria-pressed="true"> Soft Piano</label>
+              <label title="Brighter, with a bell-like attack, then decays."><input type="radio" name="play-voice" value="electric-piano" aria-pressed="false"> Electric Piano</label>
+              <label title="Steady tone that holds until you let go."><input type="radio" name="play-voice" value="organ" aria-pressed="false"> Organ</label>
+            </div>
+          </fieldset>
+        </div>
         <div id="play-panel-test" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-test" hidden>
 <div class="lower">
     <div id="pane-switch" class="pane-switch" role="tablist" aria-label="Stats, Log, and Help">
@@ -176,6 +185,6 @@
     <div id="key-face" class="key-height" role="slider" tabindex="0" aria-label="Key front edge height" aria-orientation="vertical" hidden></div>
   </div>
 
-  <script src="js/app.js?v=1796390622" defer></script>
+  <script src="js/app.js?v=1796407998" defer></script>
 </body>
 </html>

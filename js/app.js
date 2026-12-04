@@ -48,6 +48,63 @@
       peak: 0.15
     }
   };
+  var DEFAULT_VOICE = "soft-piano";
+  var VOICE_IDS = ["soft-piano", "electric-piano", "organ"];
+  // Soft Piano copies today's startVoiceOn / stopVoice numbers exactly.
+  // Electric Piano and Organ only change those parameters.
+  var VOICE_PRESETS = {
+    "soft-piano": {
+      label: "Soft Piano",
+      oscs: [
+        { type: "triangle", detune: -7, level: 0.72, mul: 1 },
+        { type: "triangle", detune: 6, level: 0.58, mul: 1 }
+      ],
+      useProfileHarmonics: true,
+      filter: { base: 700, vel: 4800, sweep: 0.42, sweepTime: 0.4, minEnd: 400, q: 0.85 },
+      env: { attack: 0.008, points: [[0.67, 0.06], [0.3, 1.6], [0, 7.5]] },
+      sustain: false,
+      gainScale: 1,
+      release: 0.18,
+      stopPad: 0.04,
+      disconnectMs: 280
+    },
+    "electric-piano": {
+      label: "Electric Piano",
+      oscs: [
+        { type: "sine", detune: -4, level: 0.7, mul: 1 },
+        { type: "sine", detune: 5, level: 0.52, mul: 1 },
+        { type: "triangle", detune: 0, level: 0.26, mul: 1 },
+        { type: "sine", detune: 0, level: 0.24, mul: 2 },
+        { type: "sine", detune: 0, level: 0.11, mul: 4.07 }
+      ],
+      useProfileHarmonics: true,
+      filter: { base: 1600, vel: 7200, sweep: 0.58, sweepTime: 0.35, minEnd: 900, q: 0.7 },
+      env: { attack: 0.006, points: [[0.67, 0.06], [0.3, 1.6], [0, 7.5]] },
+      sustain: false,
+      gainScale: 1,
+      release: 0.18,
+      stopPad: 0.04,
+      disconnectMs: 280
+    },
+    "organ": {
+      label: "Organ",
+      oscs: [
+        { type: "sine", detune: 0, level: 0.62, mul: 1 },
+        { type: "sine", detune: 0, level: 0.38, mul: 2 },
+        { type: "sine", detune: 0, level: 0.22, mul: 3 },
+        { type: "sine", detune: 0, level: 0.16, mul: 4 },
+        { type: "sine", detune: 0, level: 0.1, mul: 6 }
+      ],
+      useProfileHarmonics: false,
+      filter: { base: 2600, vel: 3600, sweep: 1, sweepTime: 0, minEnd: 2600, q: 0.5 },
+      env: { attack: 0.008, points: [] },
+      sustain: true,
+      gainScale: 0.82,
+      release: 0.045,
+      stopPad: 0.025,
+      disconnectMs: 120
+    }
+  };
   var PANE_IDS = ["stats", "log", "help"];
   var MAX_LOG = 50;
   var LATENCY_SAMPLES = 40;
@@ -2955,6 +3012,7 @@
     profile: "full-range",
     enabled: false,
     volume: DEFAULT_SOUND_VOLUME,
+    voice: DEFAULT_VOICE,
     voices: {},
     supported: !!(window.AudioContext || window.webkitAudioContext)
   };
@@ -2967,14 +3025,19 @@
         if (typeof v.volume === "number" && isFinite(v.volume)) {
           audio.volume = Math.max(0, Math.min(1, v.volume));
         }
+        if (typeof v.voice === "string" && VOICE_PRESETS[v.voice]) audio.voice = v.voice;
       }
     } catch (e) {}
   }
 
   function saveSoundPref() {
     try {
-      localStorage.setItem(SOUND_STORE_KEY, JSON.stringify({ on: audio.enabled, volume: audio.volume }));
+      localStorage.setItem(SOUND_STORE_KEY, JSON.stringify({ on: audio.enabled, volume: audio.volume, voice: audio.voice }));
     } catch (e) {}
+  }
+
+  function voicePreset(id) {
+    return VOICE_PRESETS[id || audio.voice] || VOICE_PRESETS[DEFAULT_VOICE];
   }
 
   function midiToFreq(n) {
@@ -3006,14 +3069,21 @@
     return 1 - t * t * (3 - 2 * t);
   }
 
-  function mixNorm(note, profile) {
+  function mixNorm(note, profile, voice) {
     var ref = 0.72 * 0.72 + 0.58 * 0.58;
-    var power = ref;
+    var power = 0;
     var fade = fadeLow(note, profile.boostEnd);
-    var i;
-    for (i = 0; i < 3; i++) {
-      var a = (profile.harmonics[i] || 0) * fade;
+    var oscs = (voice && voice.oscs) || [{ level: 0.72 }, { level: 0.58 }];
+    var i, a;
+    for (i = 0; i < oscs.length; i++) {
+      a = oscs[i].level || 0;
       power += a * a;
+    }
+    if (!voice || voice.useProfileHarmonics !== false) {
+      for (i = 0; i < 3; i++) {
+        a = (profile.harmonics[i] || 0) * fade;
+        power += a * a;
+      }
     }
     return Math.sqrt(ref / Math.max(power, 1e-6));
   }
@@ -3121,18 +3191,21 @@
         return;
       }
       var t = ctx.currentTime;
+      var rel = voice.release != null ? voice.release : 0.18;
+      var pad = voice.stopPad != null ? voice.stopPad : 0.04;
+      var wait = voice.disconnectMs != null ? voice.disconnectMs : 280;
       gain.gain.cancelScheduledValues(t);
       var cur = gain.gain.value;
       if (!(cur > 0.0001)) cur = 0.0001;
       gain.gain.setValueAtTime(cur, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-      var stopAt = t + 0.22;
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + rel);
+      var stopAt = t + rel + pad;
       oscs.forEach(function (o) { try { o.stop(stopAt); } catch (e) {} });
       setTimeout(function () {
         try { gain.disconnect(); } catch (e) {}
         try { if (voice.filter) voice.filter.disconnect(); } catch (e) {}
         try { if (voice.shelf) voice.shelf.disconnect(); } catch (e) {}
-      }, 280);
+      }, wait);
     } catch (e) {
       oscs.forEach(function (o) { try { o.stop(); } catch (err) {} });
     }
@@ -3146,15 +3219,19 @@
     }
   }
 
-  function startVoiceOn(ctx, dest, note, vel, t, profile, track) {
+  function startVoiceOn(ctx, dest, note, vel, t, profile, track, voiceId) {
+    var voiceDef = voicePreset(voiceId);
     var v = Math.max(0.06, Math.min(1, (vel || 0) / 127));
     var freq = midiToFreq(note);
     var filter = ctx.createBiquadFilter();
     filter.type = "lowpass";
-    var cutoff = 700 + v * 4800;
+    var f = voiceDef.filter;
+    var cutoff = f.base + v * f.vel;
     filter.frequency.setValueAtTime(cutoff, t);
-    try { filter.frequency.exponentialRampToValueAtTime(Math.max(400, cutoff * 0.42), t + 0.4); } catch (e) {}
-    filter.Q.value = 0.85;
+    if (f.sweepTime > 0 && f.sweep !== 1) {
+      try { filter.frequency.exponentialRampToValueAtTime(Math.max(f.minEnd, cutoff * f.sweep), t + f.sweepTime); } catch (e) {}
+    }
+    filter.Q.value = f.q;
     var boostDb = profile.boostDb * fadeLow(note, profile.boostEnd);
     var shelf = null;
     var tail = filter;
@@ -3166,15 +3243,21 @@
       filter.connect(shelf);
       tail = shelf;
     }
-    var peak = profile.peak * v * mixNorm(note, profile) * Math.pow(10, -boostDb / 20);
+    var peak = profile.peak * v * mixNorm(note, profile, voiceDef) * Math.pow(10, -boostDb / 20);
+    if (voiceDef.gainScale) peak *= voiceDef.gainScale;
     var gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.linearRampToValueAtTime(peak, t + 0.008);
-    try {
-      gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * 0.67), t + 0.06);
-      gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * 0.3), t + 1.6);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 7.5);
-    } catch (e) {}
+    gain.gain.linearRampToValueAtTime(peak, t + voiceDef.env.attack);
+    if (!voiceDef.sustain) {
+      try {
+        var points = voiceDef.env.points || [];
+        var i, level;
+        for (i = 0; i < points.length; i++) {
+          level = points[i][0] === 0 ? 0.0001 : Math.max(0.0001, peak * points[i][0]);
+          gain.gain.exponentialRampToValueAtTime(level, t + points[i][1]);
+        }
+      } catch (e) {}
+    }
     tail.connect(gain);
     gain.connect(dest);
     function makeOsc(type, detune, level, mul) {
@@ -3191,17 +3274,21 @@
       return o;
     }
     var oscs = [];
-    var o = makeOsc("triangle", -7, 0.72, 1);
-    if (o) oscs.push(o);
-    o = makeOsc("triangle", 6, 0.58, 1);
-    if (o) oscs.push(o);
-    var fade = fadeLow(note, profile.boostEnd);
-    var h;
-    for (h = 0; h < 3; h++) {
-      o = makeOsc("sine", 0, (profile.harmonics[h] || 0) * fade, h + 2);
+    var o, h, spec;
+    for (h = 0; h < voiceDef.oscs.length; h++) {
+      spec = voiceDef.oscs[h];
+      o = makeOsc(spec.type, spec.detune, spec.level, spec.mul);
       if (o) oscs.push(o);
     }
-    var voice = { oscs: oscs, gain: gain, filter: filter, shelf: shelf };
+    if (voiceDef.useProfileHarmonics !== false) {
+      var fade = fadeLow(note, profile.boostEnd);
+      for (h = 0; h < 3; h++) {
+        o = makeOsc("sine", 0, (profile.harmonics[h] || 0) * fade, h + 2);
+        if (o) oscs.push(o);
+      }
+    }
+    var voice = { oscs: oscs, gain: gain, filter: filter, shelf: shelf,
+      release: voiceDef.release, stopPad: voiceDef.stopPad, disconnectMs: voiceDef.disconnectMs };
     if (track) audio.voices[note] = voice;
     return voice;
   }
@@ -3236,6 +3323,26 @@
     });
   }
 
+  function voiceRadios() {
+    return document.querySelectorAll('#play-voice input[name="play-voice"]');
+  }
+
+  function syncVoiceUI() {
+    Array.prototype.forEach.call(voiceRadios(), function (r) {
+      var on = r.value === audio.voice;
+      r.checked = on;
+      r.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+  }
+
+  function setVoice(id) {
+    audio.voice = VOICE_PRESETS[id] ? id : DEFAULT_VOICE;
+    syncVoiceUI();
+    saveSoundPref();
+    if (audio.enabled && audio.ctx && audio.ctx.state === "running") startHeldVoices();
+    return audio.voice;
+  }
+
   function syncSoundUI() {
     if (els.btnSound) {
       els.btnSound.setAttribute("aria-pressed", audio.enabled ? "true" : "false");
@@ -3249,6 +3356,7 @@
     if (els.soundControls) {
       els.soundControls.hidden = !audio.supported;
     }
+    syncVoiceUI();
   }
 
   function setSoundEnabled(on) {
@@ -3302,7 +3410,7 @@
       var chain = buildMasterChain(ctx, profile, ctx.destination, 1);
       var i;
       for (i = 0; i < noteList.length; i++) {
-        startVoiceOn(ctx, chain.input, noteList[i], velocity, 0, profile, false);
+        startVoiceOn(ctx, chain.input, noteList[i], velocity, 0, profile, false, DEFAULT_VOICE);
       }
       return ctx.startRendering().then(function (buffer) {
         var mid = stats(buffer, 0.08, 0.88);
@@ -3335,6 +3443,11 @@
   loadSoundPref();
   audio.profile = detectSoundProfileId();
   syncSoundUI();
+  Array.prototype.forEach.call(voiceRadios(), function (r) {
+    r.addEventListener("change", function () {
+      if (r.checked) setVoice(r.value);
+    });
+  });
   window.addEventListener("resize", refreshSoundProfile);
   if (els.btnSound) {
     els.btnSound.addEventListener("click", onSoundToggle);
@@ -3820,7 +3933,8 @@
     var tabs = document.getElementById("mode-switch");
     if (!sound) return;
     if (inPlay && soundPanel) {
-      soundPanel.appendChild(sound);
+      if (soundPanel.firstChild) soundPanel.insertBefore(sound, soundPanel.firstChild);
+      else soundPanel.appendChild(sound);
     } else if (!inPlay && topTools && tabs) {
       topTools.insertBefore(sound, tabs);
     }
@@ -4650,6 +4764,11 @@
     sound: {
       enabled: function () { return audio.enabled; },
       volume: function () { return audio.volume; },
+      voice: function () { return audio.voice; },
+      setVoice: function (id) { return setVoice(id); },
+      voicePreset: function (id) { return voicePreset(id); },
+      defaults: function () { return { voice: DEFAULT_VOICE, ids: VOICE_IDS.slice() }; },
+      mixNorm: function (note, profileId, voiceId) { return mixNorm(note, soundProfile(profileId), voicePreset(voiceId)); },
       voices: function () { return Object.keys(audio.voices).length; },
       supported: function () { return audio.supported; },
       setEnabled: function (on) { setSoundEnabled(!!on); },
