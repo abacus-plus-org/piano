@@ -1685,7 +1685,7 @@
     var blackLen = prop.blackLengthRatio;
     var maxH;
     if (playMode) {
-      // Shared 2D piano at the bottom: fill the width, use the White Key Height
+      // Shared 2D piano at the bottom: fill the width, use the White Key Length
       // slider (a share of the viewport), and cap so the menu keeps most of the screen.
       var viewH = window.innerHeight;
       maxH = (landscape ? PLAY_KEY_CAP_LAND : PLAY_KEY_CAP_PORT) * viewH;
@@ -4535,12 +4535,12 @@
   var whiteHEl = document.getElementById("play-white-h");
   var keyPropReset = document.getElementById("play-key-prop-reset");
   if (blackLenEl) {
-    blackLenEl.setAttribute("aria-label", "Black Key Height");
+    blackLenEl.setAttribute("aria-label", "Black Key Length");
     blackLenEl.addEventListener("input", onKeyPropInput);
     blackLenEl.addEventListener("change", onKeyPropChange);
   }
   if (whiteHEl) {
-    whiteHEl.setAttribute("aria-label", "White Key Height");
+    whiteHEl.setAttribute("aria-label", "White Key Length");
     whiteHEl.addEventListener("input", onKeyPropInput);
     whiteHEl.addEventListener("change", onKeyPropChange);
   }

@@ -8,7 +8,7 @@
   <meta name="description" content="A+Piano MIDI Input Test: note detection and visual feedback.">
   <title>A+Piano — MIDI Input Test</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314110e'/%3E%3Crect x='3' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='6.4' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='9.8' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='4.6' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3Crect x='8' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=1796388665">
+  <link rel="stylesheet" href="css/style.css?v=1796389591">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -88,7 +88,7 @@
         </div>
         <div id="play-panel-display" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-display" hidden>
         <fieldset class="play-keys" id="play-keys">
-          <legend>Display</legend>
+          <legend>Range</legend>
           <div class="play-keys-modes">
             <label title="Only the white keys the part uses."><input type="radio" name="play-keys" value="tight"> Tight</label>
             <label title="One more white key on each side."><input type="radio" name="play-keys" value="plus"> Plus One</label>
@@ -97,12 +97,12 @@
             <label title="The song's keys, padded to at least an octave."><input type="radio" name="play-keys" value="octave"> Octave</label>
           </div>
           <div class="play-prop-row">
-            <label for="play-white-h" class="play-prop-label">White Key Height</label>
+            <label for="play-white-h" class="play-prop-label">White Key Length</label>
             <input type="range" id="play-white-h" min="0.10" max="0.33" step="0.005" value="0.33">
             <output id="play-white-h-out" for="play-white-h"></output>
           </div>
           <div class="play-prop-row">
-            <label for="play-black-len" class="play-prop-label">Black Key Height</label>
+            <label for="play-black-len" class="play-prop-label">Black Key Length</label>
             <input type="range" id="play-black-len" min="0.45" max="0.80" step="0.005" value="0.633">
             <output id="play-black-len-out" for="play-black-len"></output>
           </div>
@@ -176,6 +176,6 @@
     <div id="key-face" class="key-height" role="slider" tabindex="0" aria-label="Key front edge height" aria-orientation="vertical" hidden></div>
   </div>
 
-  <script src="js/app.js?v=1796388665" defer></script>
+  <script src="js/app.js?v=1796389591" defer></script>
 </body>
 </html>

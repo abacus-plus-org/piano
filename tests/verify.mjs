@@ -2706,14 +2706,14 @@ try {
         }
       };
     });
-    check("play: White Key Height and Black Key Height sliders default, clamp, and are labelled, with Reset under them",
+    check("play: White Key Length and Black Key Length sliders default, clamp, and are labelled, with Reset under them",
       propMap.defLen && propMap.defWid && propMap.nowIsDefault
         && propMap.clampLenLow && propMap.clampLenHigh && propMap.clampLenBad && propMap.clampLenMid
         && propMap.clampWidLow && propMap.clampWidHigh && propMap.clampWidBad
         && propMap.clampHLow && propMap.clampHHigh && propMap.clampHBad
-        && propMap.rows.join(",") === "White Key Height,Black Key Height"
+        && propMap.rows.join(",") === "White Key Length,Black Key Length"
         && propMap.resetAfter && propMap.resetLabel === "Reset to Defaults"
-        && propMap.labels.len === "Black Key Height" && propMap.labels.height === "White Key Height"
+        && propMap.labels.len === "Black Key Length" && propMap.labels.height === "White Key Length"
         && /of the screen$/.test(propMap.labels.heightText || "") && /of the white key$/.test(propMap.labels.lenText || ""),
       JSON.stringify(propMap));
     const heightLive = await p.evaluate(async () => {
@@ -2768,7 +2768,7 @@ try {
       reset.click();
       return outData;
     });
-    check("play: White Key Height changes the piano height live, ignores old width prefs, and Reset restores both",
+    check("play: White Key Length changes the piano height live, ignores old width prefs, and Reset restores both",
       heightLive.afterOld.noWidthEl
         && Math.abs(heightLive.afterOld.h - heightLive.capPx) <= 1 && Math.abs(heightLive.afterOld.share - heightLive.cap) < 1e-9
         && heightLive.afterOld.black === 0.5
@@ -2856,8 +2856,8 @@ try {
         rightAligned: Math.abs(last.right - tr.right) <= 1,
         oneRow: labels.every((l) => Math.abs(mid(l.getBoundingClientRect()) - mid(last)) <= 1) && lr.bottom <= last.top };
     });
-    check("play: Display choice is a labelled group of five options in one row under the label, aligned with the sheet, Octave by default",
-      keysRow.legend === "Display" && keysRow.values.join(",") === "tight,plus,groups,coctave,octave"
+    check("play: Range choice is a labelled group of five options in one row under the label, aligned with the sheet, Octave by default",
+      keysRow.legend === "Range" && keysRow.values.join(",") === "tight,plus,groups,coctave,octave"
         && keysRow.names.join(",") === "Tight,Plus One,Groups,C Octave,Octave" && keysRow.checked.join(",") === "octave"
         && keysRow.sameName && keysRow.leftAligned && keysRow.rightAligned && keysRow.oneRow,
       JSON.stringify(keysRow));
