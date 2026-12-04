@@ -4446,16 +4446,20 @@
     }
   }
   var keyPropRaf = 0;
-  function readKeyPropSliders() {
+  function readKeyPropSliders(e) {
     var b = document.getElementById("play-black-len");
     var h = document.getElementById("play-white-h");
     var land = !!(playKeyH && playKeyH.land);
-    var prev = loadKeyProp(land);
-    return {
-      blackLen: clampBlackLen(b ? +b.value : PLAY3D_BLACK_LEN_DEF),
-      width: prev.width,
-      whiteH: clampWhiteH(h ? +h.value : playWhiteHCap(land), land)
-    };
+    var prev = playLiveProp ? {
+      blackLen: clampBlackLen(playLiveProp.blackLen),
+      width: playLiveProp.width != null ? clampKeyWidth(playLiveProp.width) : loadKeyProp(land).width,
+      whiteH: playLiveProp.whiteH != null ? clampWhiteH(playLiveProp.whiteH, land) : loadKeyProp(land).whiteH
+    } : loadKeyProp(land);
+    var next = { blackLen: prev.blackLen, width: prev.width, whiteH: prev.whiteH };
+    var target = e && e.target;
+    if (!target || target === b) next.blackLen = clampBlackLen(b ? +b.value : next.blackLen);
+    if (!target || target === h) next.whiteH = clampWhiteH(h ? +h.value : next.whiteH, land);
+    return next;
   }
   function apply2dKeyProps() {
     var kb = els.keyboard;
@@ -4479,7 +4483,7 @@
   }
   function applyKeyPropLive() {
     keyPropRaf = 0;
-    var next = readKeyPropSliders();
+    var next = playLiveProp || readKeyPropSliders();
     playLiveProp = next;
     var land = !!(playKeyH && playKeyH.land);
     var b = document.getElementById("play-black-len"), bo = document.getElementById("play-black-len-out");
@@ -4496,15 +4500,15 @@
     }
     if (document.body.classList.contains("mode-play")) apply2dKeyProps();
   }
-  function onKeyPropInput() {
+  function onKeyPropInput(e) {
     playAdjusting = true;
-    playLiveProp = readKeyPropSliders();
+    playLiveProp = readKeyPropSliders(e);
     if (keyPropRaf) return;
     keyPropRaf = requestAnimationFrame(applyKeyPropLive);
   }
-  function onKeyPropChange() {
+  function onKeyPropChange(e) {
     if (keyPropRaf) { cancelAnimationFrame(keyPropRaf); keyPropRaf = 0; }
-    var next = readKeyPropSliders();
+    var next = readKeyPropSliders(e);
     playLiveProp = next;
     saveKeyProp(next.blackLen, next.width, next.whiteH);
     playLiveProp = null;
