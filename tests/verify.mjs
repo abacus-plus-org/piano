@@ -2354,10 +2354,10 @@ try {
         selectedInView: !!(sr && sr.top >= lr.top - 1 && sr.bottom <= lr.bottom + 1),
         state: window.__pfTest.play.state().song,
         overflow,
-        fillsGap: lr.top >= tempo.bottom - 1 && lr.bottom <= actions.top + 1 && (actions.top - tempo.bottom) > 80 && lr.height > 80
+        fillsGap: lr.top >= document.getElementById("play-lib-row").getBoundingClientRect().bottom - 1 && lr.bottom <= document.getElementById("play-challenge").getBoundingClientRect().top + 1 && tempo.top >= document.getElementById("play-challenge").getBoundingClientRect().bottom - 1 && tempo.bottom <= actions.top + 1 && lr.height > 80
       };
     });
-    check("play: song list defaults to the first catalog song, exposed as a labelled listbox, with the selection in view",
+    check("play: song list defaults to the first catalog song, sits under the Songs | Beats switch above the settings, with the selection in view",
       songPick.role === "listbox" && songPick.label === "Song." && songPick.tab === 0
         && songPick.selected === "mary-had-a-little-lamb" && songPick.state === "mary-had-a-little-lamb"
         && songPick.selectedInView && /auto|scroll/.test(songPick.overflow) && songPick.fillsGap,
@@ -3094,6 +3094,160 @@ try {
         && resetAllMap.labels.range === "Range" && resetAllMap.labels.dims === "Dimensions"
         && resetAllMap.labels.reset === "Reset" && resetAllMap.labels.resetAll === "Reset All",
       JSON.stringify(resetAllMap));
+
+    // ---- Songs | Beats ----
+    await showPlaySheetTab("music");
+    const beatTable = await p.evaluate(() => {
+      const b = window.__pfTest.play.beats, t = b.table(), lim = b.limits();
+      const voices = ["kick", "snare", "hat", "rim"];
+      return {
+        ids: t.map((x) => x.id), names: t.map((x) => x.name), bpms: t.map((x) => x.bpm),
+        bars: t.map((x) => x.bar), subs: t.map((x) => x.sub), lim,
+        lensOk: t.every((x) => Object.keys(x.pat).every((v) => voices.includes(v) && x.pat[v].length === x.bar * x.sub && /^[.xXo]+$/.test(x.pat[v]))),
+        hitsOk: t.every((x) => Array.from({ length: x.bar * x.sub }, (_, i) => b.hits(x.id, i).length).some((n) => n > 0) && b.hits(x.id, 0).length > 0),
+        wrap: t.every((x) => JSON.stringify(b.hits(x.id, 0)) === JSON.stringify(b.hits(x.id, x.bar * x.sub))),
+        clickDown: b.hits("click", 0), clickBeat: b.hits("click", 1),
+        spb: t.map((x) => b.stepsPerBar(x.id)),
+        barSecs: t.map((x) => +(b.stepSeconds(x.id, x.bpm) * b.stepsPerBar(x.id)).toFixed(6)),
+        wantBarSecs: t.map((x) => +(x.bar * 60 / x.bpm).toFixed(6)),
+        clamp: [b.clamp(10), b.clamp(999), b.clamp("abc"), b.clamp(100.4), b.clamp(40), b.clamp(200)],
+        rockStep: b.stepSeconds("rock", 100), swingStep: b.stepSeconds("swing", 110), waltzStep: b.stepSeconds("waltz", 90)
+      };
+    });
+    check("play: Beats table has Rock/Waltz/Swing/Bossa Nova/Hip-Hop/Click with their default BPMs and well-formed patterns",
+      beatTable.ids.join() === "rock,waltz,swing,bossa,hiphop,click"
+        && beatTable.names.join() === "Rock,Waltz,Swing,Bossa Nova,Hip-Hop,Click"
+        && beatTable.bpms.join() === "100,90,110,120,90,100"
+        && beatTable.bars.join() === "4,3,4,4,4,4" && beatTable.subs.join() === "4,2,3,4,4,1"
+        && beatTable.lensOk && beatTable.hitsOk && beatTable.wrap
+        && beatTable.clickDown.length === 1 && beatTable.clickDown[0].voice === "rim" && beatTable.clickDown[0].accent === true
+        && beatTable.clickBeat.length === 1 && beatTable.clickBeat[0].accent === false,
+      JSON.stringify(beatTable));
+    check("play: beat step math (steps per bar, seconds per step, bar length) and BPM clamp 40-200",
+      beatTable.spb.join() === "16,6,12,16,16,4"
+        && beatTable.barSecs.join() === beatTable.wantBarSecs.join()
+        && Math.abs(beatTable.rockStep - 0.15) < 1e-9 && Math.abs(beatTable.swingStep - 60 / 110 / 3) < 1e-9 && Math.abs(beatTable.waltzStep - 60 / 90 / 2) < 1e-9
+        && beatTable.lim.min === 40 && beatTable.lim.max === 200
+        && beatTable.clamp.join() === "40,200,100,100,40,200",
+      JSON.stringify({ spb: beatTable.spb, barSecs: beatTable.barSecs, clamp: beatTable.clamp, lim: beatTable.lim }));
+    const beatSched = await p.evaluate(() => {
+      const b = window.__pfTest.play.beats;
+      const steady = b.simulate("rock", 6, () => 100);
+      const live = b.simulate("rock", 6, (t) => (t < 2 ? 100 : 200));
+      const gaps = (a) => a.slice(1).map((x, i) => +(x.time - a[i].time).toFixed(6));
+      const seq = (a) => a.every((x, i) => x.step === i % 16);
+      const gl = gaps(live), at = live.findIndex((x) => x.time > 2.0);
+      return {
+        n: steady.length, steadyGaps: [...new Set(gaps(steady))], seq: seq(steady), liveSeq: seq(live),
+        liveGaps: [...new Set(gl)], mono: gl.every((g) => g > 0),
+        before: gl.slice(0, Math.max(0, at - 6)).every((g) => g === 0.15), after: gl.slice(at + 2).every((g) => g === 0.075),
+        // no gap longer than the slower tempo's step, so a tempo change never stalls or jumps the timeline
+        maxGap: Math.max(...gl), firstTime: steady[0].time
+      };
+    });
+    check("play: beat scheduler keeps step order and an even grid, and a live tempo change speeds up from the next step with no gap",
+      beatSched.seq && beatSched.liveSeq && beatSched.steadyGaps.join() === "0.15" && Math.abs(beatSched.n - 40) <= 1
+        && beatSched.mono && beatSched.before && beatSched.after && beatSched.maxGap <= 0.15 + 1e-9 && beatSched.firstTime === 0,
+      JSON.stringify(beatSched));
+    const beatLevels = await p.evaluate(async () => {
+      const b = window.__pfTest.play.beats, out = {};
+      for (const prof of ["full-range", "small-speaker"]) {
+        const chord = await b.render("rock", 0, [60, 64, 67], 100, prof);
+        const mix = await b.render("rock", 4, [60, 64, 67, 72], 100, prof);
+        out[prof] = { chord: chord.peak, mix: mix.peak, beats: {} };
+        for (const t of b.table()) { const r = await b.render(t.id, 4, null, null, prof); out[prof].beats[t.id] = { peak: r.peak, rms: r.rms }; }
+      }
+      return out;
+    });
+    const levelsOk = Object.values(beatLevels).every((r) => r.mix < 0.9 && Object.values(r.beats).every((x) => x.peak > 0.03 && x.peak < 0.9 && x.rms > 0.001 && x.peak <= r.chord * 1.25));
+    check("play: every beat is audible, stays well below clipping alone and over a piano chord, and is no louder than a chord",
+      levelsOk, JSON.stringify(beatLevels));
+    const beatUi = await p.evaluate(async () => {
+      const $ = (id) => document.getElementById(id);
+      const vis = (el) => !!el && !el.hidden && !el.closest("[hidden]") && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().height > 0;
+      const r = (el) => el.getBoundingClientRect();
+      const t = window.__pfTest.play.beats, tempo = $("play-tempo");
+      const radios = () => [...document.querySelectorAll('input[name="play-lib"]')];
+      const click = (v) => document.querySelector('input[name="play-lib"][value="' + v + '"]').click();
+      const out = { group: $("play-lib-row").getAttribute("role") + ":" + $("play-lib-row").getAttribute("aria-label"), names: radios().map((x) => x.parentElement.textContent.trim()).join() };
+      out.songs = { checked: radios().map((x) => x.checked).join(), pressed: radios().map((x) => x.getAttribute("aria-pressed")).join(), song: vis($("play-song")), beat: vis($("play-beat")), challenge: vis($("play-challenge")),
+        tempo: [tempo.min, tempo.max, tempo.step, tempo.value, $("play-tempo-out").textContent.trim()].join("|"), saved: localStorage.getItem("aplus.beats.v1"),
+        order: r($("play-lib-row")).bottom <= r($("play-song")).top + 1 && r($("play-song")).bottom <= r($("play-challenge")).top + 1 && r($("play-challenge")).bottom <= r($("play-tempo").parentElement).top + 1 && r($("play-tempo").parentElement).bottom <= r($("play-toggle")).top + 1 };
+      click("beats");
+      const list = $("play-beat"), opts = [...list.querySelectorAll('[role="option"]')];
+      out.beats = { checked: radios().map((x) => x.checked).join(), pressed: radios().map((x) => x.getAttribute("aria-pressed")).join(), song: vis($("play-song")), beat: vis(list), challenge: vis($("play-challenge")), wait: vis($("play-wait-row")),
+        role: list.getAttribute("role"), label: list.getAttribute("aria-label"), tab: list.tabIndex, opts: opts.map((o) => o.textContent).join(" / "),
+        selected: opts.filter((o) => o.getAttribute("aria-selected") === "true").map((o) => o.getAttribute("data-value")).join(),
+        tempo: [tempo.min, tempo.max, tempo.step, tempo.value, $("play-tempo-out").textContent.trim(), tempo.getAttribute("aria-valuetext")].join("|"),
+        restart: vis($("play-restart")), toggle: $("play-toggle").textContent.trim(),
+        order: r($("play-lib-row")).bottom <= r(list).top + 1 && r(list).bottom <= r($("play-tempo").parentElement).top + 1 && r($("play-tempo").parentElement).bottom <= r($("play-toggle")).top + 1,
+        saved: localStorage.getItem("aplus.beats.v1") };
+      // pick Waltz (default 90), set 123 BPM, move to Rock and back: BPM is remembered per beat
+      list.querySelector('[data-value="waltz"]').click();
+      out.waltz = { tempo: tempo.value + "|" + $("play-tempo-out").textContent.trim(), selected: list.querySelector('[aria-selected="true"]').getAttribute("data-value") };
+      tempo.value = 123; tempo.dispatchEvent(new Event("input", { bubbles: true })); tempo.dispatchEvent(new Event("change", { bubbles: true }));
+      out.waltz.set = tempo.value + "|" + $("play-tempo-out").textContent.trim() + "|" + tempo.getAttribute("aria-valuetext");
+      tempo.value = 500; tempo.dispatchEvent(new Event("input", { bubbles: true }));
+      out.waltz.clamped = tempo.value;
+      tempo.value = 123; tempo.dispatchEvent(new Event("input", { bubbles: true }));
+      list.querySelector('[data-value="rock"]').click();
+      out.rock = tempo.value;
+      list.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+      out.arrow = t.state().id;
+      list.querySelector('[data-value="waltz"]').click();
+      out.waltzBack = tempo.value;
+      out.savedBeats = JSON.parse(localStorage.getItem("aplus.beats.v1"));
+      // Play loops until Stop; the sheet stays open so tempo can change live
+      const st0 = window.__pfTest.play.state();
+      $("play-toggle").click();
+      out.playing = { toggle: $("play-toggle").textContent.trim(), on: t.state().playing, sheet: window.__pfTest.play.state().sheetOpen, song: window.__pfTest.play.state().playing };
+      tempo.value = 140; tempo.dispatchEvent(new Event("input", { bubbles: true }));
+      out.playing.live = t.state().bpm;
+      // page hidden stops the loop cleanly
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      delete document.hidden;
+      out.afterHide = { on: t.state().playing, toggle: $("play-toggle").textContent.trim() };
+      $("play-toggle").click(); out.restarted = t.state().playing;
+      $("play-toggle").click(); out.stopped = { on: t.state().playing, toggle: $("play-toggle").textContent.trim() };
+      $("play-toggle").click();
+      click("songs");
+      out.switchStops = t.state().playing;
+      out.back = { checked: radios().map((x) => x.checked).join(), song: vis($("play-song")), beat: vis(list), challenge: vis($("play-challenge")), wait: vis($("play-wait-row")),
+        tempo: [tempo.min, tempo.max, tempo.step, tempo.value, $("play-tempo-out").textContent.trim(), tempo.getAttribute("aria-valuetext")].join("|"),
+        saved: JSON.parse(localStorage.getItem("aplus.beats.v1")).mode, songState: window.__pfTest.play.state().song === st0.song };
+      return out;
+    });
+    check("play: Songs | Beats switch (radiogroup, aria-pressed) defaults to Songs and Songs mode keeps Challenge, Wait/Real Time and Tempo %",
+      beatUi.group === "radiogroup:Songs or Beats" && beatUi.names === "Songs,Beats"
+        && beatUi.songs.checked === "true,false" && beatUi.songs.pressed === "true,false"
+        && beatUi.songs.song && !beatUi.songs.beat && beatUi.songs.challenge && beatUi.songs.order
+        && beatUi.songs.tempo === "50|150|5|100|100%",
+      JSON.stringify(beatUi.songs));
+    check("play: Beats mode shows the six-beat listbox under the switch, hides Challenge and Wait/Real Time, and Tempo becomes BPM 40-200",
+      beatUi.beats.checked === "false,true" && beatUi.beats.pressed === "false,true"
+        && beatUi.beats.beat && !beatUi.beats.song && !beatUi.beats.challenge && !beatUi.beats.wait
+        && beatUi.beats.role === "listbox" && beatUi.beats.label === "Beat." && beatUi.beats.tab === 0
+        && beatUi.beats.opts === "Rock · 4/4 / Waltz · 3/4 / Swing · 4/4 shuffle / Bossa Nova · 4/4 / Hip-Hop · 4/4 / Click · 4/4"
+        && beatUi.beats.selected === "rock" && beatUi.beats.order && !beatUi.beats.restart && beatUi.beats.toggle === "Play"
+        && beatUi.beats.tempo === "40|200|1|100|100 BPM|100 beats per minute",
+      JSON.stringify(beatUi.beats));
+    check("play: choosing a beat starts at its default BPM, remembers the BPM you set per beat, clamps, and saves mode and beat",
+      beatUi.waltz.tempo === "90|90 BPM" && beatUi.waltz.selected === "waltz" && beatUi.waltz.set === "123|123 BPM|123 beats per minute"
+        && beatUi.waltz.clamped === "200" && beatUi.rock === "100" && beatUi.arrow === "waltz"
+        && beatUi.waltzBack === "123"
+        && beatUi.savedBeats.mode === "beats" && beatUi.savedBeats.id === "waltz" && beatUi.savedBeats.bpm.waltz === 123,
+      JSON.stringify({ waltz: beatUi.waltz, rock: beatUi.rock, arrow: beatUi.arrow, back: beatUi.waltzBack, saved: beatUi.savedBeats }));
+    check("play: Play loops a beat (button becomes Stop, sheet stays open, tempo changes live); hide, Stop, or going back to Songs stops it",
+      beatUi.playing.toggle === "Stop" && beatUi.playing.on === true && beatUi.playing.sheet === true && beatUi.playing.song === false && beatUi.playing.live === 140
+        && beatUi.afterHide.on === false && beatUi.afterHide.toggle === "Play" && beatUi.restarted === true
+        && beatUi.stopped.on === false && beatUi.stopped.toggle === "Play" && beatUi.switchStops === false,
+      JSON.stringify({ playing: beatUi.playing, afterHide: beatUi.afterHide, stopped: beatUi.stopped, switchStops: beatUi.switchStops }));
+    check("play: back on Songs the song controls and Tempo % return unchanged, and the mode is saved",
+      beatUi.back.checked === "true,false" && beatUi.back.song && !beatUi.back.beat && beatUi.back.challenge && beatUi.back.wait
+        && beatUi.back.tempo === "50|150|5|100|100%|" && beatUi.back.saved === "songs" && beatUi.back.songState,
+      JSON.stringify(beatUi.back));
+    await showPlaySheetTab("display");
     check("play: Restart is hidden (not focusable) before a song is under way",
       overlayOpen.restartShown === false && overlayOpen.start === "Play", JSON.stringify({ restartShown: overlayOpen.restartShown, start: overlayOpen.start }));
     check("play: Wait choice is labelled Wait for me!",

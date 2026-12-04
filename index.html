@@ -69,7 +69,7 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1796415943">
+  <link rel="stylesheet" href="css/style.css?v=1796422974">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -128,6 +128,12 @@
           <button type="button" id="play-midi-connect" hidden aria-label="Connect MIDI keyboard.">Connect</button>
         </div>
         <div id="play-panel-music" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-music">
+        <div class="play-keys" id="play-lib-row" role="radiogroup" aria-label="Songs or Beats">
+          <label title="Play along with songs."><input type="radio" name="play-lib" value="songs" aria-pressed="true" checked> Songs</label>
+          <label title="Loop a drum beat to play over."><input type="radio" name="play-lib" value="beats" aria-pressed="false"> Beats</label>
+        </div>
+        <div id="play-song" class="play-song-list" role="listbox" aria-label="Song." tabindex="0"></div>
+        <div id="play-beat" class="play-song-list" role="listbox" aria-label="Beat." tabindex="0" hidden></div>
         <fieldset class="play-challenge" id="play-challenge">
           <legend>Challenge</legend>
           <select id="play-rung" aria-label="Part to play."></select>
@@ -141,7 +147,6 @@
           <input type="range" id="play-tempo" min="50" max="150" step="5" value="100">
           <output id="play-tempo-out" for="play-tempo">100%</output>
         </div>
-        <div id="play-song" class="play-song-list" role="listbox" aria-label="Song." tabindex="0"></div>
         <div class="play-actions">
           <button type="button" id="play-toggle">Play</button>
           <button type="button" id="play-restart">Restart</button>
@@ -255,6 +260,6 @@
     <div id="key-face" class="key-height" role="slider" tabindex="0" aria-label="Key front edge height" aria-orientation="vertical" hidden></div>
   </div>
 
-  <script src="js/app.js?v=1796415943" defer></script>
+  <script src="js/app.js?v=1796422974" defer></script>
 </body>
 </html>

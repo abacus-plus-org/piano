@@ -3688,8 +3688,187 @@
     keyFace: document.getElementById("key-face"),
     midiMsg: document.getElementById("play-midi-msg"),
     midiConnect: document.getElementById("play-midi-connect"),
-    toTest: document.getElementById("play-to-test")
+    toTest: document.getElementById("play-to-test"),
+    beat: document.getElementById("play-beat"),
+    challenge: document.getElementById("play-challenge"),
+    tempoRow: document.querySelector(".play-tempo-row")
   };
+
+  /* ---------- Beats: built-in drum loops (Web Audio synth, no samples) ---------- */
+
+  var BEAT_STORE_KEY = "aplus.beats.v1";
+  var BEAT_BPM_MIN = 40, BEAT_BPM_MAX = 200;
+  var BEAT_TICK_MS = 25, BEAT_AHEAD = 0.1;      // scheduler wakes every 25 ms and queues 100 ms of hits
+  var BEAT_BUS_GAIN = 0.16;                     // drum level into the master chain (piano voices peak near 0.12)
+  var BEAT_VOICES = ["kick", "snare", "hat", "rim"];
+  var BEAT_LEVEL = { X: 1, x: 0.72, o: 0.38 }; // pattern letters: X accent, x normal, o soft, . rest
+  // One row per beat. bar = beats per bar, sub = steps per beat (4 = sixteenths, 3 = triplets,
+  // 2 = eighths, 1 = quarters). pat: a string per drum, bar * sub letters long. Edit freely.
+  var BEATS = [
+    { id: "rock", name: "Rock", meter: "4/4", bpm: 100, bar: 4, sub: 4, pat: {
+      kick:  "X.......x.x.....",
+      snare: "....X.......X...",
+      hat:   "x.o.x.o.x.o.x.o." } },
+    { id: "waltz", name: "Waltz", meter: "3/4", bpm: 90, bar: 3, sub: 2, pat: {
+      kick:  "X.....",
+      snare: "..o.o.",
+      hat:   "x.x.x." } },
+    { id: "swing", name: "Swing", meter: "4/4 shuffle", bpm: 110, bar: 4, sub: 3, pat: {
+      kick:  "o..o..o..o..",
+      rim:   "...o.....o..",
+      hat:   "x..x.xx..x.x" } },
+    { id: "bossa", name: "Bossa Nova", meter: "4/4", bpm: 120, bar: 4, sub: 4, pat: {
+      kick:  "X.....x.x.....x.",
+      rim:   "x..x..x...x.x...",
+      hat:   "x.o.x.o.x.o.x.o." } },
+    { id: "hiphop", name: "Hip-Hop", meter: "4/4", bpm: 90, bar: 4, sub: 4, pat: {
+      kick:  "X......x..x.....",
+      snare: "....X.......X...",
+      hat:   "x.o.x.o.x.o.x.o." } },
+    { id: "click", name: "Click", meter: "4/4", bpm: 100, bar: 4, sub: 1, pat: {
+      rim:   "Xxxx" } }
+  ];
+  var beats = { mode: "songs", id: "rock", bpm: {}, playing: false, timer: 0, st: null, bus: null };
+  var beatNoise = null;
+
+  function beatById(id) {
+    for (var i = 0; i < BEATS.length; i++) if (BEATS[i].id === id) return BEATS[i];
+    return BEATS[0];
+  }
+  function beatClampBpm(v, fallback) {
+    v = Math.round(+v);
+    if (!isFinite(v)) v = fallback == null ? 100 : fallback;
+    return Math.max(BEAT_BPM_MIN, Math.min(BEAT_BPM_MAX, v));
+  }
+  function beatStepsPerBar(b) { return b.bar * b.sub; }
+  // Seconds from one step to the next at a given tempo (a step is 1/sub of a beat).
+  function beatStepSeconds(b, bpm) { return 60 / (beatClampBpm(bpm, b.bpm) * b.sub); }
+  // Drum hits that fall on a step: [{ voice, level, accent }].
+  function beatHits(b, step) {
+    var n = beatStepsPerBar(b), out = [];
+    BEAT_VOICES.forEach(function (voice) {
+      var ch = (b.pat[voice] || "").charAt(((step % n) + n) % n);
+      if (BEAT_LEVEL[ch]) out.push({ voice: voice, level: BEAT_LEVEL[ch], accent: ch === "X" });
+    });
+    return out;
+  }
+  // Queue every step that starts before `until`. The step after each one is spaced with the tempo
+  // read at that moment, so a tempo change takes hold at the next step with no jump in the timeline.
+  function beatAdvance(st, until, b, bpm, emit) {
+    var n = beatStepsPerBar(b), guard = 0;
+    while (st.time < until && guard++ < 64) {
+      emit(st.step, st.time);
+      st.time += beatStepSeconds(b, bpm);
+      st.step = (st.step + 1) % n;
+    }
+  }
+  function beatBpmFor(id) {
+    var b = beatById(id), v = beats.bpm[b.id];
+    return beatClampBpm(v == null ? b.bpm : v, b.bpm);
+  }
+
+  function beatNoiseBuf(ctx) {
+    if (beatNoise && beatNoise.ctx === ctx) return beatNoise.buf;
+    var buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = buf.getChannelData(0), seed = 12345, i;
+    for (i = 0; i < d.length; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; d[i] = seed / 2147483648 - 1; }
+    beatNoise = { ctx: ctx, buf: buf };
+    return buf;
+  }
+  function beatEnv(g, t, peak, decay) {
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(Math.max(0.0002, peak), t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+  }
+  function beatNoiseHit(ctx, dest, t, type, freq, q, peak, decay) {
+    var src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = beatNoiseBuf(ctx);
+    f.type = type; f.frequency.value = freq; f.Q.value = q;
+    beatEnv(g, t, peak, decay);
+    src.connect(f); f.connect(g); g.connect(dest);
+    src.start(t); src.stop(t + decay + 0.03);
+  }
+  function beatToneHit(ctx, dest, t, type, f0, f1, fSweep, peak, decay) {
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + fSweep);
+    beatEnv(g, t, peak, decay);
+    o.connect(g); g.connect(dest);
+    o.start(t); o.stop(t + decay + 0.03);
+  }
+  // One drum hit at audio time t. kick/snare/hat/rim are all built from oscillators and filtered noise.
+  function drumHit(ctx, dest, voice, level, accent, t, profile) {
+    var smallSpeaker = !!(profile && profile.highpassHz >= 100);
+    if (voice === "kick") {
+      beatToneHit(ctx, dest, t, "sine", 170, smallSpeaker ? 90 : 48, 0.1, 1 * level, 0.3);
+      beatNoiseHit(ctx, dest, t, "lowpass", 1400, 0.7, 0.18 * level, 0.02);
+    } else if (voice === "snare") {
+      beatNoiseHit(ctx, dest, t, "highpass", 1600, 0.7, 0.55 * level, 0.17);
+      beatToneHit(ctx, dest, t, "triangle", 190, 150, 0.08, 0.32 * level, 0.1);
+    } else if (voice === "hat") {
+      beatNoiseHit(ctx, dest, t, "highpass", 7000, 0.7, 0.3 * level, accent ? 0.09 : 0.045);
+    } else if (voice === "rim") {
+      beatToneHit(ctx, dest, t, "triangle", accent ? 2300 : 1650, 0, 0, 0.5 * level, 0.04);
+      beatNoiseHit(ctx, dest, t, "bandpass", 3000, 2, 0.22 * level, 0.025);
+    }
+  }
+  function beatPlayStep(ctx, dest, b, step, t, profile) {
+    beatHits(b, step).forEach(function (h) { drumHit(ctx, dest, h.voice, h.level, h.accent, t, profile); });
+  }
+
+  function beatMakeBus(ctx) {
+    var g = ctx.createGain();
+    g.gain.value = BEAT_BUS_GAIN;
+    g.connect(audio.chain.input);
+    beats.bus = { ctx: ctx, gain: g };
+  }
+  function beatTick() {
+    beats.timer = 0;
+    if (!beats.playing) return;
+    if (audio.enabled) {
+      var ctx = audio.ctx;
+      if (!ctx || ctx.state !== "running") ctx = ensureAudio();
+      if (ctx && ctx.state === "running" && audio.chain) {
+        var now = ctx.currentTime, b = beatById(beats.id);
+        if (!beats.bus || beats.bus.ctx !== ctx) beatMakeBus(ctx);
+        // First tick, sound just switched on, or the timer stalled: restart the timeline from now.
+        if (!beats.st.ready || beats.st.time < now - 0.05) { beats.st.time = now + 0.05; beats.st.ready = true; }
+        var bus = beats.bus.gain, prof = soundProfile();
+        beatAdvance(beats.st, now + BEAT_AHEAD, b, beatBpmFor(b.id), function (step, t) {
+          beatPlayStep(ctx, bus, b, step, t, prof);
+        });
+      }
+    }
+    beats.timer = setTimeout(beatTick, BEAT_TICK_MS);
+  }
+  function beatStart() {
+    if (beats.playing) return;
+    beats.playing = true;
+    beats.st = { step: 0, time: 0, ready: false };
+    beatTick();
+    updatePlayChrome();
+  }
+  function beatStop() {
+    if (!beats.playing) return;
+    beats.playing = false;
+    if (beats.timer) { clearTimeout(beats.timer); beats.timer = 0; }
+    var bus = beats.bus;
+    beats.bus = null;
+    if (bus) {
+      // Hits already queued within the lookahead are faded out rather than cut with a click.
+      try {
+        var t = bus.ctx.currentTime;
+        bus.gain.gain.cancelScheduledValues(t);
+        bus.gain.gain.setValueAtTime(bus.gain.gain.value, t);
+        bus.gain.gain.linearRampToValueAtTime(0, t + 0.02);
+      } catch (e) {}
+      setTimeout(function () { try { bus.gain.disconnect(); } catch (e) {} }, 150);
+    }
+    updatePlayChrome();
+  }
+  function beatsActive() { return beats.mode === "beats"; }
+  document.addEventListener("visibilitychange", function () { if (document.hidden) beatStop(); });
+  window.addEventListener("pagehide", beatStop);
 
   // Standard MIDI file -> { ppq, bpm, beatsPerBar, notes: [{ note, start, end }] } with times in beats.
   function parseMidi(buf) {
@@ -3900,12 +4079,12 @@
   }
 
   function canResume() {
-    return !!play.midi && play.step < play.steps.length && play.beat > -LEAD_IN_BEATS;
+    return !beatsActive() && !!play.midi && play.step < play.steps.length && play.beat > -LEAD_IN_BEATS;
   }
 
   function updateStartLabel() {
     var midSong = canResume();
-    if (pe.toggle) pe.toggle.textContent = midSong ? "Resume" : "Play";
+    if (pe.toggle) pe.toggle.textContent = beatsActive() ? (beats.playing ? "Stop" : "Play") : (midSong ? "Resume" : "Play");
     // Restart only once a song is under way (paused mid-song); otherwise Start sits alone, centered (CSS).
     if (pe.restart) {
       pe.restart.disabled = !midSong;
@@ -3952,10 +4131,14 @@
       pe.pause.hidden = false;
       pe.pause.textContent = "Pause";
       pe.pause.setAttribute("aria-label", "Pause.");
+    } else if (beatsActive() && beats.playing) {
+      pe.pause.hidden = false;
+      pe.pause.textContent = "Stop";
+      pe.pause.setAttribute("aria-label", "Stop the beat.");
     } else if (!sheetOpen) {
       pe.pause.hidden = false;
-      pe.pause.textContent = "Songs";
-      pe.pause.setAttribute("aria-label", "Song options.");
+      pe.pause.textContent = beatsActive() ? "Beats" : "Songs";
+      pe.pause.setAttribute("aria-label", beatsActive() ? "Beat options." : "Song options.");
     } else {
       pe.pause.hidden = true;
     }
@@ -4109,7 +4292,7 @@
   }
 
   function nextNotes() {
-    if (!play.midi || !document.body.classList.contains("mode-play")) return [];
+    if (beatsActive() || !play.midi || !document.body.classList.contains("mode-play")) return [];
     var s = play.steps[play.step];
     return s ? s.notes.filter(function (n) { return !play.hit[n]; }) : [];
   }
@@ -4265,7 +4448,7 @@
       g.moveTo(nearR, H); g.lineTo(xAt(nearR, Math.min(1, FAR_SCALE)), 0);
       g.stroke();
     }
-    if (play.midi) {
+    if (play.midi && !beatsActive()) {
       g.strokeStyle = cssThemeRgba("--key-white", 0.09);
       g.lineWidth = 1;
       g.beginPath();
@@ -4309,7 +4492,7 @@
       g.lineWidth = 1;
       g.beginPath(); g.moveTo(nearL, H - 0.5); g.lineTo(nearR, H - 0.5); g.stroke();
     }
-    var msg = !play.midi ? "Loading song…" : (!play.playing && play.beat <= -LEAD_IN_BEATS ? "Press Play." :
+    var msg = beatsActive() ? "" : !play.midi ? "Loading song…" : (!play.playing && play.beat <= -LEAD_IN_BEATS ? "Press Play." :
       (!play.playing && play.step >= play.steps.length ? "Done. Press Play to play again." : ""));
     if (msg) {
       g.fillStyle = cssThemeVar("--text-dim") || "#b5a89a";
@@ -4330,7 +4513,7 @@
     pe.modeKeyboard.tabIndex = on ? -1 : 0;
     pe.modePlay.tabIndex = on ? 0 : -1;
     if (remember !== false) { try { localStorage.setItem(MODE_STORE_KEY, mode); } catch (e) {} }
-    if (!on) { setPlaying(false); setPlaySheet(false); }
+    if (!on) { setPlaying(false); beatStop(); setPlaySheet(false); }
     fitLandscapeKeys();
     rebuildKeyboard();
     if (on) { loadSongIndex(); setPlaySheet(true, remember !== false); }
@@ -4401,8 +4584,135 @@
     });
   }
   pe.rung.addEventListener("change", function () { selectRung(pe.rung.value); });
-  pe.toggle.addEventListener("click", startPlay);
+  pe.toggle.addEventListener("click", function () {
+    if (!beatsActive()) { startPlay(); return; }
+    if (beats.playing) beatStop(); else beatStart();
+  });
   pe.restart.addEventListener("click", restartPlay);
+
+  /* ---- Songs | Beats switch, beat list and the BPM tempo (Music tab) ---- */
+  function loadBeatPrefs() {
+    try {
+      var v = JSON.parse(localStorage.getItem(BEAT_STORE_KEY) || "null");
+      if (!v || typeof v !== "object") return;
+      if (v.mode === "beats" || v.mode === "songs") beats.mode = v.mode;
+      if (typeof v.id === "string" && beatById(v.id).id === v.id) beats.id = v.id;
+      if (v.bpm && typeof v.bpm === "object") {
+        BEATS.forEach(function (b) { if (typeof v.bpm[b.id] === "number") beats.bpm[b.id] = beatClampBpm(v.bpm[b.id], b.bpm); });
+      }
+    } catch (e) {}
+  }
+  function saveBeatPrefs() {
+    try { localStorage.setItem(BEAT_STORE_KEY, JSON.stringify({ mode: beats.mode, id: beats.id, bpm: beats.bpm })); } catch (e) {}
+  }
+  function fillBeatList() {
+    if (!pe.beat) return;
+    pe.beat.innerHTML = "";
+    BEATS.forEach(function (b) {
+      var o = document.createElement("div");
+      o.setAttribute("role", "option");
+      o.id = "play-beat-" + b.id;
+      o.setAttribute("data-value", b.id);
+      o.textContent = b.name + " · " + b.meter;
+      pe.beat.appendChild(o);
+    });
+  }
+  function setBeatSelection(id) {
+    if (!pe.beat) return;
+    var options = pe.beat.querySelectorAll('[role="option"]'), chosen = null, i;
+    for (i = 0; i < options.length; i++) if (options[i].getAttribute("data-value") === id) chosen = options[i];
+    if (!chosen) chosen = options[0] || null;
+    for (i = 0; i < options.length; i++) options[i].setAttribute("aria-selected", options[i] === chosen ? "true" : "false");
+    if (chosen) pe.beat.setAttribute("aria-activedescendant", chosen.id);
+    if (chosen && !pe.beat.hidden && typeof chosen.scrollIntoView === "function") {
+      try { chosen.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (e) { chosen.scrollIntoView(false); }
+    }
+  }
+  function syncTempoUI() {
+    if (!pe.tempo) return;
+    if (beatsActive()) {
+      var bpm = beatBpmFor(beats.id);
+      pe.tempo.min = BEAT_BPM_MIN; pe.tempo.max = BEAT_BPM_MAX; pe.tempo.step = 1;
+      pe.tempo.value = bpm;
+      pe.tempo.setAttribute("aria-valuetext", bpm + " beats per minute");
+      pe.tempoOut.textContent = bpm + " BPM";
+    } else {
+      var pct = Math.round(play.rate * 100);
+      pe.tempo.min = 50; pe.tempo.max = 150; pe.tempo.step = 5;
+      pe.tempo.value = pct;
+      pe.tempo.removeAttribute("aria-valuetext");
+      pe.tempoOut.textContent = pe.tempo.value + "%";
+    }
+    if (pe.tempoRow) pe.tempoRow.setAttribute("data-lib", beats.mode);
+  }
+  function syncLibUI(initial) {
+    var on = beatsActive();
+    Array.prototype.forEach.call(document.querySelectorAll('#play-lib-row input[name="play-lib"]'), function (r) {
+      r.checked = r.value === beats.mode;
+      r.setAttribute("aria-pressed", r.checked ? "true" : "false");
+    });
+    if (pe.song) pe.song.hidden = on;
+    if (pe.beat) pe.beat.hidden = !on;
+    if (pe.challenge) pe.challenge.hidden = on;
+    setBeatSelection(beats.id);
+    syncTempoUI();
+    if (initial === true) return;
+    updatePlayChrome();
+    if (!on) scrollSelectedSongIntoView();
+    drawHighway();
+    lightNextKeys();
+  }
+  function setLibMode(mode, remember) {
+    mode = mode === "beats" ? "beats" : "songs";
+    if (mode === beats.mode) { syncLibUI(); return; }
+    if (mode === "beats") { if (play.playing) setPlaying(false); }
+    else beatStop();
+    beats.mode = mode;
+    if (remember !== false) saveBeatPrefs();
+    syncLibUI(true);
+  }
+  function selectBeat(id) {
+    var b = beatById(id);
+    var changed = b.id !== beats.id;
+    beats.id = b.id;
+    setBeatSelection(b.id);
+    // Playing: the new pattern starts from its first step on the next tick; tempo follows the beat's own BPM.
+    if (changed && beats.st) beats.st.step = 0;
+    syncTempoUI();
+    saveBeatPrefs();
+  }
+  // BPM is remembered per beat (in the same saved record as the mode and selected beat).
+  function setBeatBpm(v, save) {
+    var b = beatById(beats.id);
+    beats.bpm[b.id] = beatClampBpm(v, b.bpm);
+    syncTempoUI();
+    if (save !== false) saveBeatPrefs();
+  }
+  function onBeatListKey(e) {
+    var options = pe.beat.querySelectorAll('[role="option"]');
+    var cur = pe.beat.querySelector('[role="option"][aria-selected="true"]');
+    var idx = Math.max(0, Array.prototype.indexOf.call(options, cur)), next = idx;
+    if (e.key === "ArrowDown") next = Math.min(options.length - 1, idx + 1);
+    else if (e.key === "ArrowUp") next = Math.max(0, idx - 1);
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = options.length - 1;
+    else return;
+    e.preventDefault();
+    selectBeat(options[next].getAttribute("data-value"));
+  }
+  loadBeatPrefs();
+  fillBeatList();
+  if (pe.beat) {
+    pe.beat.addEventListener("click", function (e) {
+      var opt = e.target.closest('[role="option"]');
+      if (opt && pe.beat.contains(opt)) selectBeat(opt.getAttribute("data-value"));
+    });
+    pe.beat.addEventListener("keydown", onBeatListKey);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#play-lib-row input[name="play-lib"]'), function (r) {
+    r.addEventListener("change", function () { if (r.checked) setLibMode(r.value); });
+  });
+  syncLibUI();
   // Key height / front-edge handles: drag or arrow keys. Same pointer and key pattern for both.
   function persistKeyHeight(v) {
     var k = playKeyH;
@@ -4513,6 +4823,7 @@
 
   pe.pause.addEventListener("click", function () {
     if (play.playing) pausePlay();
+    else if (beats.playing) { beatStop(); setPlaySheet(true); }
     else setPlaySheet(true);
   });
   if (pe.midiConnect) {
@@ -4792,9 +5103,11 @@
   if (displayResetAll) displayResetAll.addEventListener("click", resetDisplayAll);
   syncKeyPropSliders();
   pe.tempo.addEventListener("input", function () {
+    if (beatsActive()) { setBeatBpm(pe.tempo.value, false); return; }
     play.rate = parseInt(pe.tempo.value, 10) / 100;
     pe.tempoOut.textContent = pe.tempo.value + "%";
   });
+  pe.tempo.addEventListener("change", function () { if (beatsActive()) saveBeatPrefs(); });
   document.addEventListener("keydown", function (e) {
     if (!document.body.classList.contains("mode-play")) return;
     if (e.key === "Escape") {
@@ -4927,6 +5240,44 @@
       },
       setSheet: function (open, fromTest) { setPlaySheet(!!open, fromTest); return !!(pe.sheet && !pe.sheet.hidden); },
       selectSong: function (id) { return selectSong(id); },
+      beats: {
+        table: function () { return JSON.parse(JSON.stringify(BEATS)); },
+        limits: function () { return { min: BEAT_BPM_MIN, max: BEAT_BPM_MAX, tickMs: BEAT_TICK_MS, ahead: BEAT_AHEAD }; },
+        clamp: function (v) { return beatClampBpm(v); },
+        stepSeconds: function (id, bpm) { return beatStepSeconds(beatById(id), bpm); },
+        stepsPerBar: function (id) { return beatStepsPerBar(beatById(id)); },
+        hits: function (id, step) { return beatHits(beatById(id), step); },
+        // Runs the scheduler against a fake clock; bpmAt(time) gives the tempo in force when each step is queued.
+        simulate: function (id, seconds, bpmAt) {
+          var b = beatById(id), st = { step: 0, time: 0 }, out = [], t = 0;
+          while (t < seconds) {
+            beatAdvance(st, t + BEAT_AHEAD, b, bpmAt(t), function (step, time) { out.push({ step: step, time: time }); });
+            t += BEAT_TICK_MS / 1000;
+          }
+          return out;
+        },
+        state: function () { return { mode: beats.mode, id: beats.id, bpm: beatBpmFor(beats.id), playing: beats.playing, saved: localStorage.getItem(BEAT_STORE_KEY) }; },
+        setMode: function (m) { setLibMode(m); },
+        select: function (id) { selectBeat(id); },
+        start: function () { beatStart(); },
+        stop: function () { beatStop(); },
+        // Renders `bars` bars (plus an optional piano chord) offline through the real master chain; returns the loudness.
+        render: function (id, bars, chord, bpm, profileId) {
+          var b = beatById(id), prof = soundProfile(profileId), sr = 44100;
+          var secs = bars * b.bar * 60 / (bpm || b.bpm);
+          var ctx = new OfflineAudioContext(1, Math.ceil(sr * (secs + 0.5)), sr);
+          var chain = buildMasterChain(ctx, prof, ctx.destination, audio.volume);
+          var bus = ctx.createGain(); bus.gain.value = BEAT_BUS_GAIN; bus.connect(chain.input);
+          var drums = !!(bars > 0), st = { step: 0, time: 0.05 };
+          if (drums) beatAdvance(st, 0.05 + secs, b, bpm || b.bpm, function (step, t) { beatPlayStep(ctx, bus, b, step, t, prof); });
+          (chord || []).forEach(function (n) { startVoiceOn(ctx, chain.input, n, 90, 0.05, prof, false); });
+          return ctx.startRendering().then(function (buf) {
+            var d = buf.getChannelData(0), peak = 0, sum = 0, i;
+            for (i = 0; i < d.length; i++) { var a = Math.abs(d[i]); if (a > peak) peak = a; sum += d[i] * d[i]; }
+            return { peak: peak, rms: Math.sqrt(sum / d.length) };
+          });
+        }
+      },
       parse: function (buf) { return parseMidi(buf); },
       keyFit: function (w, n, h) { return playKeyFit(w, n, h); },
       keysRange: function (lo, hi, mode) { return songKeyboardRange([{ note: lo }, { note: hi }], mode); },
