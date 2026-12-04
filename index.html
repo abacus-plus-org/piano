@@ -8,7 +8,7 @@
   <meta name="description" content="A+Piano MIDI Input Test: note detection and visual feedback.">
   <title>A+Piano — MIDI Input Test</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314110e'/%3E%3Crect x='3' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='6.4' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='9.8' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='4.6' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3Crect x='8' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=1796362557">
+  <link rel="stylesheet" href="css/style.css?v=1796363857">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -70,7 +70,6 @@
           <button type="button" id="play-midi-connect" hidden aria-label="Connect MIDI keyboard.">Connect</button>
         </div>
         <div id="play-panel-music" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-music">
-        <select id="play-song" aria-label="Song."></select>
         <fieldset class="play-challenge" id="play-challenge">
           <legend>Challenge</legend>
           <select id="play-rung" aria-label="Part to play."></select>
@@ -84,6 +83,7 @@
           <input type="range" id="play-tempo" min="50" max="150" step="5" value="100">
           <output id="play-tempo-out" for="play-tempo">100%</output>
         </div>
+        <div id="play-song" class="play-song-list" role="listbox" aria-label="Song." tabindex="0"></div>
         <div class="play-actions">
           <button type="button" id="play-toggle">Play</button>
           <button type="button" id="play-restart">Restart</button>
@@ -178,6 +178,6 @@
     <div id="key-face" class="key-height" role="slider" tabindex="0" aria-label="Key front edge height" aria-orientation="vertical" hidden></div>
   </div>
 
-  <script src="js/app.js?v=1796362557" defer></script>
+  <script src="js/app.js?v=1796363857" defer></script>
 </body>
 </html>

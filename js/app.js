@@ -3661,6 +3661,54 @@
     sel.appendChild(o);
   }
 
+  function songOptionId(el) {
+    return el ? (el.getAttribute("data-value") || "") : "";
+  }
+
+  function selectedSongId() {
+    var opt = pe.song && pe.song.querySelector('[role="option"][aria-selected="true"]');
+    return songOptionId(opt);
+  }
+
+  function scrollSelectedSongIntoView() {
+    var opt = pe.song && pe.song.querySelector('[role="option"][aria-selected="true"]');
+    if (!opt || typeof opt.scrollIntoView !== "function") return;
+    try { opt.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+    catch (e) { opt.scrollIntoView(false); }
+  }
+
+  function setSongSelection(id) {
+    if (!pe.song) return;
+    var options = pe.song.querySelectorAll('[role="option"]');
+    var i, opt, chosen = null, first = null;
+    for (i = 0; i < options.length; i++) {
+      opt = options[i];
+      if (!first) first = opt;
+      if (songOptionId(opt) === id) chosen = opt;
+    }
+    if (!chosen) chosen = first;
+    for (i = 0; i < options.length; i++) {
+      opt = options[i];
+      opt.setAttribute("aria-selected", opt === chosen ? "true" : "false");
+    }
+    if (chosen) pe.song.setAttribute("aria-activedescendant", chosen.id || "");
+    else pe.song.removeAttribute("aria-activedescendant");
+    scrollSelectedSongIntoView();
+  }
+
+  function fillSongList() {
+    if (!pe.song) return;
+    pe.song.innerHTML = "";
+    (play.index || []).forEach(function (s) {
+      var o = document.createElement("div");
+      o.setAttribute("role", "option");
+      o.id = "play-song-" + s.id;
+      o.setAttribute("data-value", s.id);
+      o.textContent = s.title + " · " + s.score.toFixed(1);
+      pe.song.appendChild(o);
+    });
+  }
+
   function loadSongIndex() {
     if (play.index) return Promise.resolve(play.index);
     return fetchJson("songs/index.json?v=" + ASSET_VERSION).then(function (idx) {
@@ -3668,13 +3716,15 @@
       play.index = (idx.songs || []).slice().sort(function (x, y) {
         return (x.score - y.score) || String(x.title).localeCompare(String(y.title));
       });
-      pe.song.innerHTML = "";
-      play.index.forEach(function (s) { option(pe.song, s.id, s.title + " · " + s.score.toFixed(1)); });
-      return selectSong(pe.song.value);
+      fillSongList();
+      var first = play.index[0] ? play.index[0].id : "";
+      setSongSelection(first);
+      return selectSong(first);
     }).catch(function (e) { logEvent("Songs failed to load: " + e.message); });
   }
 
   function selectSong(id) {
+    setSongSelection(id);
     return fetchJson(songUrl(id, "song.json")).then(function (song) {
       play.song = song;
       pe.rung.innerHTML = "";
@@ -3792,6 +3842,7 @@
       try { localStorage.setItem(SHEET_TAB_STORE_KEY, id); } catch (e) {}
     }
     if (id === "test" && typeof fitSlots === "function") fitSlots();
+    if (id === "music") scrollSelectedSongIntoView();
   }
 
   function applySheetTab(fromTest) {
@@ -3832,6 +3883,7 @@
       var openTab = document.getElementById("play-tab-" + sheetTab);
       if (openTab) focusEl(openTab);
     } else if (closing && pe.pause && !pe.pause.hidden) focusEl(pe.pause);
+    if (opening) scrollSelectedSongIntoView();
   }
 
   function pausePlay() {
@@ -4157,7 +4209,32 @@
     document.addEventListener("webkitfullscreenchange", syncFullscreen);
     syncFullscreen();
   }
-  pe.song.addEventListener("change", function () { selectSong(pe.song.value); });
+  if (pe.song) {
+    pe.song.addEventListener("click", function (e) {
+      var opt = e.target.closest('[role="option"]');
+      if (!opt || !pe.song.contains(opt)) return;
+      var id = songOptionId(opt);
+      if (id && id !== selectedSongId()) selectSong(id);
+      else if (id) setSongSelection(id);
+    });
+    pe.song.addEventListener("keydown", function (e) {
+      var options = pe.song.querySelectorAll('[role="option"]');
+      if (!options.length) return;
+      var cur = pe.song.querySelector('[role="option"][aria-selected="true"]');
+      var idx = Array.prototype.indexOf.call(options, cur);
+      if (idx < 0) idx = 0;
+      var next = idx;
+      if (e.key === "ArrowDown") next = Math.min(options.length - 1, idx + 1);
+      else if (e.key === "ArrowUp") next = Math.max(0, idx - 1);
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = options.length - 1;
+      else return;
+      e.preventDefault();
+      var id = songOptionId(options[next]);
+      if (id && id !== selectedSongId()) selectSong(id);
+      else setSongSelection(id);
+    });
+  }
   pe.rung.addEventListener("change", function () { selectRung(pe.rung.value); });
   pe.toggle.addEventListener("click", startPlay);
   pe.restart.addEventListener("click", restartPlay);
@@ -4533,6 +4610,7 @@
         return sheetTab;
       },
       setSheet: function (open, fromTest) { setPlaySheet(!!open, fromTest); return !!(pe.sheet && !pe.sheet.hidden); },
+      selectSong: function (id) { return selectSong(id); },
       parse: function (buf) { return parseMidi(buf); },
       keyFit: function (w, n, h) { return playKeyFit(w, n, h); },
       keysRange: function (lo, hi, mode) { return songKeyboardRange([{ note: lo }, { note: hi }], mode); },

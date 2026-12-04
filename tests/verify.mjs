@@ -2316,6 +2316,10 @@ try {
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
     const ps = () => p.evaluate(() => window.__pfTest.play.state());
     const feed = (n) => p.evaluate((n) => { window.__pfTest.feed([0x90, n, 100]); window.__pfTest.feed([0x80, n, 0]); }, n);
+    const selectPlaySong = (song) => p.evaluate((song) => {
+      const opt = document.querySelector('#play-song [role="option"][data-value="' + song + '"]');
+      if (opt) opt.click();
+    }, song);
     const bootPlay = await p.evaluate(() => {
       const kb = document.getElementById("kb-scroll").getBoundingClientRect();
       return {
@@ -2331,8 +2335,8 @@ try {
       JSON.stringify(bootPlay));
     await p.waitForFunction(() => window.__pfTest.play.state().steps > 0, { timeout: 8000 });
     const opts = await p.evaluate(() => ({
-      songs: [...document.querySelectorAll("#play-song option")].map((o) => o.value),
-      songLabels: [...document.querySelectorAll("#play-song option")].map((o) => o.textContent),
+      songs: [...document.querySelectorAll("#play-song [role=\"option\"]")].map((o) => o.getAttribute("data-value")),
+      songLabels: [...document.querySelectorAll("#play-song [role=\"option\"]")].map((o) => o.textContent),
       rungs: [...document.querySelectorAll("#play-rung option")].map((o) => o.value),
       lowerHidden: !(document.getElementById("panel-stats") && document.getElementById("panel-stats").getBoundingClientRect().height > 0),
     }));
@@ -2343,6 +2347,61 @@ try {
         && pickScores.every((v, i) => Number.isFinite(v) && (i === 0 || v >= pickScores[i - 1]))
         && opts.songLabels.every((t) => !/beginner|easy|intermediate|advanced|level|grade/i.test(t)),
       JSON.stringify(opts.songLabels));
+    const songPick = await p.evaluate(() => {
+      const list = document.getElementById("play-song");
+      const opts = [...list.querySelectorAll('[role="option"]')];
+      const selected = opts.find((o) => o.getAttribute("aria-selected") === "true");
+      const r = (el) => el.getBoundingClientRect();
+      const lr = r(list), sr = selected ? r(selected) : null;
+      const tempo = r(document.querySelector(".play-tempo-row"));
+      const actions = r(document.querySelector(".play-actions"));
+      const overflow = getComputedStyle(list).overflowY;
+      return {
+        role: list.getAttribute("role"),
+        label: list.getAttribute("aria-label"),
+        tab: list.tabIndex,
+        ids: opts.map((o) => o.getAttribute("data-value")),
+        selected: selected ? selected.getAttribute("data-value") : null,
+        selectedInView: !!(sr && sr.top >= lr.top - 1 && sr.bottom <= lr.bottom + 1),
+        state: window.__pfTest.play.state().song,
+        overflow,
+        fillsGap: lr.top >= tempo.bottom - 1 && lr.bottom <= actions.top + 1 && (actions.top - tempo.bottom) > 80 && lr.height > 80
+      };
+    });
+    check("play: song list defaults to the first catalog song, exposed as a labelled listbox, with the selection in view",
+      songPick.role === "listbox" && songPick.label === "Song." && songPick.tab === 0
+        && songPick.selected === "mary-had-a-little-lamb" && songPick.state === "mary-had-a-little-lamb"
+        && songPick.selectedInView && /auto|scroll/.test(songPick.overflow) && songPick.fillsGap,
+      JSON.stringify(songPick));
+    await selectPlaySong("over-in-the-meadow");
+    await p.waitForFunction(() => window.__pfTest.play.state().song === "over-in-the-meadow" && window.__pfTest.play.state().steps > 0, { timeout: 8000 });
+    const songClick = await p.evaluate(() => {
+      const list = document.getElementById("play-song");
+      const opts = [...list.querySelectorAll('[role="option"]')];
+      const selected = opts.find((o) => o.getAttribute("aria-selected") === "true");
+      const lr = list.getBoundingClientRect(), sr = selected.getBoundingClientRect();
+      return {
+        selected: selected.getAttribute("data-value"),
+        ariaCount: opts.filter((o) => o.getAttribute("aria-selected") === "true").length,
+        inView: sr.top >= lr.top - 1 && sr.bottom <= lr.bottom + 1,
+        active: list.getAttribute("aria-activedescendant") === selected.id
+      };
+    });
+    check("play: choosing a song in the list selects only that song, keeps it in view, and loads it",
+      songClick.selected === "over-in-the-meadow" && songClick.ariaCount === 1 && songClick.inView && songClick.active,
+      JSON.stringify(songClick));
+    await p.evaluate(() => {
+      document.getElementById("play-song").focus();
+      document.getElementById("play-song").dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    });
+    await p.waitForFunction(() => window.__pfTest.play.state().song === "mary-had-a-little-lamb" && window.__pfTest.play.state().steps > 0, { timeout: 8000 });
+    const songKey = await p.evaluate(() => {
+      const selected = document.querySelector('#play-song [role="option"][aria-selected="true"]');
+      return { selected: selected && selected.getAttribute("data-value"), state: window.__pfTest.play.state().song };
+    });
+    check("play: Home in the song list selects the first song from the keyboard",
+      songKey.selected === "mary-had-a-little-lamb" && songKey.state === "mary-had-a-little-lamb",
+      JSON.stringify(songKey));
     check("play: rung picker has right hand, roots and full", opts.rungs.join(",") === "rh,roots,full", opts.rungs.join(","));
     check("play: Keyboard panes hidden in Play", opts.lowerHidden);
 
@@ -2889,7 +2948,7 @@ try {
     checkPlayRange("play: Mary full keyboard matches the song range and lanes align",
       48, 67, 20, await playKeyboardFit());
 
-    await p.select("#play-song", "over-in-the-meadow");
+    await selectPlaySong("over-in-the-meadow");
     await p.waitForFunction(() => window.__pfTest.play.state().song === "over-in-the-meadow" &&
       window.__pfTest.play.state().rung === "rh" && window.__pfTest.play.state().steps > 0, { timeout: 8000 });
     await p.waitForFunction(() => {
@@ -3030,7 +3089,7 @@ try {
     }
     for (const [song, rung, lo, hi] of [["mary-had-a-little-lamb", "rh", 57, 71], ["over-in-the-meadow", "full", 48, 69]]) {
       await pauseToSheet();
-      await p.select("#play-song", song);
+      await selectPlaySong(song);
       await p.waitForFunction((s) => window.__pfTest.play.state().song === s && window.__pfTest.play.state().steps > 0, { timeout: 8000 }, song);
       if (await p.evaluate(() => window.__pfTest.play.state().rung) !== rung) {
         await p.select("#play-rung", rung);
@@ -3125,7 +3184,7 @@ try {
       ["itsy-bitsy-spider", { rh: [55, 67], roots: [48, 67], full: [48, 67] }, 47]
     ]) {
       await pauseToSheet();
-      await p.select("#play-song", song);
+      await selectPlaySong(song);
       await p.waitForFunction((s) => window.__pfTest.play.state().song === s && window.__pfTest.play.state().steps > 0, { timeout: 8000 }, song);
       const meta = await p.evaluate(async (s) => {
         const j = await (await fetch("songs/" + s + "/song.json")).json();
@@ -3188,7 +3247,7 @@ try {
         JSON.stringify({ firstNotes, waiting, stopped, tries, stepAfter: after.step, beat: +after.beat.toFixed(2) }));
     }
     await pauseToSheet();
-    await p.select("#play-song", "mary-had-a-little-lamb");
+    await selectPlaySong("mary-had-a-little-lamb");
     await p.waitForFunction(() => window.__pfTest.play.state().song === "mary-had-a-little-lamb" && window.__pfTest.play.state().steps > 0, { timeout: 8000 });
     if (await p.evaluate(() => window.__pfTest.play.state().rung) !== "rh") await p.select("#play-rung", "rh");
     await p.waitForFunction(() => window.__pfTest.play.state().rung === "rh", { timeout: 8000 });
@@ -3245,7 +3304,7 @@ try {
 
     // Tilted keys and straight lanes: notes land on the keys' top edge.
     await pauseToSheet();
-    await p.select("#play-song", "mary-had-a-little-lamb");
+    await selectPlaySong("mary-had-a-little-lamb");
     await p.waitForFunction(() => window.__pfTest.play.state().song === "mary-had-a-little-lamb" && window.__pfTest.play.state().steps > 0, { timeout: 8000 });
     if (await p.evaluate(() => window.__pfTest.play.state().rung) !== "rh") await p.select("#play-rung", "rh");
     await p.waitForFunction(() => window.__pfTest.play.state().rung === "rh", { timeout: 8000 });
