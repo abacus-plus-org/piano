@@ -16,11 +16,11 @@ import android.media.midi.MidiManager
 import android.media.midi.MidiOutputPort
 import android.media.midi.MidiReceiver
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
@@ -44,6 +44,9 @@ private const val LIVE_URL = "https://abacus-plus-org.github.io/piano/"
 // Bundled copy is served on an https origin so the page stays a secure context and fetch() works.
 private const val ASSET_HOST = "appassets.androidplatform.net"
 private const val LOCAL_URL = "https://$ASSET_HOST/index.html"
+private const val THEME_PREFS = "aplus.theme"
+private const val THEME_BG_KEY = "bg"
+private const val THEME_BG_DEFAULT = "#14110e"
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -57,12 +60,6 @@ class MainActivity : Activity() {
     private val openResults = ConcurrentHashMap<Int, String>()
     private val events = Collections.synchronizedList(mutableListOf<String>())
     private val THEME_COLOR_HEX = Regex("^#[0-9a-fA-F]{6}$")
-    // GitHub Pages serves index.html with max-age=600, so the WebView would
-    // otherwise keep a stale document for 10 minutes — and a living process
-    // never reloads it at all. Revalidate only that main document.
-    @Volatile private var liveEtag: String? = null
-    @Volatile private var recheckRunning = false
-    private var pausedAt = 0L
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -80,7 +77,10 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val themeBg = loadThemeBg()
+        applyThemeColor(themeBg, persist = false)
         web = WebView(this)
+        web.setBackgroundColor(themeBg)
         setContentView(web)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
@@ -128,7 +128,6 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
-        maybeRecheckLiveDocument()
         val m = midi ?: return
         m.registerDeviceCallback(deviceCallback, main)
         scan()
@@ -140,7 +139,6 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        pausedAt = SystemClock.elapsedRealtime()
         // Close on pause and reopen on resume so a stale connection never survives a background.
         midi?.unregisterDeviceCallback(deviceCallback)
         open.keys.toList().forEach(::closeDevice)
@@ -177,7 +175,6 @@ class MainActivity : Activity() {
             conn.setRequestProperty("Accept", "text/html")
             val code = conn.responseCode
             if (code !in 200..299) return null
-            liveEtag = conn.getHeaderField("ETag")
             val contentType = conn.contentType ?: "text/html; charset=utf-8"
             val mime = contentType.substringBefore(";").trim().ifEmpty { "text/html" }
             val encoding = contentType.substringAfter("charset=", "utf-8").substringBefore(";").trim().ifEmpty { "utf-8" }
@@ -194,58 +191,28 @@ class MainActivity : Activity() {
         }
     }
 
-    // After the app has been in the background a while, a HEAD with
-    // If-None-Match reloads only if the live document actually changed
-    // (or if we fell back to the bundled copy and the network is back).
-    private fun maybeRecheckLiveDocument() {
-        if (pausedAt == 0L || recheckRunning) return
-        if (SystemClock.elapsedRealtime() - pausedAt < 60_000L) return
-        val current = try { Uri.parse(web.url ?: return) } catch (e: Exception) { return }
-        val onBundled = current.host == ASSET_HOST
-        val onLive = isLiveDocument(current)
-        if (!onBundled && !onLive) return
-        recheckRunning = true
-        Thread({
-            var conn: HttpURLConnection? = null
-            try {
-                conn = URL(LIVE_URL).openConnection() as HttpURLConnection
-                conn.requestMethod = "HEAD"
-                conn.instanceFollowRedirects = true
-                conn.connectTimeout = 2500
-                conn.readTimeout = 2500
-                conn.useCaches = false
-                conn.setRequestProperty("Cache-Control", "no-cache")
-                conn.setRequestProperty("Pragma", "no-cache")
-                liveEtag?.let { conn.setRequestProperty("If-None-Match", it) }
-                val code = conn.responseCode
-                val etag = conn.getHeaderField("ETag")
-                val changed = when {
-                    onBundled && code in 200..299 -> true
-                    code == 304 -> false
-                    code in 200..299 && etag != null && liveEtag != null -> etag != liveEtag
-                    code in 200..299 && liveEtag == null -> true
-                    else -> false
-                }
-                if (etag != null) liveEtag = etag
-                if (changed) main.post { if (!isFinishing) web.loadUrl(LIVE_URL) }
-            } catch (e: Exception) {
-                // Still offline: keep the current live cache or bundled page.
-            } finally {
-                conn?.disconnect()
-                recheckRunning = false
-            }
-        }, "aplus-live-recheck").start()
-    }
-
     @Deprecated("Activity back handling without AndroidX")
     override fun onBackPressed() {
         if (web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
     }
 
+    private fun loadThemeBg(): Int {
+        val hex = getSharedPreferences(THEME_PREFS, MODE_PRIVATE).getString(THEME_BG_KEY, THEME_BG_DEFAULT)
+        return if (hex != null && hex.matches(THEME_COLOR_HEX)) Color.parseColor(hex) else Color.parseColor(THEME_BG_DEFAULT)
+    }
+
+    private fun saveThemeBg(color: Int) {
+        val hex = String.format("#%06x", color and 0xFFFFFF)
+        getSharedPreferences(THEME_PREFS, MODE_PRIVATE).edit().putString(THEME_BG_KEY, hex).apply()
+    }
+
     @Suppress("DEPRECATION")
-    private fun applyThemeColor(color: Int) {
+    private fun applyThemeColor(color: Int, persist: Boolean = true) {
         window.statusBarColor = color
         window.navigationBarColor = color
+        window.setBackgroundDrawable(ColorDrawable(color))
+        window.decorView.setBackgroundColor(color)
+        if (this::web.isInitialized) web.setBackgroundColor(color)
         val label = applicationInfo.loadLabel(packageManager).toString()
         val desc = if (Build.VERSION.SDK_INT >= 33) {
             ActivityManager.TaskDescription.Builder()
@@ -258,6 +225,7 @@ class MainActivity : Activity() {
             ActivityManager.TaskDescription(label, null, color)
         }
         setTaskDescription(desc)
+        if (persist) saveThemeBg(color)
     }
 
     private fun name(info: MidiDeviceInfo) =
