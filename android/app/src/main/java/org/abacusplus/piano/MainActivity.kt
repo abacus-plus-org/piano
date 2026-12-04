@@ -16,9 +16,11 @@ import android.media.midi.MidiManager
 import android.media.midi.MidiOutputPort
 import android.media.midi.MidiReceiver
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
@@ -29,6 +31,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Collections
 import java.util.Date
@@ -52,6 +57,12 @@ class MainActivity : Activity() {
     private val openResults = ConcurrentHashMap<Int, String>()
     private val events = Collections.synchronizedList(mutableListOf<String>())
     private val THEME_COLOR_HEX = Regex("^#[0-9a-fA-F]{6}$")
+    // GitHub Pages serves index.html with max-age=600, so the WebView would
+    // otherwise keep a stale document for 10 minutes — and a living process
+    // never reloads it at all. Revalidate only that main document.
+    @Volatile private var liveEtag: String? = null
+    @Volatile private var recheckRunning = false
+    private var pausedAt = 0L
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -85,6 +96,9 @@ class MainActivity : Activity() {
         }, "AplusNative")
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
+                if (req.isForMainFrame && req.method == "GET" && isLiveDocument(req.url)) {
+                    return fetchLiveDocument(req.url)
+                }
                 if (req.url.host != ASSET_HOST) return null
                 val path = req.url.path?.trimStart('/').orEmpty().ifEmpty { "index.html" }
                 val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(path.substringAfterLast('.'))
@@ -114,6 +128,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
+        maybeRecheckLiveDocument()
         val m = midi ?: return
         m.registerDeviceCallback(deviceCallback, main)
         scan()
@@ -125,6 +140,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        pausedAt = SystemClock.elapsedRealtime()
         // Close on pause and reopen on resume so a stale connection never survives a background.
         midi?.unregisterDeviceCallback(deviceCallback)
         open.keys.toList().forEach(::closeDevice)
@@ -136,6 +152,89 @@ class MainActivity : Activity() {
         unregisterReceiver(usbReceiver)
         web.destroy()
         super.onDestroy()
+    }
+
+    // Live index only — not ?v= CSS/JS, songs, or other assets.
+    private fun isLiveDocument(url: Uri): Boolean {
+        if (url.host != "abacus-plus-org.github.io") return false
+        val path = url.path ?: return false
+        return path == "/piano" || path == "/piano/" || path == "/piano/index.html"
+    }
+
+    // Revalidate the document (Cache-Control: no-cache). If this fails
+    // (offline), return null so WebView can use its cache, then the
+    // existing onReceivedError fallback to the bundled copy.
+    private fun fetchLiveDocument(url: Uri): WebResourceResponse? {
+        var conn: HttpURLConnection? = null
+        return try {
+            conn = URL(url.toString()).openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = true
+            conn.connectTimeout = 4000
+            conn.readTimeout = 4000
+            conn.useCaches = false
+            conn.setRequestProperty("Cache-Control", "no-cache")
+            conn.setRequestProperty("Pragma", "no-cache")
+            conn.setRequestProperty("Accept", "text/html")
+            val code = conn.responseCode
+            if (code !in 200..299) return null
+            liveEtag = conn.getHeaderField("ETag")
+            val contentType = conn.contentType ?: "text/html; charset=utf-8"
+            val mime = contentType.substringBefore(";").trim().ifEmpty { "text/html" }
+            val encoding = contentType.substringAfter("charset=", "utf-8").substringBefore(";").trim().ifEmpty { "utf-8" }
+            val headers = mutableMapOf<String, String>()
+            for (key in listOf("Cache-Control", "ETag", "Last-Modified", "Expires")) {
+                conn.getHeaderField(key)?.let { headers[key] = it }
+            }
+            val bytes = conn.inputStream.use { it.readBytes() }
+            WebResourceResponse(mime, encoding, code, "OK", headers, ByteArrayInputStream(bytes))
+        } catch (e: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    // After the app has been in the background a while, a HEAD with
+    // If-None-Match reloads only if the live document actually changed
+    // (or if we fell back to the bundled copy and the network is back).
+    private fun maybeRecheckLiveDocument() {
+        if (pausedAt == 0L || recheckRunning) return
+        if (SystemClock.elapsedRealtime() - pausedAt < 60_000L) return
+        val current = try { Uri.parse(web.url ?: return) } catch (e: Exception) { return }
+        val onBundled = current.host == ASSET_HOST
+        val onLive = isLiveDocument(current)
+        if (!onBundled && !onLive) return
+        recheckRunning = true
+        Thread({
+            var conn: HttpURLConnection? = null
+            try {
+                conn = URL(LIVE_URL).openConnection() as HttpURLConnection
+                conn.requestMethod = "HEAD"
+                conn.instanceFollowRedirects = true
+                conn.connectTimeout = 2500
+                conn.readTimeout = 2500
+                conn.useCaches = false
+                conn.setRequestProperty("Cache-Control", "no-cache")
+                conn.setRequestProperty("Pragma", "no-cache")
+                liveEtag?.let { conn.setRequestProperty("If-None-Match", it) }
+                val code = conn.responseCode
+                val etag = conn.getHeaderField("ETag")
+                val changed = when {
+                    onBundled && code in 200..299 -> true
+                    code == 304 -> false
+                    code in 200..299 && etag != null && liveEtag != null -> etag != liveEtag
+                    code in 200..299 && liveEtag == null -> true
+                    else -> false
+                }
+                if (etag != null) liveEtag = etag
+                if (changed) main.post { if (!isFinishing) web.loadUrl(LIVE_URL) }
+            } catch (e: Exception) {
+                // Still offline: keep the current live cache or bundled page.
+            } finally {
+                conn?.disconnect()
+                recheckRunning = false
+            }
+        }, "aplus-live-recheck").start()
     }
 
     @Deprecated("Activity back handling without AndroidX")
