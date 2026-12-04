@@ -1685,13 +1685,12 @@
     var blackLen = prop.blackLengthRatio;
     var maxH;
     if (playMode) {
-      // Shared 2D piano at the bottom: fill the width, apply Display sliders,
-      // and cap height so falling notes (and the menu) keep most of the screen.
+      // Shared 2D piano at the bottom: fill the width, use the White Key Height
+      // slider (a share of the viewport), and cap so the menu keeps most of the screen.
       var viewH = window.innerHeight;
       maxH = (landscape ? PLAY_KEY_CAP_LAND : PLAY_KEY_CAP_PORT) * viewH;
       playKeyH = { now: 0, min: PLAY_KEY_MIN_PX, max: maxH, view: viewH, land: landscape, pad: 7 };
       blackLen = play3dBlackLenRatio();
-      KEY_RATIO = 1 / play3dWidthRatio();
     } else if (landscape) {
       maxH = Math.max(90, els.kbScroll.clientHeight || 140);
     } else {
@@ -1703,7 +1702,10 @@
     var tiltK = 1;
     var whiteW = Math.max(minWhite, (scrollW - inset * 2) / whiteCount);
     var height = whiteW * KEY_RATIO;
-    if (height > maxH) height = maxH;
+    if (playMode) {
+      height = clampWhiteH(playWhiteHShare(), landscape, viewH) * viewH;
+      height = Math.max(PLAY_KEY_MIN_PX, Math.min(maxH, height));
+    } else if (height > maxH) height = maxH;
     var width = whiteW * whiteCount;
     if (playMode) playKeyH.now = height;
     playGeo = null;
@@ -3479,17 +3481,38 @@
     if (!isFinite(v)) return PLAY3D_WIDTH_DEF;
     return Math.max(PLAY3D_WIDTH_MIN, Math.min(PLAY3D_WIDTH_MAX, v));
   }
+  function playWhiteHCap(land) {
+    return land ? PLAY_KEY_CAP_LAND : PLAY_KEY_CAP_PORT;
+  }
+  function playWhiteHMin(land, viewH) {
+    viewH = viewH || (playKeyH && playKeyH.view) || window.innerHeight || 0;
+    if (!(viewH > 0)) return PLAY_KEY_MIN;
+    return Math.max(PLAY_KEY_MIN, PLAY_KEY_MIN_PX / viewH);
+  }
+  function clampWhiteH(v, land, viewH) {
+    var cap = playWhiteHCap(land), min = playWhiteHMin(land, viewH);
+    if (v == null || v === "") return cap;
+    v = +v;
+    if (!isFinite(v)) return cap;
+    return Math.max(min, Math.min(cap, v));
+  }
   function loadKeyProp(land) {
     try {
       var o = JSON.parse(localStorage.getItem(KEY_PROP_STORE_KEY) || "{}")[land ? "land" : "port"] || {};
-      return { blackLen: clampBlackLen(o.blackLen), width: clampKeyWidth(o.width) };
-    } catch (e) { return { blackLen: PLAY3D_BLACK_LEN_DEF, width: PLAY3D_WIDTH_DEF }; }
+      // Old "width" values are kept for parked 3D code but ignored for 2D height.
+      return { blackLen: clampBlackLen(o.blackLen), width: clampKeyWidth(o.width), whiteH: clampWhiteH(o.whiteH, land) };
+    } catch (e) { return { blackLen: PLAY3D_BLACK_LEN_DEF, width: PLAY3D_WIDTH_DEF, whiteH: playWhiteHCap(land) }; }
   }
-  function saveKeyProp(blackLen, width) {
+  function saveKeyProp(blackLen, width, whiteH) {
     try {
       var all = JSON.parse(localStorage.getItem(KEY_PROP_STORE_KEY) || "{}");
       var land = !!(playKeyH && playKeyH.land);
-      all[land ? "land" : "port"] = { blackLen: clampBlackLen(blackLen), width: clampKeyWidth(width) };
+      var prev = all[land ? "land" : "port"] || {};
+      all[land ? "land" : "port"] = {
+        blackLen: clampBlackLen(blackLen),
+        width: clampKeyWidth(width != null && width !== "" ? width : prev.width),
+        whiteH: clampWhiteH(whiteH, land)
+      };
       localStorage.setItem(KEY_PROP_STORE_KEY, JSON.stringify(all));
     } catch (e) {}
   }
@@ -3501,8 +3524,17 @@
     if (playLiveProp && playLiveProp.width != null) return clampKeyWidth(playLiveProp.width);
     return loadKeyProp(playKeyH && playKeyH.land).width;
   }
-  function keyPropText(kind, v) {
+  function playWhiteHShare() {
+    var land = !!(playKeyH && playKeyH.land);
+    if (playLiveProp && playLiveProp.whiteH != null) return clampWhiteH(playLiveProp.whiteH, land);
+    return loadKeyProp(land).whiteH;
+  }
+  function keyPropText(kind, v, land) {
     if (kind === "blackLen") return Math.round(clampBlackLen(v) * 100) + "%";
+    if (kind === "whiteH") {
+      var pct = Math.round(clampWhiteH(v, land) * 1000) / 10;
+      return (pct % 1 === 0 ? String(Math.round(pct)) : String(pct)) + "%";
+    }
     return Math.round(clampKeyWidth(v) * 1000) / 10 + "%";
   }
   var PLAY_FACE_WHITE = 4, PLAY_FACE_BLACK = 4, PLAY_FACE_MIN = 2, PLAY_FACE_PAD = 3;
@@ -4388,9 +4420,22 @@
     });
   }
   function syncKeyPropSliders() {
-    var prop = loadKeyProp(playKeyH && playKeyH.land);
+    var land = !!(playKeyH && playKeyH.land);
+    var prop = loadKeyProp(land);
+    var viewH = (playKeyH && playKeyH.view) || window.innerHeight || 0;
     var b = document.getElementById("play-black-len"), bo = document.getElementById("play-black-len-out");
-    var w = document.getElementById("play-key-width"), wo = document.getElementById("play-key-width-out");
+    var h = document.getElementById("play-white-h"), ho = document.getElementById("play-white-h-out");
+    if (h) {
+      var minH = playWhiteHMin(land, viewH), capH = playWhiteHCap(land);
+      h.min = String(minH);
+      h.max = String(capH);
+      h.value = String(prop.whiteH);
+      h.setAttribute("aria-valuemin", String(minH));
+      h.setAttribute("aria-valuemax", String(capH));
+      h.setAttribute("aria-valuenow", String(prop.whiteH));
+      h.setAttribute("aria-valuetext", keyPropText("whiteH", prop.whiteH, land) + " of the screen");
+      if (ho) ho.textContent = keyPropText("whiteH", prop.whiteH, land);
+    }
     if (b) {
       b.value = String(prop.blackLen);
       b.setAttribute("aria-valuemin", String(PLAY3D_BLACK_LEN_MIN));
@@ -4399,39 +4444,34 @@
       b.setAttribute("aria-valuetext", keyPropText("blackLen", prop.blackLen) + " of the white key");
       if (bo) bo.textContent = keyPropText("blackLen", prop.blackLen);
     }
-    if (w) {
-      w.value = String(prop.width);
-      w.setAttribute("aria-valuemin", String(PLAY3D_WIDTH_MIN));
-      w.setAttribute("aria-valuemax", String(PLAY3D_WIDTH_MAX));
-      w.setAttribute("aria-valuenow", String(prop.width));
-      w.setAttribute("aria-valuetext", keyPropText("width", prop.width) + " of the key length");
-      if (wo) wo.textContent = keyPropText("width", prop.width);
-    }
   }
   var keyPropRaf = 0;
   function readKeyPropSliders() {
     var b = document.getElementById("play-black-len");
-    var w = document.getElementById("play-key-width");
+    var h = document.getElementById("play-white-h");
+    var land = !!(playKeyH && playKeyH.land);
+    var prev = loadKeyProp(land);
     return {
       blackLen: clampBlackLen(b ? +b.value : PLAY3D_BLACK_LEN_DEF),
-      width: clampKeyWidth(w ? +w.value : PLAY3D_WIDTH_DEF)
+      width: prev.width,
+      whiteH: clampWhiteH(h ? +h.value : playWhiteHCap(land), land)
     };
   }
   function apply2dKeyProps() {
     var kb = els.keyboard;
     if (!kb) return;
-    var next = playLiveProp || loadKeyProp(playKeyH && playKeyH.land);
+    var land = !!(playKeyH && playKeyH.land);
+    var next = playLiveProp || loadKeyProp(land);
     var blackLen = clampBlackLen(next.blackLen);
-    var widthRatio = clampKeyWidth(next.width);
     kb.style.setProperty("--black-len", (blackLen * 100).toFixed(2) + "%");
     var scrollW = els.kbScroll.clientWidth || 360;
     var whites = kb.querySelectorAll(".key.white");
     var whiteCount = whites.length || 1;
     var whiteW = Math.max(16, (scrollW - 8) / whiteCount);
-    var height = whiteW / widthRatio;
-    var landscape = !!(playKeyH && playKeyH.land);
-    var maxH = (landscape ? PLAY_KEY_CAP_LAND : PLAY_KEY_CAP_PORT) * (window.innerHeight || 0);
-    if (height > maxH) height = maxH;
+    var viewH = window.innerHeight || (playKeyH && playKeyH.view) || 0;
+    var share = clampWhiteH(next.whiteH, land, viewH);
+    var maxH = playWhiteHCap(land) * viewH;
+    var height = Math.max(PLAY_KEY_MIN_PX, Math.min(maxH, share * viewH));
     kb.style.height = Math.round(height) + "px";
     kb.style.width = (whiteW * whiteCount) + "px";
     if (playKeyH) playKeyH.now = height;
@@ -4441,17 +4481,18 @@
     keyPropRaf = 0;
     var next = readKeyPropSliders();
     playLiveProp = next;
+    var land = !!(playKeyH && playKeyH.land);
     var b = document.getElementById("play-black-len"), bo = document.getElementById("play-black-len-out");
-    var w = document.getElementById("play-key-width"), wo = document.getElementById("play-key-width-out");
+    var h = document.getElementById("play-white-h"), ho = document.getElementById("play-white-h-out");
+    if (h) {
+      h.setAttribute("aria-valuenow", String(next.whiteH));
+      h.setAttribute("aria-valuetext", keyPropText("whiteH", next.whiteH, land) + " of the screen");
+      if (ho) ho.textContent = keyPropText("whiteH", next.whiteH, land);
+    }
     if (b) {
       b.setAttribute("aria-valuenow", String(next.blackLen));
       b.setAttribute("aria-valuetext", keyPropText("blackLen", next.blackLen) + " of the white key");
       if (bo) bo.textContent = keyPropText("blackLen", next.blackLen);
-    }
-    if (w) {
-      w.setAttribute("aria-valuenow", String(next.width));
-      w.setAttribute("aria-valuetext", keyPropText("width", next.width) + " of the key length");
-      if (wo) wo.textContent = keyPropText("width", next.width);
     }
     if (document.body.classList.contains("mode-play")) apply2dKeyProps();
   }
@@ -4465,26 +4506,42 @@
     if (keyPropRaf) { cancelAnimationFrame(keyPropRaf); keyPropRaf = 0; }
     var next = readKeyPropSliders();
     playLiveProp = next;
-    saveKeyProp(next.blackLen, next.width);
+    saveKeyProp(next.blackLen, next.width, next.whiteH);
     playLiveProp = null;
     playAdjusting = false;
+    syncKeyPropSliders();
     if (document.body.classList.contains("mode-play")) apply2dKeyProps();
-    else syncKeyPropSliders();
   }
   function flushKeyProp() {
     if (keyPropRaf) { cancelAnimationFrame(keyPropRaf); keyPropRaf = 0; applyKeyPropLive(); }
   }
+  function resetKeyPropsForOrientation() {
+    var land = !!(playKeyH && playKeyH.land);
+    var prev = loadKeyProp(land);
+    var next = { blackLen: PLAY3D_BLACK_LEN_DEF, width: prev.width, whiteH: playWhiteHCap(land) };
+    if (keyPropRaf) { cancelAnimationFrame(keyPropRaf); keyPropRaf = 0; }
+    playLiveProp = next;
+    saveKeyProp(next.blackLen, next.width, next.whiteH);
+    playLiveProp = null;
+    playAdjusting = false;
+    syncKeyPropSliders();
+    if (document.body.classList.contains("mode-play")) apply2dKeyProps();
+  }
   var blackLenEl = document.getElementById("play-black-len");
-  var keyWidthEl = document.getElementById("play-key-width");
+  var whiteHEl = document.getElementById("play-white-h");
+  var keyPropReset = document.getElementById("play-key-prop-reset");
   if (blackLenEl) {
-    blackLenEl.setAttribute("aria-label", "Black key length");
+    blackLenEl.setAttribute("aria-label", "Black Key Height");
     blackLenEl.addEventListener("input", onKeyPropInput);
     blackLenEl.addEventListener("change", onKeyPropChange);
   }
-  if (keyWidthEl) {
-    keyWidthEl.setAttribute("aria-label", "Key width");
-    keyWidthEl.addEventListener("input", onKeyPropInput);
-    keyWidthEl.addEventListener("change", onKeyPropChange);
+  if (whiteHEl) {
+    whiteHEl.setAttribute("aria-label", "White Key Height");
+    whiteHEl.addEventListener("input", onKeyPropInput);
+    whiteHEl.addEventListener("change", onKeyPropChange);
+  }
+  if (keyPropReset) {
+    keyPropReset.addEventListener("click", resetKeyPropsForOrientation);
   }
   syncKeyPropSliders();
   pe.tempo.addEventListener("input", function () {
@@ -4625,9 +4682,11 @@
       prop: {
         blackLen: function () { return play3dBlackLenRatio(); },
         width: function () { return play3dWidthRatio(); },
-        defaults: function () { return { blackLen: PLAY3D_BLACK_LEN_DEF, width: PLAY3D_WIDTH_DEF, blackLenMin: PLAY3D_BLACK_LEN_MIN, blackLenMax: PLAY3D_BLACK_LEN_MAX, widthMin: PLAY3D_WIDTH_MIN, widthMax: PLAY3D_WIDTH_MAX, whiteLenMm: PLAY3D_WHITE_LEN_MM, whitePitchMm: PLAY3D_WHITE_PITCH_MM, blackLenMm: PLAY3D_BLACK_LEN_MM }; },
+        whiteH: function () { return playWhiteHShare(); },
+        defaults: function () { return { blackLen: PLAY3D_BLACK_LEN_DEF, width: PLAY3D_WIDTH_DEF, blackLenMin: PLAY3D_BLACK_LEN_MIN, blackLenMax: PLAY3D_BLACK_LEN_MAX, widthMin: PLAY3D_WIDTH_MIN, widthMax: PLAY3D_WIDTH_MAX, whiteHPort: PLAY_KEY_CAP_PORT, whiteHLand: PLAY_KEY_CAP_LAND, whiteHMin: PLAY_KEY_MIN, whiteHMinPx: PLAY_KEY_MIN_PX, whiteLenMm: PLAY3D_WHITE_LEN_MM, whitePitchMm: PLAY3D_WHITE_PITCH_MM, blackLenMm: PLAY3D_BLACK_LEN_MM }; },
         clampBlackLen: function (v) { return clampBlackLen(v); },
-        clampWidth: function (v) { return clampKeyWidth(v); }
+        clampWidth: function (v) { return clampKeyWidth(v); },
+        clampWhiteH: function (v, land, viewH) { return clampWhiteH(v, land, viewH); }
       },
       hitTest: function (x, y) { return play3dHitTest(x, y); },
       camera: function () { if (typeof flushKeyProp === "function") flushKeyProp(); return play3dCameraInfo(); },

@@ -2671,27 +2671,117 @@ try {
     const propMap = await p.evaluate(() => {
       const P = window.__pfTest.play.prop;
       const d = P.defaults();
+      const land = matchMedia("(orientation: landscape) and (max-height: 540px)").matches;
+      const cap = land ? d.whiteHLand : d.whiteHPort;
+      const h = document.getElementById("play-white-h");
+      const b = document.getElementById("play-black-len");
+      const reset = document.getElementById("play-key-prop-reset");
+      const rows = [...document.querySelectorAll("#play-keys .play-prop-row")].map((row) => {
+        const lab = row.querySelector(".play-prop-label");
+        return lab ? lab.textContent.trim() : "";
+      });
+      const resetAfter = reset && rows.length === 2 && reset.compareDocumentPosition(document.getElementById("play-black-len")) & Node.DOCUMENT_POSITION_PRECEDING;
       return {
         defLen: Math.abs(d.blackLen - d.blackLenMm / d.whiteLenMm) < 1e-12,
         defWid: Math.abs(d.width - d.whitePitchMm / d.whiteLenMm) < 1e-12,
-        curLen: P.blackLen(), curWid: P.width(),
-        nowIsDefault: Math.abs(P.blackLen() - d.blackLen) < 1e-9 && Math.abs(P.width() - d.width) < 1e-9,
+        curLen: P.blackLen(), curWid: P.width(), curH: P.whiteH(),
+        cap, land,
+        nowIsDefault: Math.abs(P.blackLen() - d.blackLen) < 1e-9 && Math.abs(P.whiteH() - cap) < 1e-9,
         clampLenLow: P.clampBlackLen(-1) === d.blackLenMin, clampLenHigh: P.clampBlackLen(9) === d.blackLenMax,
         clampLenBad: P.clampBlackLen("x") === d.blackLen, clampLenMid: P.clampBlackLen(0.55) === 0.55,
         clampWidLow: P.clampWidth(0) === d.widthMin, clampWidHigh: P.clampWidth(1) === d.widthMax,
         clampWidBad: P.clampWidth(null) === d.width,
+        clampHLow: P.clampWhiteH(-1, false, 844) === Math.max(d.whiteHMin, d.whiteHMinPx / 844)
+          && P.clampWhiteH(0, true, 360) === Math.max(d.whiteHMin, d.whiteHMinPx / 360),
+        clampHHigh: P.clampWhiteH(1, false, 844) === d.whiteHPort && P.clampWhiteH(1, true, 360) === d.whiteHLand,
+        clampHBad: P.clampWhiteH(null, false, 844) === d.whiteHPort,
+        rows,
+        resetAfter: !!resetAfter,
+        resetLabel: reset && reset.textContent.trim(),
         labels: {
-          len: document.getElementById("play-black-len") && document.getElementById("play-black-len").getAttribute("aria-label"),
-          width: document.getElementById("play-key-width") && document.getElementById("play-key-width").getAttribute("aria-label")
+          len: b && b.getAttribute("aria-label"),
+          height: h && h.getAttribute("aria-label"),
+          heightText: h && h.getAttribute("aria-valuetext"),
+          lenText: b && b.getAttribute("aria-valuetext")
         }
       };
     });
-    check("play: black-length and key-width sliders default to real piano proportions, clamp, and are labelled",
+    check("play: White Key Height and Black Key Height sliders default, clamp, and are labelled, with Reset under them",
       propMap.defLen && propMap.defWid && propMap.nowIsDefault
         && propMap.clampLenLow && propMap.clampLenHigh && propMap.clampLenBad && propMap.clampLenMid
         && propMap.clampWidLow && propMap.clampWidHigh && propMap.clampWidBad
-        && propMap.labels.len === "Black key length" && propMap.labels.width === "Key width",
+        && propMap.clampHLow && propMap.clampHHigh && propMap.clampHBad
+        && propMap.rows.join(",") === "White Key Height,Black Key Height"
+        && propMap.resetAfter && propMap.resetLabel === "Reset to Defaults"
+        && propMap.labels.len === "Black Key Height" && propMap.labels.height === "White Key Height"
+        && /of the screen$/.test(propMap.labels.heightText || "") && /of the white key$/.test(propMap.labels.lenText || ""),
       JSON.stringify(propMap));
+    const heightLive = await p.evaluate(async () => {
+      const kb = document.getElementById("keyboard");
+      const h = document.getElementById("play-white-h");
+      const b = document.getElementById("play-black-len");
+      const reset = document.getElementById("play-key-prop-reset");
+      const P = window.__pfTest.play.prop, d = P.defaults();
+      const land = matchMedia("(orientation: landscape) and (max-height: 540px)").matches;
+      const cap = land ? d.whiteHLand : d.whiteHPort;
+      const at = (el) => el.getBoundingClientRect();
+      function setSlider(el, v) {
+        el.value = String(v);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      const h0 = at(kb).height;
+      const beforeBlack = getComputedStyle(kb).getPropertyValue("--black-len");
+      // Old saved width-only prefs must not break height (stay at the cap default).
+      localStorage.setItem("aplus.keyprop.v1", JSON.stringify({ port: { blackLen: 0.5, width: 0.10 }, land: { blackLen: 0.5, width: 0.10 } }));
+      window.__pfTest.play.setSheet(false);
+      window.__pfTest.play.setSheet(true);
+      const afterOld = { h: at(kb).height, share: P.whiteH(), black: P.blackLen(), noWidthEl: !document.getElementById("play-key-width") };
+      setSlider(h, cap);
+      setSlider(b, d.blackLen);
+      const atCap = at(kb).height;
+      setSlider(h, P.clampWhiteH(0.12, land, innerHeight));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const atLow = at(kb).height;
+      const lowShare = P.whiteH();
+      const out = document.getElementById("play-white-h-out") && document.getElementById("play-white-h-out").textContent;
+      const aria = h.getAttribute("aria-valuetext");
+      reset.click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const afterReset = { h: at(kb).height, share: P.whiteH(), black: P.blackLen() };
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem("aplus.keyprop.v1") || "{}"); } catch (e) {}
+      const slot = land ? saved.land : saved.port;
+      const outData = {
+        h0, atCap, atLow, lowShare, out, aria,
+        afterOld,
+        afterReset,
+        saved: slot,
+        capPx: Math.round(cap * innerHeight),
+        innerH: innerHeight, cap, land
+      };
+      // Leave later checks on the default height / black-key share (keep any width from this test out of the way).
+      const clean = { blackLen: d.blackLen, width: d.width, whiteH: cap };
+      const all = {};
+      all[land ? "land" : "port"] = clean;
+      localStorage.setItem("aplus.keyprop.v1", JSON.stringify(all));
+      reset.click();
+      return outData;
+    });
+    check("play: White Key Height changes the piano height live, ignores old width prefs, and Reset restores both",
+      heightLive.afterOld.noWidthEl
+        && Math.abs(heightLive.afterOld.h - heightLive.capPx) <= 1 && Math.abs(heightLive.afterOld.share - heightLive.cap) < 1e-9
+        && heightLive.afterOld.black === 0.5
+        && Math.abs(heightLive.atCap - heightLive.capPx) <= 1
+        && heightLive.atLow < heightLive.atCap - 20
+        && Math.abs(heightLive.atLow - Math.round(heightLive.lowShare * heightLive.innerH)) <= 1
+        && /%/.test(heightLive.out || "") && /of the screen$/.test(heightLive.aria || "")
+        && Math.abs(heightLive.afterReset.share - heightLive.cap) < 1e-9
+        && Math.abs(heightLive.afterReset.h - heightLive.capPx) <= 1
+        && Math.abs(heightLive.afterReset.black - propMap.curLen) < 1e-9
+        && heightLive.saved && Math.abs(heightLive.saved.whiteH - heightLive.cap) < 1e-9
+        && Math.abs(heightLive.saved.blackLen - propMap.curLen) < 1e-9,
+      JSON.stringify(heightLive));
     const propFit = await p.evaluate(async () => {
       const P = window.__pfTest.play.prop, d = P.defaults();
       function camOk() {
@@ -2699,12 +2789,13 @@ try {
         return c && c.backErr >= -0.6 && c.widthErr <= 2 && Math.abs(c.frontErr) <= 6 && Math.abs(c.bottomErr) <= 8;
       }
       function set(len, wid) {
-        const b = document.getElementById("play-black-len"), w = document.getElementById("play-key-width");
-        b.value = String(len); w.value = String(wid);
-        b.dispatchEvent(new Event("input", { bubbles: true }));
-        w.dispatchEvent(new Event("input", { bubbles: true }));
-        b.dispatchEvent(new Event("change", { bubbles: true }));
-        w.dispatchEvent(new Event("change", { bubbles: true }));
+        const b = document.getElementById("play-black-len");
+        if (b) {
+          b.value = String(len);
+          b.dispatchEvent(new Event("input", { bubbles: true }));
+          b.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        // Width slider was removed; parked 3D still reads the stored width default.
       }
       const trials = [
         ["lenMin", d.blackLenMin, d.width],

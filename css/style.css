@@ -1339,9 +1339,17 @@ body.mode-play .play-sheet:not([hidden]) {
   width: 100%;
   margin-top: 2px;
 }
-.play-prop-label { flex: 0 0 auto; min-width: 8.5em; font-size: 0.86rem; color: var(--text); }
+.play-prop-label { flex: 0 0 auto; min-width: 9.5em; font-size: 0.86rem; color: var(--text); white-space: nowrap; }
 .play-prop-row input[type="range"] { flex: 1 1 auto; min-width: 50px; accent-color: var(--accent); }
 .play-prop-row output { width: 5.5ch; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); font-size: 0.8rem; }
+.play-keys .play-prop-reset {
+  flex: 0 0 auto;
+  width: auto;
+  margin-top: 4px;
+  padding: 5px 10px;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
 /* Black key just outside the shown range: half of it at the edge, colored like the black keys, not playable. */
 .key-silhouette {
   position: absolute;
