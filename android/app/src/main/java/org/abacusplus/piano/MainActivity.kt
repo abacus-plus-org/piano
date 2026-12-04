@@ -113,7 +113,7 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        scan() // USB_DEVICE_ATTACHED reopened the app
+        scan() // new intent while already running (singleTop)
     }
 
     override fun onPause() {
