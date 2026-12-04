@@ -3827,8 +3827,11 @@
     if (pe.canvas) pe.canvas.setAttribute("aria-hidden", open ? "true" : "false");
     if (els.kbScroll) els.kbScroll.setAttribute("aria-hidden", open ? "true" : "false");
     updatePlayChrome();
-    if (opening && pe.toggle) focusEl(pe.toggle);
-    else if (closing && pe.pause && !pe.pause.hidden) focusEl(pe.pause);
+    if (opening && pe.toggle && !pe.toggle.closest("[hidden]")) focusEl(pe.toggle);
+    else if (opening) {
+      var openTab = document.getElementById("play-tab-" + sheetTab);
+      if (openTab) focusEl(openTab);
+    } else if (closing && pe.pause && !pe.pause.hidden) focusEl(pe.pause);
   }
 
   function pausePlay() {

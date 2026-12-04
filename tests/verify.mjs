@@ -2536,7 +2536,7 @@ try {
     check("play: Display tab shows only the Display section",
       tabD.selected === "display" && tabD.saved === "display"
         && tabD.panels.music === false && tabD.panels.display === true && tabD.panels.sound === false && tabD.panels.test === false
-        && tabD.song === false && tabD.keys === true && tabD.soundBtn === false && tabD.midi === true && tabD.play === true,
+        && tabD.song === false && tabD.keys === true && tabD.soundBtn === false && tabD.midi === true && tabD.play === false,
       JSON.stringify(tabD));
     await p.click("#play-tab-sound");
     const tabS = await sheetTabInfo();
@@ -2544,7 +2544,7 @@ try {
       tabS.selected === "sound" && tabS.saved === "sound"
         && tabS.panels.test === false && tabS.panels.display === false && tabS.panels.sound === true
         && tabS.soundBtn === true && tabS.soundVol === true && tabS.keys === false && tabS.song === false
-        && tabS.midi === true && tabS.play === true,
+        && tabS.midi === true && tabS.play === false,
       JSON.stringify(tabS));
     await p.focus("#play-tab-sound");
     await p.keyboard.press("ArrowRight");
@@ -2833,7 +2833,7 @@ try {
 
     await p.evaluate(() => { const t = document.getElementById("play-tempo"); t.value = 150; t.dispatchEvent(new Event("input")); });
     const areaBeforeStart = await playAreaBox();
-    await p.click("#play-toggle");
+    await p.evaluate(() => document.getElementById("play-toggle").click());
     await p.waitForFunction(() => window.__pfTest.play.state().playing === true && window.__pfTest.play.state().beat >= 0, { timeout: 8000 });
     await new Promise((r) => setTimeout(r, 300));
     const areaPlaying = await playAreaBox();
@@ -3044,7 +3044,7 @@ try {
         await p.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
         await new Promise((r) => setTimeout(r, 300));
         await p.evaluate(() => document.getElementById("play-restart").click()); // no-op when hidden (already at the start)
-        await p.click("#play-toggle");
+        await p.evaluate(() => document.getElementById("play-toggle").click());
         await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
         await new Promise((r) => setTimeout(r, 80));
         const g = await p.evaluate(() => {
@@ -3162,7 +3162,7 @@ try {
       await p.select("#play-rung", "rh");
       await p.waitForFunction(() => window.__pfTest.play.state().rung === "rh", { timeout: 8000 });
       await p.evaluate(() => document.getElementById("play-restart").click()); // no-op when hidden (already at the start)
-      await p.click("#play-toggle");
+      await p.evaluate(() => document.getElementById("play-toggle").click());
       await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0; }, { timeout: 8000 });
       const firstNotes = await p.evaluate(() => window.__pfTest.play.state().stepNotes.slice(0, 4));
       // Wait mode: the clock stops at the first note until its key is played.
@@ -3203,7 +3203,7 @@ try {
         return Math.min(...n) === lo && Math.max(...n) === hi;
       }, { timeout: 8000 }, lo, hi);
       await p.evaluate(() => document.getElementById("play-restart").click()); // no-op when hidden (already at the start)
-      await p.click("#play-toggle");
+      await p.evaluate(() => document.getElementById("play-toggle").click());
       await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
       await new Promise((r) => setTimeout(r, 120));
       const km = await p.evaluate(() => {
@@ -3280,7 +3280,7 @@ try {
       await p.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
       await new Promise((r) => setTimeout(r, 300));
       await p.evaluate(() => document.getElementById("play-restart").click()); // no-op when hidden (already at the start)
-      await p.click("#play-toggle");
+      await p.evaluate(() => document.getElementById("play-toggle").click());
       await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
       await new Promise((r) => setTimeout(r, 80));
       const tg = await p.evaluate(() => {
