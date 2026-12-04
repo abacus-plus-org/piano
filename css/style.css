@@ -1028,7 +1028,43 @@ button.key.black.sustained:not(.held) {
 @media (max-width: 539px) { h1 span { display: none; } }
 
 .play-sheet, .play-pause, .highway, .highway-slot { display: none; }
-body.mode-play .kb-bar, body.mode-play .lower, body.mode-play .status-wrap { display: none; }
+body.mode-play .kb-bar, body.mode-play .status-wrap { display: none; }
+body.mode-play > .lower { display: none; }
+body.mode-play .play-sheet .lower {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 0;
+  gap: 8px;
+}
+body.mode-play .play-sheet .pane-stage {
+  flex: 1 1 auto;
+  height: min(28vh, 12.5rem);
+  min-height: 8rem;
+  max-height: min(28vh, 12.5rem);
+  overflow: hidden;
+}
+body.mode-play .play-sheet .pane-switch { width: 100%; }
+body.mode-play .play-sheet .pane-switch [role="tab"] {
+  width: auto;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+body.mode-play .play-sheet .pane-switch [role="tab"][aria-selected="true"] {
+  background: var(--accent);
+  color: #1a120a;
+}
+#play-panel-test { min-height: 0; flex: 1 1 auto; }
+body.mode-play .play-sheet .lower button,
+body.mode-play .play-sheet .pane-switch [role="tab"],
+body.mode-play .play-sheet .debug-actions button,
+#play-midi-connect, #play-fullscreen {
+  width: auto;
+}
 html.mode-play {
   height: 100vh;
   height: 100dvh;
@@ -1072,15 +1108,17 @@ body.mode-play .play-sheet:not([hidden]) {
   position: absolute;
   inset: 0;
   z-index: 4;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
-  padding: 16px;
-  background: rgba(13, 11, 9, 0.82);
+  padding: 12px;
+  background: rgba(13, 11, 9, 0.72);
+  pointer-events: auto;
 }
 .play-sheet-card {
   width: min(100%, 22rem);
   max-height: 100%;
   overflow: auto;
+  align-self: center;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -1296,7 +1334,7 @@ body.mode-play .kb-scroll { padding-bottom: 7px; }
 /* Key height handle: a faint grip at the right, just above the keys' top edge. */
 .key-height { display: none; }
 body.mode-play .key-height {
-  display: block;
+  display: none;
   position: absolute;
   right: 0;
   width: 28px;

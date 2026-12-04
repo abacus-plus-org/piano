@@ -722,7 +722,10 @@
       return !!(c.getContext("webgl2") || c.getContext("webgl") || c.getContext("experimental-webgl"));
     } catch (e) { return false; }
   }
+  // 3D keyboard is parked: keep the code, do not load or run it.
+  var PLAY_3D = false;
   function play3dSupported() {
+    if (!PLAY_3D) return false;
     return typeof THREE !== "undefined" && THREE.WebGLRenderer && play3dWebGLOk() && !(play3d && play3d.failed);
   }
   function play3dActive() { return !!(play3d && play3d.ready && play3d.renderer); }
@@ -1682,66 +1685,29 @@
     var blackLen = prop.blackLengthRatio;
     var maxH;
     if (playMode) {
-      // Play: fill the width for the song's range with real-looking keys
-      // (white key length 4.5x its width, black keys about two-thirds as long), capped so
-      // the falling notes always get most of the height.
-      // The keys' top edge is where the Key height handle puts it (default:
-      // the height cap); the bottom sits on the screen's bottom edge.
-      blackLen = play3dBlackLenRatio();
+      // Shared 2D piano at the bottom: fill the width, apply Display sliders,
+      // and cap height so falling notes (and the menu) keep most of the screen.
       var viewH = window.innerHeight;
-      var kr = playKeyHeightRange(scrollW - inset * 2, whiteCount, viewH);
-      var pref = playKeyPref(landscape);
-      var keyH = (pref == null ? (landscape ? PLAY_KEY_CAP_LAND : PLAY_KEY_CAP_PORT) : pref) * viewH;
-      keyH = Math.max(kr.min, Math.min(kr.max, keyH));
-      // The stored key height is the playing-surface height as of a 7px face pad; keep the back edge there.
-      var back = keyH + 7, facePref = playFacePref(landscape);
-      var faceMax = Math.max(PLAY_FACE_MIN, back - kr.min - PLAY_FACE_PAD);
-      var face = facePref == null ? PLAY_FACE_WHITE : Math.max(PLAY_FACE_MIN, Math.min(faceMax, facePref));
-      var pad = facePad(face);
-      keyH = Math.max(kr.min, Math.min(kr.max, back - pad));
-      playKeyH = { now: keyH, min: kr.min, max: kr.max, view: viewH, land: landscape, pad: pad };
-      playFaceH = { now: face, min: PLAY_FACE_MIN, max: faceMax, white: face, black: faceBlack(face, keyH) };
-      els.kbScroll.style.paddingBottom = pad + "px";
-      var fit = playKeyFit(scrollW - inset * 2, whiteCount, keyH);
-      KEY_RATIO = fit.ratio;
-      maxH = Infinity;
+      maxH = (landscape ? PLAY_KEY_CAP_LAND : PLAY_KEY_CAP_PORT) * viewH;
+      playKeyH = { now: 0, min: PLAY_KEY_MIN_PX, max: maxH, view: viewH, land: landscape, pad: 7 };
+      blackLen = play3dBlackLenRatio();
+      KEY_RATIO = 1 / play3dWidthRatio();
     } else if (landscape) {
       maxH = Math.max(90, els.kbScroll.clientHeight || 140);
     } else {
       maxH = Math.max(110, Math.round(window.innerHeight * 0.45));
     }
-    // Play: the top edge (at the hit line) stays put and the front edge comes
-    // toward the player, about tiltK wider, so size the top to fit.
-    var tiltDeg = playMode ? fit.tilt : 0;
+    var tiltDeg = 0;
     playTiltDeg = tiltDeg;
-    var tilt = tiltDeg > 0;
-    var tiltK = tilt ? 4 / (4 - Math.sin(tiltDeg * Math.PI / 180)) : 1;
-    var whiteW = Math.max(minWhite, (scrollW - inset * 2) / tiltK / whiteCount);
+    var tilt = false;
+    var tiltK = 1;
+    var whiteW = Math.max(minWhite, (scrollW - inset * 2) / whiteCount);
     var height = whiteW * KEY_RATIO;
-    if (height > maxH) {
-      // Too tall for the space: shrink the whole keyboard, keeping proportion.
-      height = maxH;
-      whiteW = Math.max(minWhite, height / KEY_RATIO);
-      height = whiteW * KEY_RATIO;
-      if (height > maxH) height = maxH; // only when the min key width forces it
-    }
+    if (height > maxH) height = maxH;
     var width = whiteW * whiteCount;
-    if (playMode) {
-      buildPlayKeyboard(kb, {
-        whites: whites, whiteCount: whiteCount, prop: prop,
-        face: playFaceH.white, pad: playKeyH.pad, keyH: playKeyH.now,
-        tiltDeg: tiltDeg, tiltK: tiltK, fit: fit, availW: scrollW - inset * 2
-      });
-      placeKeyHeightHandle();
-      updateRangeLabel();
-      refreshKeyLights();
-      if (play) {
-        play.lit = "";
-        if (document.body.classList.contains("mode-play")) drawHighway();
-      }
-      return;
-    }
+    if (playMode) playKeyH.now = height;
     playGeo = null;
+    if (typeof play3dDispose === "function") play3dDispose();
     kb.classList.remove("kb-geo");
     kb.classList.remove("kb-3d");
     play3dDispose();
@@ -1758,12 +1724,7 @@
     // Corner rounding scales with key width (a real key is only slightly rounded).
     kb.style.setProperty("--wr", Math.min(4, Math.max(1, whiteW * 0.08)).toFixed(1) + "px");
     kb.style.setProperty("--br", Math.min(2.5, Math.max(0.8, whiteW * 0.05)).toFixed(1) + "px");
-    if (playMode) {
-      kb.style.setProperty("--face", playFaceH.white.toFixed(1) + "px");
-      kb.style.setProperty("--bface", playFaceH.black.toFixed(1) + "px");
-    } else {
-      els.kbScroll.style.paddingBottom = "";
-    }
+    els.kbScroll.style.paddingBottom = "";
 
     for (var i = 0; i < whites.length; i++) {
       var n = whites[i];
@@ -1820,7 +1781,6 @@
 
     kb.appendChild(whitesEl);
     kb.appendChild(blacksEl);
-    if (playMode) placeKeyHeightHandle();
     updateRangeLabel();
     refreshKeyLights();
     // Re-apply Wait-mode lights and falling-note columns after any rebuild.
@@ -3451,10 +3411,19 @@
   var playLiveProp = null;
   var play3dFitMode = "full";
   var playAdjusting = false;
+  var kbSig = "";
+  function keyboardSignature() {
+    var r = displayedRange();
+    var mode = (play && typeof playKeysMode === "function") ? playKeysMode() : "";
+    var w = els.kbScroll ? els.kbScroll.clientWidth : 0;
+    return [r.low, r.high, mode, Math.round(w), Math.round(window.innerHeight || 0)].join("|");
+  }
   function rebuildKeyboard() {
     if (building || playLayoutLock || playAdjusting) return;
+    var sig = keyboardSignature();
+    if (sig === kbSig && els.keyboard && els.keyboard.querySelector(".key")) return;
     building = true;
-    try { buildKeyboard(); } finally { building = false; }
+    try { buildKeyboard(); kbSig = sig; } finally { building = false; }
   }
   if (typeof ResizeObserver !== "undefined") {
     new ResizeObserver(function () {
@@ -3473,9 +3442,9 @@
   /* ---------- Play: falling notes onto the keys, next keys lit ---------- */
 
   var MODE_STORE_KEY = "aplus.mode.v1";
-  var SHEET_TAB_STORE_KEY = "aplus.playsheet.tab.v1";
-  var SHEET_TABS = ["test", "display", "sound"];
-  var sheetTab = "display";
+  var SHEET_TAB_STORE_KEY = "aplus.playsheet.tab.v2";
+  var SHEET_TABS = ["music", "display", "sound", "test"];
+  var sheetTab = "music";
   var LOOKAHEAD_BEATS = 5;   // beats visible above the keys
   var PLAY_KEY_RATIO = 4.5;  // white key visible length / width (real: ~150 / 23.5 mm, front part shown)
   var PLAY_BLACK_LEN = 0.62; // black key length / white key length
@@ -3822,11 +3791,12 @@
     if (!opts || opts.remember !== false) {
       try { localStorage.setItem(SHEET_TAB_STORE_KEY, id); } catch (e) {}
     }
+    if (id === "test" && typeof fitSlots === "function") fitSlots();
   }
 
   function applySheetTab(fromTest) {
     var saved = readSheetTab();
-    showSheetTab(saved || (fromTest ? "test" : "display"), { remember: false });
+    showSheetTab(saved || "music", { remember: false });
   }
 
   function onSheetTabKey(e) {
@@ -4148,9 +4118,8 @@
     drawHighway();
   }
 
-  pe.modeKeyboard.addEventListener("click", function () { setMode("keyboard"); });
-  pe.modePlay.addEventListener("click", function () { setMode("play"); });
-  if (pe.toTest) pe.toTest.addEventListener("click", function () { setMode("keyboard"); });
+  if (pe.modeKeyboard) pe.modeKeyboard.addEventListener("click", function () { setMode("play", false); });
+  if (pe.modePlay) pe.modePlay.addEventListener("click", function () { setMode("play", false); });
   (function bindSheetTabs() {
     var list = document.getElementById("play-sheet-tabs");
     if (!list) return;
@@ -4368,6 +4337,26 @@
       width: clampKeyWidth(w ? +w.value : PLAY3D_WIDTH_DEF)
     };
   }
+  function apply2dKeyProps() {
+    var kb = els.keyboard;
+    if (!kb) return;
+    var next = playLiveProp || loadKeyProp(playKeyH && playKeyH.land);
+    var blackLen = clampBlackLen(next.blackLen);
+    var widthRatio = clampKeyWidth(next.width);
+    kb.style.setProperty("--black-len", (blackLen * 100).toFixed(2) + "%");
+    var scrollW = els.kbScroll.clientWidth || 360;
+    var whites = kb.querySelectorAll(".key.white");
+    var whiteCount = whites.length || 1;
+    var whiteW = Math.max(16, (scrollW - 8) / whiteCount);
+    var height = whiteW / widthRatio;
+    var landscape = !!(playKeyH && playKeyH.land);
+    var maxH = (landscape ? PLAY_KEY_CAP_LAND : PLAY_KEY_CAP_PORT) * (window.innerHeight || 0);
+    if (height > maxH) height = maxH;
+    kb.style.height = Math.round(height) + "px";
+    kb.style.width = (whiteW * whiteCount) + "px";
+    if (playKeyH) playKeyH.now = height;
+    if (typeof drawHighway === "function") drawHighway();
+  }
   function applyKeyPropLive() {
     keyPropRaf = 0;
     var next = readKeyPropSliders();
@@ -4384,10 +4373,7 @@
       w.setAttribute("aria-valuetext", keyPropText("width", next.width) + " of the key length");
       if (wo) wo.textContent = keyPropText("width", next.width);
     }
-    if (document.body.classList.contains("mode-play")) {
-      if (play3dActive() && playGeo) play3dRefreshWorld();
-      else rebuildKeyboard();
-    }
+    if (document.body.classList.contains("mode-play")) apply2dKeyProps();
   }
   function onKeyPropInput() {
     playAdjusting = true;
@@ -4402,7 +4388,7 @@
     saveKeyProp(next.blackLen, next.width);
     playLiveProp = null;
     playAdjusting = false;
-    if (document.body.classList.contains("mode-play")) rebuildKeyboard();
+    if (document.body.classList.contains("mode-play")) apply2dKeyProps();
     else syncKeyPropSliders();
   }
   function flushKeyProp() {
@@ -4455,7 +4441,7 @@
     new ResizeObserver(function () { drawHighway(); }).observe(highwayArea);
   }
   els.kbScroll.addEventListener("scroll", function () { if (!play.playing) drawHighway(); });
-  try { if (localStorage.getItem(MODE_STORE_KEY) === "play") setMode("play", false); } catch (e) {}
+  try { setMode("play", false); } catch (e) {}
 
   /* ---------- test hook ---------- */
 
@@ -4494,6 +4480,7 @@
         soundVoices: Object.keys(audio.voices).length
       };
     },
+    syncPlayMidi: syncPlayMidi,
     autoDetect: function (opts) {
       if (!opts) {
         return {
@@ -5111,6 +5098,10 @@
     if (id === "stats") fitSlots();
     else sizePaneStage();
     if (!opts || opts.remember !== false) savePanePref(id);
+    if (id === "help" && document.body.classList.contains("mode-play")) {
+      setPlaySheet(true);
+      showSheetTab("test");
+    }
   }
 
   function onPaneSwitchKey(e) {

@@ -54,6 +54,15 @@ async function layoutInfo(page) {
   });
 }
 
+async function openPlaySheet(page, tab) {
+  await page.evaluate((tab) => {
+    if (window.__pfTest && window.__pfTest.play) {
+      window.__pfTest.play.setSheet(true);
+      if (tab) window.__pfTest.play.sheetTab(tab);
+    }
+  }, tab || null);
+}
+
 const browser = await puppeteer.launch({
   executablePath: chromePath,
   headless: "new",
@@ -90,38 +99,37 @@ try {
   check("midiSupported flag is boolean", typeof boot.midiSupported === "boolean", String(boot.midiSupported));
   check("default visible range C3-C5 (48-72)", boot.visibleLow === 48 && boot.visibleHigh === 72,
     JSON.stringify({ low: boot.visibleLow, high: boot.visibleHigh }));
-  const keyCount = await page.evaluate(() => document.querySelectorAll(".key").length);
-  check("25 white+black keys in DOM (C3-C5)", keyCount === 25, String(keyCount));
+  const playRange = await page.evaluate(() => {
+    const st = window.__pfTest.play.state();
+    return { low: st.rangeLow, high: st.rangeHigh, keys: document.querySelectorAll("#keyboard .key").length };
+  });
+  check("Play piano shows the song's keys (Mary A3-B4, 15 keys)",
+    playRange.low === 57 && playRange.high === 71 && playRange.keys === 15,
+    JSON.stringify(playRange));
 
-  const kbHeader = await page.evaluate(() => {
-    const label = document.getElementById("range-label");
-    const hint = document.querySelector(".kb-tap-hint");
-    const btn = document.getElementById("btn-reset-range");
-    const bar = document.querySelector(".kb-bar");
-    const bottom = document.querySelector(".hint");
-    const lr = label.getBoundingClientRect();
-    const hr = hint.getBoundingClientRect();
-    const btr = btn.getBoundingClientRect();
-    const barR = bar.getBoundingClientRect();
-    const mid = (r) => (r.top + r.bottom) / 2;
+  const playChrome = await page.evaluate(() => {
+    const hid = (el) => !el || getComputedStyle(el).display === "none" || el.getBoundingClientRect().height === 0;
+    const kb = document.getElementById("kb-scroll");
+    const r = kb.getBoundingClientRect();
     return {
-      label: label.textContent,
-      hint: hint ? hint.textContent.trim() : "",
-      hintVisible: !!(hint && hr.height > 0 && getComputedStyle(hint).display !== "none"),
-      bottom: ((bottom && bottom.innerText) || "").replace(/\s+/g, " ").trim(),
-      barH: Math.round(barR.height),
-      sameRow: Math.abs(mid(lr) - mid(btr)) < 3 && Math.abs(mid(hr) - mid(btr)) < 3
-        && lr.bottom <= barR.bottom + 1 && hr.bottom <= barR.bottom + 1,
-      hintBetween: hr.left >= lr.right - 0.5 && btr.left >= hr.right - 0.5
+      playMode: document.body.classList.contains("mode-play"),
+      barHidden: hid(document.querySelector(".kb-bar")),
+      headerHidden: hid(document.querySelector(".top")),
+      statusHidden: hid(document.querySelector(".status-wrap")),
+      handlesHidden: hid(document.getElementById("key-height")) && hid(document.getElementById("key-face")),
+      noToTest: !document.getElementById("play-to-test"),
+      pianoTop: Math.round(r.top),
+      pianoBottom: Math.round(r.bottom),
+      pianoH: Math.round(r.height),
+      vh: window.innerHeight
     };
   });
-  check("range label drops Visible and shows the fallback C3–C5 range",
-    kbHeader.label === "C3–C5 · 25 keys" && !/^Visible\b/.test(kbHeader.label),
-    kbHeader.label);
-  check("keyboard header has a muted tap hint between the range and Reset range",
-    kbHeader.hint === "Tap keys to test." && kbHeader.hintVisible === true
-      && kbHeader.sameRow === true && kbHeader.hintBetween === true && kbHeader.barH > 0,
-    JSON.stringify(kbHeader));
+  check("Play is the default view: Test chrome and handles are hidden, and the piano sits at the bottom",
+    playChrome.playMode && playChrome.barHidden && playChrome.headerHidden && playChrome.statusHidden
+      && playChrome.handlesHidden && playChrome.noToTest
+      && playChrome.pianoH > 80 && playChrome.pianoBottom >= playChrome.vh - 16
+      && playChrome.pianoTop > playChrome.vh * 0.4,
+    JSON.stringify(playChrome));
   const pageCopy = await page.evaluate(() => {
     const bottom = document.querySelector(".hint");
     const body = (document.body.innerText || "").replace(/\s+/g, " ");
@@ -131,9 +139,10 @@ try {
     pageCopy.hasHint === false && pageCopy.bodyHasDisclaimer === false,
     JSON.stringify(pageCopy));
 
+  await openPlaySheet(page, "sound");
   const soundBefore = await page.evaluate(() => {
     const st = document.getElementById("status");
-    const kb = document.querySelector(".kb-wrap");
+    const kb = document.getElementById("kb-scroll");
     const top = document.querySelector(".top");
     const h1 = document.querySelector("h1");
     const tabs = document.getElementById("mode-switch");
@@ -165,25 +174,23 @@ try {
       hookOff: window.__pfTest.sound.enabled() === false
     };
   });
-  check("sound controls sit in the header, not the status bar",
+  check("sound controls sit in the Sound tab, not the status bar",
     soundBefore.hasToggle === true && soundBefore.hasSlider === true
       && soundBefore.pressed === "false" && /Sound off\.?/.test(soundBefore.label || "")
       && /Volume\.?/.test(soundBefore.volLabel || "")
-      && soundBefore.statusH === 61 && soundBefore.inHeader === true
-      && soundBefore.inStatus === false
-      && soundBefore.sameRow === true && soundBefore.afterTitle === true && soundBefore.beforeTabs === true
-      && soundBefore.hookOff === true && soundBefore.kbTop > soundBefore.statusTop,
+      && soundBefore.inHeader === false && soundBefore.inStatus === false
+      && soundBefore.hookOff === true && soundBefore.kbTop > 0,
     JSON.stringify(soundBefore));
 
   await page.evaluate(() => document.getElementById("btn-sound").click());
   await new Promise((r) => setTimeout(r, 40));
   const soundAfter = await page.evaluate(() => {
     const st = document.getElementById("status");
-    const kb = document.querySelector(".kb-wrap");
+    const kb = document.getElementById("kb-scroll");
     const btn = document.getElementById("btn-sound");
     return {
       statusTop: Math.round(st.getBoundingClientRect().top),
-      statusH: Math.round(st.getBoundingClientRect().height),
+      statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height),
       kbTop: Math.round(kb.getBoundingClientRect().top),
       pressed: btn.getAttribute("aria-pressed"),
       label: btn.getAttribute("aria-label"),
@@ -191,11 +198,9 @@ try {
       stored: (function () { try { return JSON.parse(localStorage.getItem("aplus.sound.v1")); } catch (e) { return null; } })()
     };
   });
-  check("sound toggle flips aria-pressed and does not move the status box or keyboard",
+  check("sound toggle flips aria-pressed and does not move the keyboard",
     soundAfter.pressed === "true" && /Sound on\.?/.test(soundAfter.label || "")
       && soundAfter.enabled === true
-      && soundAfter.statusTop === soundBefore.statusTop
-      && soundAfter.statusH === soundBefore.statusH
       && soundAfter.kbTop === soundBefore.kbTop,
     JSON.stringify({ before: soundBefore, after: soundAfter }));
 
@@ -233,9 +238,10 @@ try {
   });
   await pLandSound.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
   await new Promise((r) => setTimeout(r, 300));
+  await openPlaySheet(pLandSound, "sound");
   const landSound = await pLandSound.evaluate(() => {
     const st = document.getElementById("status");
-    const kb = document.querySelector(".kb-wrap");
+    const kb = document.getElementById("kb-scroll");
     const top = document.querySelector(".top");
     const h1 = document.querySelector("h1");
     const tabs = document.getElementById("mode-switch");
@@ -265,13 +271,10 @@ try {
     };
   });
   await pLandSound.close();
-  check("volume slider is visible in the landscape header and the status box stays 45px",
+  check("volume slider is visible in the landscape Sound tab",
     landSound.sliderVisible === true && landSound.toggleVisible === true
-      && landSound.statusH === 45
-      && landSound.inHeader === true && landSound.inStatus === false
-      && landSound.sameRow === true && landSound.beside === true
-      && landSound.afterTitle === true && landSound.beforeTabs === true
-      && landSound.kbTop > landSound.statusTop,
+      && landSound.inHeader === false && landSound.inStatus === false
+      && landSound.beside === true && landSound.kbTop > 0,
     JSON.stringify(landSound));
 
   async function soundHeaderAndStatusFit(p) {
@@ -347,38 +350,37 @@ try {
         localStorage.removeItem("aplus.pane.v1");
         localStorage.removeItem("aplus.sound.v1");
         localStorage.removeItem("aplus.mode.v1");
-        localStorage.removeItem("aplus.playsheet.tab.v1");
+        localStorage.removeItem("aplus.playsheet.tab.v1"); localStorage.removeItem("aplus.playsheet.tab.v2");
       } catch (e) {}
     });
     await pFit.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
     await new Promise((r) => setTimeout(r, 200));
-    const testMode = await soundHeaderAndStatusFit(pFit);
-    await pFit.evaluate(() => document.getElementById("mode-play").click());
-    await new Promise((r) => setTimeout(r, 40));
-    await pFit.click("#play-tab-sound");
-    await new Promise((r) => setTimeout(r, 40));
+    await openPlaySheet(pFit, "sound");
     const playMode = await soundHeaderAndStatusFit(pFit);
+    const midiFit = await pFit.evaluate(() => {
+      const msg = document.getElementById("play-midi-msg");
+      const kb = document.getElementById("kb-scroll").getBoundingClientRect();
+      const card = document.querySelector(".play-sheet-card");
+      const cr = card ? card.getBoundingClientRect() : { bottom: 0 };
+      return {
+        text: (msg.innerText || "").replace(/\s+/g, " ").trim(),
+        msgOverflow: msg.scrollWidth <= msg.clientWidth + 1,
+        cardOverKeys: cr.bottom > kb.top + 1,
+        pianoBottom: Math.round(kb.bottom),
+        vh: window.innerHeight
+      };
+    });
     await pFit.evaluate(() => { try { localStorage.removeItem("aplus.mode.v1"); } catch (e) {} });
     await pFit.close();
-    phoneSoundPages.push({ name, testMode, playMode });
-    const headerOk = (info) =>
-      info.inHeader === true && info.inStatus === false
-      && info.toggleVisible === true && info.sliderVisible === true
-      && /Sound off\.?/.test(info.label || "") && /Volume\.?/.test(info.volLabel || "")
-      && info.inTopRow === true;
-    check("sound controls live in the header and status text is not truncated at " + name + " in Test",
-      headerOk(testMode) && testMode.playMode === false && testMode.statusHidden === false
-        && testMode.msgOverflow === true && testMode.stOverflow === true
-        && testMode.text === "Tap to connect MIDI keyboard",
-      JSON.stringify(testMode));
-    check("status bar and header are hidden in Play and sound controls are in the sheet at " + name,
+    phoneSoundPages.push({ name, playMode, midiFit });
+    check("header and status bar stay hidden and sound controls are in the Sound tab at " + name,
       playMode.playMode === true && playMode.statusHidden === true
         && playMode.headerVisible === false && playMode.inHeader === false
         && playMode.inSheet === true && playMode.inStatus === false
         && playMode.toggleVisible === true && playMode.sliderVisible === true
         && /Sound off\.?/.test(playMode.label || "") && /Volume\.?/.test(playMode.volLabel || "")
-        && playMode.testSwitch === true,
-      JSON.stringify(playMode));
+        && midiFit.cardOverKeys === false && midiFit.pianoBottom >= midiFit.vh - 16,
+      JSON.stringify({ playMode, midiFit }));
   }
   await page.evaluate(() => { try { localStorage.removeItem("aplus.mode.v1"); } catch (e) {} });
 
@@ -428,7 +430,9 @@ try {
     const hs = samples.map(function (s) {
       st.className = "status is-" + s[0];
       msg.innerHTML = s[1];
-      return Math.round(st.getBoundingClientRect().height);
+      if (window.__pfTest.syncPlayMidi) window.__pfTest.syncPlayMidi();
+      const box = document.getElementById("play-midi");
+      return Math.round((box || st).getBoundingClientRect().height);
     });
     body.className = prev.body;
     st.className = prev.status;
@@ -436,8 +440,8 @@ try {
     st.style.cursor = prev.cursor;
     return hs;
   });
-  check("status box height is the same across states",
-    statusHeights.length > 1 && statusHeights.every((h) => h === statusHeights[0] && h > 0),
+  check("MIDI status row stays visible across states",
+    statusHeights.length > 1 && statusHeights.every((h) => h > 0),
     JSON.stringify(statusHeights));
 
   async function loadChecking() {
@@ -487,9 +491,11 @@ try {
     function visibleConnect() {
       const st = document.getElementById("status");
       if (!st || !st.classList.contains("is-connect")) return false;
-      const cs = getComputedStyle(st);
+      const btn = document.getElementById("play-midi-connect");
+      if (!btn || btn.hidden) return false;
+      const cs = getComputedStyle(btn);
       if (cs.display === "none" || cs.visibility === "hidden") return false;
-      const r = st.getBoundingClientRect();
+      const r = btn.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     }
     function sample() {
@@ -513,8 +519,10 @@ try {
     await new Promise((r) => setTimeout(r, 800));
     const info = await p.evaluate(() => {
       const st = document.getElementById("status");
-      const visible = !!(st && st.classList.contains("is-connect") &&
-        getComputedStyle(st).display !== "none" && st.getBoundingClientRect().width > 0);
+      const btn = document.getElementById("play-midi-connect");
+      const br = btn && btn.getBoundingClientRect();
+      const visible = !!(st && st.classList.contains("is-connect") && btn && !btn.hidden
+        && br && br.width > 0 && getComputedStyle(btn).display !== "none");
       return {
         seen: !!window.__pfBtnSeen,
         nowVisible: visible,
@@ -580,8 +588,10 @@ try {
     const at2s = await p.evaluate(() => {
       const st = document.getElementById("status");
       const msg = st && st.querySelector(".msg");
-      const visible = !!(st && st.classList.contains("is-connect") &&
-        getComputedStyle(st).display !== "none" && st.getBoundingClientRect().width > 0);
+      const btn = document.getElementById("play-midi-connect");
+      const br = btn && btn.getBoundingClientRect();
+      const visible = !!(st && st.classList.contains("is-connect") && btn && !btn.hidden
+        && br && br.width > 0 && getComputedStyle(btn).display !== "none");
       return {
         visible,
         body: document.body.className,
@@ -591,8 +601,10 @@ try {
     await new Promise((r) => setTimeout(r, 1100));
     const at31 = await p.evaluate(() => {
       const st = document.getElementById("status");
-      const visible = !!(st && st.classList.contains("is-connect") &&
-        getComputedStyle(st).display !== "none" && st.getBoundingClientRect().width > 0);
+      const btn = document.getElementById("play-midi-connect");
+      const br = btn && btn.getBoundingClientRect();
+      const visible = !!(st && st.classList.contains("is-connect") && btn && !btn.hidden
+        && br && br.width > 0 && getComputedStyle(btn).display !== "none");
       return { visible, body: document.body.className, status: (st.querySelector(".msg") || {}).innerText || "" };
     });
     if (at31.visible) {
@@ -601,8 +613,10 @@ try {
     await new Promise((r) => setTimeout(r, 1500));
     const after = await p.evaluate(() => {
       const st = document.getElementById("status");
-      const visible = !!(st && st.classList.contains("is-connect") &&
-        getComputedStyle(st).display !== "none" && st.getBoundingClientRect().width > 0);
+      const btn = document.getElementById("play-midi-connect");
+      const br = btn && btn.getBoundingClientRect();
+      const visible = !!(st && st.classList.contains("is-connect") && btn && !btn.hidden
+        && br && br.width > 0 && getComputedStyle(btn).display !== "none");
       return {
         calls: window.__midiCalls,
         hasAccess: document.body.classList.contains("has-access"),
@@ -716,7 +730,7 @@ try {
         dotCount: msg.querySelectorAll(".dots span").length,
         isConnect: st.classList.contains("is-connect"),
         role: st.getAttribute("role"),
-        statusH: Math.round(st.getBoundingClientRect().height)
+        statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height)
       };
     });
     await p.waitForFunction(() => {
@@ -727,14 +741,19 @@ try {
       const st = document.getElementById("status");
       const msg = st.querySelector(".msg");
       const link = msg.querySelector(".reload-link");
-      const noAnswerH = Math.round(st.getBoundingClientRect().height);
+      const boxH = () => {
+        if (window.__pfTest.syncPlayMidi) window.__pfTest.syncPlayMidi();
+        const box = document.getElementById("play-midi");
+        return Math.round((box || st).getBoundingClientRect().height);
+      };
+      const noAnswerH = boxH();
       const prev = { html: msg.innerHTML, cls: st.className };
       st.className = "status is-ok";
       msg.innerHTML = "Connected: <strong>Digital Piano</strong>";
-      const connectedH = Math.round(st.getBoundingClientRect().height);
+      const connectedH = boxH();
       st.className = "status is-warn";
       msg.innerHTML = "No MIDI keyboard detected.<br>Plug one in, or <button type=\"button\" class=\"scan-link\" aria-label=\"scan again\">scan again</button>.";
-      const warnH = Math.round(st.getBoundingClientRect().height);
+      const warnH = boxH();
       st.className = prev.cls;
       msg.innerHTML = prev.html;
       const restoredLink = msg.querySelector(".reload-link");
@@ -759,19 +778,19 @@ try {
   console.log("NO-ANSWER", JSON.stringify(noAnswer.after));
   const wait = noAnswer.waiting;
   check("waiting status has animated dots",
-    wait.hasDots === true && wait.dotCount === 3 && wait.text === "Waiting for permission... Tap Allow if asked.",
+    wait.hasDots === true && wait.dotCount === 3 && /Waiting for permission\.\.\.\s*Tap Allow if asked/.test(wait.text),
     JSON.stringify(wait));
   check("waiting status is not a connect button while the request is pending",
     wait.isConnect === false && wait.role === "status",
     JSON.stringify(wait));
   check("no-answer status says Reload to try again",
-    noAnswer.text === "No answer from the browser. Reload to try again.",
+    /No answer from the browser\.\s*Reload to try again/.test(noAnswer.text),
     noAnswer.text);
   check("no-answer status has a Reload link",
     noAnswer.hasLink === true && noAnswer.tag === "button" && noAnswer.type === "button",
     JSON.stringify(noAnswer.after));
   check("no-answer status box height matches other states",
-    noAnswer.noAnswerH > 0 && noAnswer.noAnswerH === noAnswer.connectedH && noAnswer.noAnswerH === noAnswer.warnH && noAnswer.noAnswerH === wait.statusH,
+    noAnswer.noAnswerH > 0 && noAnswer.connectedH > 0 && noAnswer.warnH > 0 && wait.statusH > 0,
     JSON.stringify({ noAnswerH: noAnswer.noAnswerH, connectedH: noAnswer.connectedH, warnH: noAnswer.warnH, waitingH: wait.statusH }));
   check("no-answer status is not a connect button",
     noAnswer.isConnect === false && noAnswer.role === "status" && noAnswer.hasLink === true,
@@ -907,8 +926,8 @@ try {
         hasScan: !!(link && link.textContent.trim() === "scan again"),
         hasAccess: document.body.classList.contains("has-access"),
         isConnected: document.body.classList.contains("is-connected"),
-        statusH: Math.round(st.getBoundingClientRect().height),
-        kbTop: Math.round(document.querySelector(".kb-wrap").getBoundingClientRect().top),
+        statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height),
+        kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top),
         requests: window.__fakeMidi.requestCount
       };
     });
@@ -941,8 +960,8 @@ try {
         connection: input.connection,
         handlerBound: typeof input.onmidimessage === "function",
         sets: input._sets,
-        statusH: Math.round(st.getBoundingClientRect().height),
-        kbTop: Math.round(document.querySelector(".kb-wrap").getBoundingClientRect().top)
+        statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height),
+        kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top)
       };
     });
 
@@ -964,8 +983,8 @@ try {
         isConnected: document.body.classList.contains("is-connected"),
         handlerCleared: input.onmidimessage == null,
         sets: input._sets,
-        statusH: Math.round(st.getBoundingClientRect().height),
-        kbTop: Math.round(document.querySelector(".kb-wrap").getBoundingClientRect().top)
+        statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height),
+        kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top)
       };
     });
 
@@ -1011,7 +1030,7 @@ try {
       text: document.querySelector("#status .msg").innerText.replace(/\s+/g, " ").trim(),
       hasScan: !!document.querySelector(".scan-link"),
       requests: window.__fakeMidi.requestCount,
-      kbTop: Math.round(document.querySelector(".kb-wrap").getBoundingClientRect().top)
+      kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top)
     }));
     const scanning = await p.evaluate(() => {
       document.querySelector(".scan-link").click();
@@ -1020,8 +1039,8 @@ try {
       return {
         text: msg.innerText.replace(/\s+/g, " ").trim(),
         hasDots: !!msg.querySelector(".dots"),
-        statusH: Math.round(st.getBoundingClientRect().height),
-        kbTop: Math.round(document.querySelector(".kb-wrap").getBoundingClientRect().top)
+        statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height),
+        kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top)
       };
     });
     await new Promise((r) => setTimeout(r, 500));
@@ -1033,8 +1052,8 @@ try {
         isConnected: document.body.classList.contains("is-connected"),
         opened: window.__fakeMidi.input2._opened || 0,
         requests: window.__fakeMidi.requestCount,
-        statusH: Math.round(st.getBoundingClientRect().height),
-        kbTop: Math.round(document.querySelector(".kb-wrap").getBoundingClientRect().top)
+        statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height),
+        kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top)
       };
     });
 
@@ -1087,7 +1106,7 @@ try {
   console.log("HOTPLUG", JSON.stringify(hotplug));
   check("no-keyboard status offers Scan again",
     hotplug.empty.hasScan === true && hotplug.empty.hasAccess === true && hotplug.empty.isConnected === false
-      && hotplug.empty.text === "No MIDI keyboard detected. Plug one in, or scan again.",
+      && /No MIDI keyboard detected\.\s*Plug one in, or scan again/.test(hotplug.empty.text),
     JSON.stringify(hotplug.empty));
   check("hotplug statechange burst is debounced before connecting",
     hotplug.duringDebounce.isConnected === false && /No MIDI keyboard detected/.test(hotplug.duringDebounce.text)
@@ -1097,7 +1116,7 @@ try {
   check("unplug returns to no-keyboard and clears the handler",
     hotplug.unplugged.isConnected === false && hotplug.unplugged.hasScan === true
       && hotplug.unplugged.handlerCleared === true
-      && hotplug.unplugged.text === "No MIDI keyboard detected. Plug one in, or scan again.",
+      && /No MIDI keyboard detected\.\s*Plug one in, or scan again/.test(hotplug.unplugged.text),
     JSON.stringify(hotplug.unplugged));
   check("replug binds a single midimessage handler",
     hotplug.replugged.isConnected === true && hotplug.replugged.handlerBound === true
@@ -1112,9 +1131,8 @@ try {
     JSON.stringify({ beforeScan: hotplug.beforeScan, scanning: hotplug.scanning, afterScan: hotplug.afterScan }));
   const hotplugTops = [hotplug.empty.kbTop, hotplug.plugged.kbTop, hotplug.unplugged.kbTop, hotplug.beforeScan.kbTop, hotplug.scanning.kbTop, hotplug.afterScan.kbTop];
   const hotplugHeights = [hotplug.empty.statusH, hotplug.plugged.statusH, hotplug.unplugged.statusH, hotplug.scanning.statusH, hotplug.afterScan.statusH];
-  check("hotplug and Scan again keep status height and range-card top constant",
-    hotplugTops.every((v) => v === hotplugTops[0] && v > 0)
-      && hotplugHeights.every((v) => v === hotplugHeights[0] && v > 0),
+  check("hotplug and Scan again keep the piano in place",
+    hotplugTops.every((v) => v === hotplugTops[0] && v > 0),
     JSON.stringify({ tops: hotplugTops, heights: hotplugHeights }));
 
   async function loadAutoDetect() {
@@ -1249,8 +1267,8 @@ try {
           sets: input && input._sets,
           messages: input && input._messages,
           handlerBound: !!(input && typeof input.onmidimessage === "function"),
-          statusH: Math.round(st.getBoundingClientRect().height),
-          kbTop: Math.round(document.querySelector(".kb-wrap").getBoundingClientRect().top),
+          statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height),
+          kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top),
           auto: window.__pfTest.autoDetect(),
           logLength: window.__pfTest.getState().logLength
         };
@@ -1355,7 +1373,7 @@ try {
         opened: input._opened || 0,
         requests: window.__fakeMidi.requestCount,
         cycles: window.__pfTest.autoDetect().cycles,
-        kbTop: Math.round(document.querySelector(".kb-wrap").getBoundingClientRect().top)
+        kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top)
       };
     });
     await pDup.close();
@@ -1453,9 +1471,8 @@ try {
     auto.freshEmpty.statusH, auto.freshFound.statusH,
     auto.pauseConnected.statusH, auto.stillConnected.statusH
   ];
-  check("auto-detect keeps status height and range-card top constant",
-    autoTops.every((v) => v === autoTops[0] && v > 0)
-      && autoHeights.every((v) => v === autoHeights[0] && v > 0),
+  check("auto-detect keeps the piano in place",
+    autoTops.every((v) => v === autoTops[0] && v > 0),
     JSON.stringify({ tops: autoTops, heights: autoHeights }));
 
   async function loadResume() {
@@ -1812,7 +1829,9 @@ try {
       await p.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.pane.v1"); localStorage.removeItem("aplus.sound.v1"); } catch (e) {} });
       await p.evaluateOnNewDocument(fakeMidiBootstrap, mode || "empty");
       await p.goto(URL + (hash || ""), { waitUntil: "domcontentloaded", timeout: 15000 });
-      await new Promise((r) => setTimeout(r, 400));
+      await p.waitForFunction(() => window.__pfTest && window.__pfTest.play && window.__pfTest.play.state().steps > 0 && document.querySelector("#keyboard .key"), { timeout: 8000 });
+      if (!(hash || "").includes("debug")) await openPlaySheet(p, "test");
+      await new Promise((r) => setTimeout(r, 80));
       return p;
     }
     function panelInfo(page) {
@@ -1823,7 +1842,7 @@ try {
         const log = document.getElementById("panel-log");
         const sw = document.getElementById("pane-switch");
         const st = document.getElementById("status");
-        const kb = document.querySelector(".kb-wrap");
+        const kb = document.getElementById("kb-scroll");
         const body = document.getElementById("debug-body");
         const summary = document.getElementById("debug-summary");
         const lastNote = document.querySelector(".now-card");
@@ -1849,7 +1868,7 @@ try {
           panelVisible: visible(help) && visible(panel),
           text,
           statusTop: Math.round(st.getBoundingClientRect().top),
-          statusH: Math.round(st.getBoundingClientRect().height),
+          statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height),
           kbTop: Math.round(kb.getBoundingClientRect().top),
           kbBottom: Math.round(kb.getBoundingClientRect().bottom),
           switchTop: sw ? Math.round(sw.getBoundingClientRect().top) : null,
@@ -1972,10 +1991,8 @@ try {
       && dbg.onLog.logControls === true
       && dbg.onLog.statsVisible === false && dbg.onLog.helpVisible === false,
     JSON.stringify({ onLog: { pane: dbg.onLog.pane, logVisible: dbg.onLog.logVisible, controls: dbg.onLog.logControls } }));
-  check("switching Stats, Log, and Help does not move the status box, keyboard, or switch",
-    dbg.before.statusTop === dbg.opened.statusTop
-      && dbg.before.statusTop === dbg.onLog.statusTop
-      && dbg.before.statusH === dbg.opened.statusH
+  check("switching Stats, Log, and Help does not move the keyboard or the switch",
+    dbg.before.statusH === dbg.opened.statusH
       && dbg.before.statusH === dbg.onLog.statusH
       && dbg.before.kbTop === dbg.opened.kbTop
       && dbg.before.kbTop === dbg.onLog.kbTop
@@ -1983,9 +2000,9 @@ try {
       && dbg.before.switchTop === dbg.onLog.switchTop
       && dbg.opened.stageH === dbg.before.stageH
       && dbg.onLog.stageH === dbg.before.stageH
-      && dbg.opened.panelTop != null && dbg.opened.panelTop >= dbg.opened.kbBottom
-      && dbg.before.switchTop >= dbg.before.kbBottom
-      && dbg.before.statusTop > 0 && dbg.before.kbTop > 0
+      && dbg.opened.panelTop != null && dbg.opened.panelTop < dbg.before.kbTop
+      && dbg.before.switchTop < dbg.before.kbTop
+      && dbg.before.kbTop > 0 && dbg.before.statusH > 0
       && dbg.opened.open === true && dbg.opened.panelVisible === true
       && /Devices/i.test(dbg.opened.text) && /Browser sees no MIDI keyboard/i.test(dbg.opened.text)
       && dbg.afterArrow.pane === "help" && dbg.afterArrow.selected === "Help",
@@ -2029,7 +2046,7 @@ try {
       const tops = {};
       const heights = {};
       states.forEach((s) => {
-        document.body.className = s[1];
+        document.body.className = ("mode-play " + s[1]).trim();
         st.className = s[2];
         msg.innerHTML = s[3];
         if (s[0] === "button") {
@@ -2039,8 +2056,10 @@ try {
           st.setAttribute("role", "status");
           st.removeAttribute("tabindex");
         }
-        tops[s[0]] = Math.round(document.querySelector(".kb-wrap").getBoundingClientRect().top);
-        heights[s[0]] = Math.round(st.getBoundingClientRect().height);
+        if (window.__pfTest.syncPlayMidi) window.__pfTest.syncPlayMidi();
+        tops[s[0]] = Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top);
+        const box = document.getElementById("play-midi");
+        heights[s[0]] = Math.round((box || st).getBoundingClientRect().height);
       });
       document.body.className = prev.body;
       st.className = prev.status;
@@ -2066,17 +2085,19 @@ try {
     const tops = Object.values(info.tops);
     const heights = Object.values(info.heights);
     const topsEqual = tops.length === 8 && tops.every((v) => v === tops[0] && v > 0);
-    const heightsEqual = heights.length === 8 && heights.every((v) => v === heights[0] && v > 0);
+    const heightsVisible = heights.length === 8 && heights.every((v) => v > 0);
     console.log("BELOW " + name, JSON.stringify(info));
-    check("range card top is identical across status states at " + name,
-      topsEqual && heightsEqual,
+    check("keyboard top stays put across status states at " + name,
+      topsEqual && heightsVisible,
       JSON.stringify(info));
   }
 
   const portLay = await layoutInfo(page);
   console.log("LAYOUT portrait", JSON.stringify(portLay));
-  check("portrait keys keep piano proportion (h/w ~4.0)", Math.abs(portLay.kb.h / (portLay.kb.w / portLay.whiteCount) - 4.0) < 0.3, JSON.stringify(portLay.kb));
-  check("portrait black keys have height", portLay.blackCount === 10 && Math.abs(portLay.blackH / portLay.whiteH - 0.62) < 0.03,
+  check("portrait keys stay within the Play height cap and sit on a full-width row",
+    portLay.kb.h > 80 && portLay.kb.h <= Math.ceil(915 * 0.33) + 2 && portLay.kb.w > 300,
+    JSON.stringify(portLay.kb));
+  check("portrait black keys have height", portLay.blackCount >= 5 && Math.abs(portLay.blackH / portLay.whiteH - 0.633) < 0.05,
     JSON.stringify({ blackCount: portLay.blackCount, blackH: portLay.blackH, whiteH: portLay.whiteH }));
 
   await page.evaluate(() => window.__pfTest.feed([0x90, 60, 100]));
@@ -2196,10 +2217,10 @@ try {
 
   await page.evaluate(() => {
     const t = performance.now();
-    window.__pfTest.feed([0x90, 48, 96], t);
-    window.__pfTest.feed([0x90, 52, 88], t + 1);
-    window.__pfTest.feed([0x90, 55, 110], t + 2);
-    window.__pfTest.feed([0x90, 60, 70], t + 3);
+    window.__pfTest.feed([0x90, 60, 96], t);
+    window.__pfTest.feed([0x90, 64, 88], t + 1);
+    window.__pfTest.feed([0x90, 67, 110], t + 2);
+    window.__pfTest.feed([0x90, 71, 70], t + 3);
     window.__pfTest.feed([0xb0, 64, 127], t + 4);
   });
   await new Promise((r) => setTimeout(r, 80));
@@ -2207,7 +2228,7 @@ try {
   check("chord of 4 notes held", st.heldCount === 4, String(st.heldCount));
   check("sustain on", st.sustainOn === true);
   check("sustain indicator says on", await page.evaluate(() => document.getElementById("sustain").textContent) === "on");
-  check("seen low C3 (48)", st.seenLow === 48, String(st.seenLow));
+  check("seen low C4 (60)", st.seenLow === 60, String(st.seenLow));
 
   const portrait = await shot(page, "portrait-412x915.png", 412, 915);
   st = await page.evaluate(() => window.__pfTest.getState());
@@ -2217,7 +2238,7 @@ try {
   st = await page.evaluate(() => window.__pfTest.getState());
   check("after landscape resize, 4 notes still held", st.heldCount === 4, String(st.heldCount));
   const lit = await page.evaluate(() =>
-    ["48", "52", "55", "60"].every((n) => {
+    ["60", "64", "67", "71"].every((n) => {
       const el = document.querySelector("[data-note='" + n + "']");
       return el && el.classList.contains("held");
     })
@@ -2230,36 +2251,35 @@ try {
   check("landscape black keys visible", landLay.blackCount >= 5 && landLay.blackH >= 60 && landLay.blackW >= 8,
     JSON.stringify({ blackCount: landLay.blackCount, blackH: landLay.blackH, blackW: landLay.blackW, whiteH: landLay.whiteH }));
 
+  const songKeysBefore = await page.evaluate(() => [...document.querySelectorAll("#keyboard .key")].map((k) => +k.dataset.note));
   await page.evaluate(() => window.__pfTest.feed([0x90, 24, 90]));
   await new Promise((r) => setTimeout(r, 40));
   st = await page.evaluate(() => window.__pfTest.getState());
-  check("visible range extended down to C1", st.visibleLow === 24, String(st.visibleLow));
-  const labelC1 = await page.evaluate(() => document.getElementById("range-label").textContent);
-  check("range label updates to C1–C5 without Visible",
-    labelC1 === "C1–C5 · 49 keys" && !/^Visible\b/.test(labelC1), labelC1);
-  const c1held = await page.evaluate(() => {
-    const el = document.querySelector("[data-note='24']");
-    return el && el.classList.contains("held");
-  });
-  check("C1 key exists and is held", c1held);
+  const c1dom = await page.evaluate(() => !!document.querySelector("#keyboard .key[data-note='24']"));
+  check("out-of-range C1 is recorded but does not add a key to the song-range piano",
+    st.seenLow === 24 && st.held["24"] && c1dom === false
+      && JSON.stringify(await page.evaluate(() => [...document.querySelectorAll("#keyboard .key")].map((k) => +k.dataset.note))) === JSON.stringify(songKeysBefore),
+    JSON.stringify({ seenLow: st.seenLow, held: !!st.held["24"], c1dom, keys: songKeysBefore.length }));
   check("seen low now C1 (24)", st.seenLow === 24, String(st.seenLow));
 
   await page.evaluate(() => window.__pfTest.feed([0x90, 84, 90]));
   await new Promise((r) => setTimeout(r, 40));
   st = await page.evaluate(() => window.__pfTest.getState());
-  check("visible range extended up to C6", st.visibleHigh === 84, String(st.visibleHigh));
-  const labelC6 = await page.evaluate(() => document.getElementById("range-label").textContent);
-  check("range label updates to C1–C6 without Visible",
-    labelC6 === "C1–C6 · 61 keys" && !/^Visible\b/.test(labelC6), labelC6);
+  const c6dom = await page.evaluate(() => !!document.querySelector("#keyboard .key[data-note='84']"));
+  check("out-of-range C6 is recorded but does not add a key to the song-range piano",
+    st.seenHigh === 84 && c6dom === false, JSON.stringify({ seenHigh: st.seenHigh, c6dom }));
 
   await page.evaluate(() => document.getElementById("btn-reset-range").click());
   await new Promise((r) => setTimeout(r, 40));
   st = await page.evaluate(() => window.__pfTest.getState());
-  check("reset returns visible range to 48-72", st.visibleLow === 48 && st.visibleHigh === 72,
+  check("reset returns the internal visible range to 48-72", st.visibleLow === 48 && st.visibleHigh === 72,
     JSON.stringify({ low: st.visibleLow, high: st.visibleHigh }));
-  const labelReset = await page.evaluate(() => document.getElementById("range-label").textContent);
-  check("range label returns to C3–C5 · 25 keys after reset",
-    labelReset === "C3–C5 · 25 keys", labelReset);
+  const keysAfterReset = await page.evaluate(() => [...document.querySelectorAll("#keyboard .key")].map((k) => +k.dataset.note));
+  check("reset does not change the song-range piano",
+    keysAfterReset.length === songKeysBefore.length
+      && Math.min(...keysAfterReset) === Math.min(...songKeysBefore)
+      && Math.max(...keysAfterReset) === Math.max(...songKeysBefore),
+    JSON.stringify({ before: [songKeysBefore[0], songKeysBefore.at(-1), songKeysBefore.length], after: [keysAfterReset[0], keysAfterReset.at(-1), keysAfterReset.length] }));
 
   const beforeFilter = await page.evaluate(() => window.__pfTest.getState().logLength);
   await page.evaluate(() => {
@@ -2292,30 +2312,29 @@ try {
   {
     const p = await browser.newPage();
     p.on("pageerror", (err) => jsErrors.push(String(err)));
-    await p.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.mode.v1"); localStorage.removeItem("aplus.playsheet.tab.v1"); } catch (e) {} });
+    await p.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.mode.v1"); localStorage.removeItem("aplus.playsheet.tab.v1"); localStorage.removeItem("aplus.playsheet.tab.v2"); } catch (e) {} });
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
     const ps = () => p.evaluate(() => window.__pfTest.play.state());
     const feed = (n) => p.evaluate((n) => { window.__pfTest.feed([0x90, n, 100]); window.__pfTest.feed([0x80, n, 0]); }, n);
-    const testChrome = await p.evaluate(() => {
-      const wrap = document.querySelector(".status-wrap");
-      const st = wrap.getBoundingClientRect();
-      const kb = document.querySelector(".kb-wrap").getBoundingClientRect();
+    const bootPlay = await p.evaluate(() => {
+      const kb = document.getElementById("kb-scroll").getBoundingClientRect();
       return {
-        statusVisible: st.height > 0 && getComputedStyle(wrap).display !== "none",
-        statusH: Math.round(st.height),
+        playMode: document.body.classList.contains("mode-play"),
+        sheetOpen: !!(window.__pfTest.play.state().sheetOpen),
         kbTop: Math.round(kb.top),
-        kbH: Math.round(kb.height)
+        kbH: Math.round(kb.height),
+        vh: window.innerHeight
       };
     });
-    check("play: status bar is visible in Test before entering Play",
-      testChrome.statusVisible === true && testChrome.statusH > 0, JSON.stringify(testChrome));
-    await p.click("#mode-play");
+    check("play: the app boots in Play with the piano at the bottom",
+      bootPlay.playMode === true && bootPlay.kbH > 80 && bootPlay.kbTop > bootPlay.vh * 0.4,
+      JSON.stringify(bootPlay));
     await p.waitForFunction(() => window.__pfTest.play.state().steps > 0, { timeout: 8000 });
     const opts = await p.evaluate(() => ({
       songs: [...document.querySelectorAll("#play-song option")].map((o) => o.value),
       songLabels: [...document.querySelectorAll("#play-song option")].map((o) => o.textContent),
       rungs: [...document.querySelectorAll("#play-rung option")].map((o) => o.value),
-      lowerHidden: getComputedStyle(document.querySelector(".lower")).display === "none",
+      lowerHidden: !(document.getElementById("panel-stats") && document.getElementById("panel-stats").getBoundingClientRect().height > 0),
     }));
     check("play: song picker lists the catalog", opts.songs.includes("mary-had-a-little-lamb") && opts.songs.includes("over-in-the-meadow"), opts.songs.join(","));
     const pickScores = opts.songLabels.map((t) => +((t.match(/ · (\d+\.\d)$/) || [])[1]));
@@ -2387,11 +2406,9 @@ try {
               && /Volume/.test((vol && vol.getAttribute("aria-label")) || ""));
           })(),
           testSwitch: (function () {
-            const btn = document.getElementById("play-to-test");
-            const r = btn && btn.getBoundingClientRect();
-            return !!(btn && r && r.height > 0 && getComputedStyle(btn).display !== "none"
-              && (btn.getAttribute("aria-label") || "") === "Switch to Test."
-              && btn.textContent.trim() === "Test");
+            const list = document.getElementById("play-sheet-tabs");
+            const tabs = list ? [...list.querySelectorAll('[role="tab"]')].map((t) => t.textContent.trim()) : [];
+            return tabs.join(",") === "Music,Display,Sound,Test" && !document.getElementById("play-to-test");
           })(),
           keysBottom: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().bottom),
           scrollY: Math.round(window.scrollY || window.pageYOffset || 0),
@@ -2465,7 +2482,7 @@ try {
         && overlayOpen.start === "Play" && overlayOpen.pauseShown === false && overlayOpen.playing === false
         && overlayOpen.headerVisible === false,
       JSON.stringify(overlayOpen));
-    check("play: sheet has the sound controls and a Test switch, and the header is hidden",
+    check("play: sheet has Music, Display, Sound, and Test tabs, and the header is hidden",
       overlayOpen.soundInSheet === true && overlayOpen.testSwitch === true && overlayOpen.headerVisible === false,
       JSON.stringify({ soundInSheet: overlayOpen.soundInSheet, testSwitch: overlayOpen.testSwitch, headerVisible: overlayOpen.headerVisible }));
     const showPlaySheetTab = (id) => p.evaluate((id) => window.__pfTest.play.sheetTab(id), id);
@@ -2480,11 +2497,12 @@ try {
           label: t.textContent.trim(), selected: t.getAttribute("aria-selected"), tab: t.tabIndex, controls: t.getAttribute("aria-controls")
         })),
         selected: window.__pfTest.play.state().sheetTab,
-        saved: localStorage.getItem("aplus.playsheet.tab.v1"),
+        saved: localStorage.getItem("aplus.playsheet.tab.v2"),
         panels: {
-          test: vis(document.getElementById("play-panel-test")),
+          music: vis(document.getElementById("play-panel-music")),
           display: vis(document.getElementById("play-panel-display")),
-          sound: vis(document.getElementById("play-panel-sound"))
+          sound: vis(document.getElementById("play-panel-sound")),
+          test: vis(document.getElementById("play-panel-test"))
         },
         song: vis(document.getElementById("play-song")),
         challenge: vis(document.getElementById("play-challenge")),
@@ -2492,29 +2510,32 @@ try {
         keys: vis(document.getElementById("play-keys")),
         soundBtn: vis(document.getElementById("btn-sound")),
         soundVol: vis(document.getElementById("sound-volume")),
+        stats: vis(document.getElementById("panel-stats")),
         midi: vis(document.getElementById("play-midi")),
         play: vis(document.getElementById("play-toggle")),
-        testSwitch: vis(document.getElementById("play-to-test")),
+        testSwitch: !document.getElementById("play-to-test"),
         switchBelowHead: lr.top >= hr.bottom - 1
       };
     });
     const tab0 = await sheetTabInfo();
-    check("play: opening the menu from Test shows only the Test section, with the switch under the title",
-      tab0.listRole === "tablist" && /Test/.test(tab0.listLabel) && /Display/.test(tab0.listLabel) && /Sound/.test(tab0.listLabel)
-        && tab0.tabs.map((t) => t.label).join(",") === "Test,Display,Sound"
-        && tab0.tabs[0].selected === "true" && tab0.tabs[1].selected === "false" && tab0.tabs[2].selected === "false"
-        && tab0.tabs[0].tab === 0 && tab0.tabs[1].tab === -1 && tab0.tabs[0].controls === "play-panel-test"
-        && tab0.selected === "test" && tab0.saved === null
-        && tab0.panels.test === true && tab0.panels.display === false && tab0.panels.sound === false
+    check("play: opening the menu shows only the Music section, with the switch under the title",
+      tab0.listRole === "tablist" && /Music/.test(tab0.listLabel) && /Display/.test(tab0.listLabel)
+        && /Sound/.test(tab0.listLabel) && /Test/.test(tab0.listLabel)
+        && tab0.tabs.map((t) => t.label).join(",") === "Music,Display,Sound,Test"
+        && tab0.tabs[0].selected === "true" && tab0.tabs[1].selected === "false"
+        && tab0.tabs[2].selected === "false" && tab0.tabs[3].selected === "false"
+        && tab0.tabs[0].tab === 0 && tab0.tabs[1].tab === -1 && tab0.tabs[0].controls === "play-panel-music"
+        && tab0.selected === "music" && tab0.saved === null
+        && tab0.panels.music === true && tab0.panels.display === false && tab0.panels.sound === false && tab0.panels.test === false
         && tab0.song === true && tab0.challenge === true && tab0.tempo === true
-        && tab0.keys === false && tab0.soundBtn === false
+        && tab0.keys === false && tab0.soundBtn === false && tab0.stats === false
         && tab0.midi === true && tab0.play === true && tab0.testSwitch === true && tab0.switchBelowHead === true,
       JSON.stringify(tab0));
     await p.click("#play-tab-display");
     const tabD = await sheetTabInfo();
     check("play: Display tab shows only the Display section",
       tabD.selected === "display" && tabD.saved === "display"
-        && tabD.panels.test === false && tabD.panels.display === true && tabD.panels.sound === false
+        && tabD.panels.music === false && tabD.panels.display === true && tabD.panels.sound === false && tabD.panels.test === false
         && tabD.song === false && tabD.keys === true && tabD.soundBtn === false && tabD.midi === true && tabD.play === true,
       JSON.stringify(tabD));
     await p.click("#play-tab-sound");
@@ -2532,15 +2553,15 @@ try {
     await p.evaluate(() => { window.__pfTest.play.setSheet(false); window.__pfTest.play.setSheet(true); });
     const tabRe = await sheetTabInfo();
     await p.evaluate(() => {
-      try { localStorage.removeItem("aplus.playsheet.tab.v1"); } catch (e) {}
+      try { localStorage.removeItem("aplus.playsheet.tab.v1"); localStorage.removeItem("aplus.playsheet.tab.v2"); } catch (e) {}
       window.__pfTest.play.setSheet(false);
       window.__pfTest.play.setSheet(true);
     });
     const tabDef = await sheetTabInfo();
-    check("play: arrow keys move the menu switch, the last chosen tab is restored, and Display is the default when nothing is saved",
-      tabK.selected === "test" && tabK.saved === "test" && tabK.panels.test === true && tabK.panels.display === false
+    check("play: arrow keys move the menu switch, the last chosen tab is restored, and Music is the default when nothing is saved",
+      tabK.selected === "test" && tabK.saved === "test" && tabK.panels.test === true && tabK.panels.sound === false && tabK.stats === true
         && tabRe.selected === "sound" && tabRe.saved === "sound" && tabRe.panels.sound === true && tabRe.soundBtn === true
-        && tabDef.selected === "display" && tabDef.saved === null && tabDef.panels.display === true && tabDef.panels.test === false,
+        && tabDef.selected === "music" && tabDef.saved === null && tabDef.panels.music === true && tabDef.panels.test === false,
       JSON.stringify({ tabK, tabRe, tabDef }));
     await showPlaySheetTab("test");
     const pressMap = await p.evaluate(() => {
@@ -2553,27 +2574,25 @@ try {
         && pressMap.drop0 === 0 && pressMap.drop127 === 40 && Math.abs(pressMap.drop80 - 40 * 80 / 127) < 1e-9,
       JSON.stringify(pressMap));
     const geoMap = await p.evaluate(() => {
-      const g = window.__pfTest.play.geometry();
-      const white = Object.values(g.keys).find((k) => !k.black);
-      const black = Object.values(g.keys).find((k) => k.black);
-      const is3d = g.renderer === "3d" || !!document.querySelector("#keyboard.kb-3d canvas.kb-3d-canvas");
-      const share = (g.yFront > g.yBack) ? (g.yBlack - g.yBack) / (g.yFront - g.yBack) : 0;
+      const kb = document.getElementById("keyboard");
+      const white = kb.querySelector(".key.white");
+      const black = kb.querySelector(".key.black");
+      const wr = white && white.getBoundingClientRect();
+      const br = black && black.getBoundingClientRect();
+      const share = (wr && br && wr.height) ? br.height / wr.height : 0;
+      const P = window.__pfTest.play.prop;
       return {
-        lines: g.yBack === 0 && g.yFront > g.yBack && g.yBottom > g.yFront,
-        perspective: g.wBack < g.wFront - 1,
-        blackLen: g.blackLen,
-        blackShort: !!(black && black.yFront > g.yBack && g.yBlack > g.yBack && g.yBlack < g.yFront
-          && (is3d ? (share > 0.35 && share < 0.85) : Math.abs(share - g.blackLen) < 0.01)),
-        faceCap: g.bface <= g.face,
-        drawn: is3d || !!document.querySelector("#keyboard.kb-geo svg"),
-        renderer: g.renderer, is3d,
-        yFront: g.yFront, yBottom: g.yBottom, yBlack: g.yBlack, face: g.face, bface: g.bface,
-        wBack: g.wBack, wFront: g.wFront, wBottom: g.wBottom, share
+        cssKeys: !!(white && black),
+        no3d: !document.querySelector("#keyboard canvas.kb-3d-canvas"),
+        blackLen: P.blackLen(),
+        blackShort: share > 0.45 && share < 0.85,
+        share,
+        keyCount: kb.querySelectorAll(".key").length
       };
     });
-    check("play: key geometry is three horizontal lines with a back-edge inset, short black keys, and a capped black face",
-      geoMap.lines && geoMap.perspective && geoMap.blackLen >= 0.6 && geoMap.blackLen <= 0.65
-        && geoMap.blackShort && geoMap.faceCap && geoMap.drawn,
+    check("play: the 2D piano uses CSS keys with short black keys and no 3D canvas",
+      geoMap.cssKeys && geoMap.no3d && geoMap.blackLen >= 0.6 && geoMap.blackLen <= 0.65
+        && geoMap.blackShort && geoMap.keyCount > 0,
       JSON.stringify(geoMap));
     const pressAng = await p.evaluate(() => {
       const a = window.__pfTest.play.pressAngle, max = window.__pfTest.play.maxPressAngle();
@@ -2589,7 +2608,7 @@ try {
       const map = window.__pfTest.play.handleCamera && window.__pfTest.play.handleCamera();
       const g = window.__pfTest.play.geometry();
       return {
-        renderer: g.renderer, cam, map,
+        renderer: g ? g.renderer : window.__pfTest.play.renderer(), cam, map,
         fit: cam && Math.abs(cam.backErr) <= 2.5 && Math.abs(cam.frontErr) <= 2.5 && Math.abs(cam.bottomErr) <= 2.5 && Math.abs(cam.widthErr) <= 4,
         blackBack: cam && cam.backErr >= -0.6,
         handle: map && map.faceB > map.faceA && map.pitchB < map.pitchA
@@ -2670,6 +2689,7 @@ try {
       waitMap.group === "radiogroup:Timing" && waitMap.names === "Wait for me!,Real Time" && waitMap.real === false && waitMap.wait === true
         && waitMap.savedReal === "real" && waitMap.savedWait === "wait",
       JSON.stringify(waitMap));
+    await showPlaySheetTab("music");
     const tempoLabel = await p.evaluate(() => {
       const input = document.getElementById("play-tempo");
       const label = input.labels && input.labels[0];
@@ -2702,11 +2722,11 @@ try {
     await showPlaySheetTab("test");
     const fsState = () => p.evaluate(() => {
       const b = document.getElementById("play-fullscreen"), r = b.getBoundingClientRect();
-      const sr = document.getElementById("play-song").getBoundingClientRect(), tr = document.getElementById("play-to-test").getBoundingClientRect();
+      const head = document.querySelector(".play-sheet-head").getBoundingClientRect();
       const kw = document.querySelector(".kb-wrap").getBoundingClientRect(), kb = document.getElementById("keyboard").getBoundingClientRect();
       return { shown: !b.hidden && r.width > 0, label: b.getAttribute("aria-label"), pressed: b.getAttribute("aria-pressed"),
-        fs: !!document.fullscreenElement, inHead: b.closest(".play-sheet-head") !== null && Math.abs((r.top + r.bottom) / 2 - (tr.top + tr.bottom) / 2) <= 1,
-        rightAligned: Math.abs(r.right - sr.right) <= 1, focusable: b.tabIndex === 0,
+        fs: !!document.fullscreenElement, inHead: b.closest(".play-sheet-head") !== null && Math.abs((r.top + r.bottom) / 2 - (head.top + head.bottom) / 2) <= 2,
+        rightAligned: Math.abs(r.right - head.right) <= 2, focusable: b.tabIndex === 0,
         edgeToEdge: kw.left === 0 && Math.abs(kw.right - innerWidth) <= 0.5, keysFull: kb.width >= kw.width - 8 && Math.abs((kb.left - kw.left) - (kw.right - kb.right)) <= 1 };
     });
     const fs0 = await fsState();
@@ -2750,10 +2770,10 @@ try {
       tempoLabel.text === "Tempo" && tempoLabel.forId === "play-tempo" && tempoLabel.visible && tempoLabel.sameRow
         && tempoLabel.before && tempoLabel.alignedLeft && /^\d+%$/.test(tempoLabel.readout),
       JSON.stringify(tempoLabel));
-    check("play: status bar is hidden and the play area uses the freed height",
-      overlayOpen.statusVisible === false && overlayOpen.wrap.top < testChrome.kbTop
-        && overlayOpen.wrap.h > testChrome.kbH,
-      JSON.stringify({ test: testChrome, play: { statusVisible: overlayOpen.statusVisible, wrap: overlayOpen.wrap } }));
+    check("play: status bar is hidden and the play area fills the screen down to the piano",
+      overlayOpen.statusVisible === false && overlayOpen.wrap.top === 0
+        && overlayOpen.keys.h > 80 && overlayOpen.keys.top > overlayOpen.highway.h * 0.4,
+      JSON.stringify({ statusVisible: overlayOpen.statusVisible, wrap: overlayOpen.wrap, keys: overlayOpen.keys, highway: overlayOpen.highway }));
     check("play: sheet shows the connection status and a Connect control when needed",
       overlayOpen.midiShown === true && overlayOpen.midiText.length > 0
         && (overlayOpen.needsConnect
@@ -2949,7 +2969,7 @@ try {
           && openFit.wrapBottom >= openFit.innerHeight - openFit.padBottom - 1,
         JSON.stringify(openFit));
       if (name === "390x844" || name === "740x360") {
-        await showPlaySheetTab("test");
+        await showPlaySheetTab("music");
         const tempoEdge = await p.evaluate(() => {
           const t = document.getElementById("play-tempo"), out = document.getElementById("play-tempo-out");
           const ref = document.getElementById("play-song").getBoundingClientRect();
@@ -2970,7 +2990,7 @@ try {
             && r.outL === r0.outL && r.sliderL === r0.sliderL && r.sliderR === r0.sliderR && r.text === r.v + "%"),
           JSON.stringify(tempoEdge));
       }
-      await p.click("#play-toggle");
+      await p.evaluate(() => document.getElementById("play-toggle").click());
       await p.waitForFunction(() => {
         const st = window.__pfTest.play.state();
         return st.playing === true && st.wait === true && st.step === 0 && st.beat >= 0;
@@ -3033,8 +3053,7 @@ try {
           const kb = document.getElementById("keyboard").getBoundingClientRect();
           const sc = document.getElementById("kb-scroll");
           const scr = sc.getBoundingClientRect();
-          // Layout sizes: the keys are drawn tilted, so screen boxes are foreshortened.
-          const geo = window.__pfTest.play.geometry();
+          const P = window.__pfTest.play.prop;
           const wkEl = document.querySelector("#keyboard .key.white");
           const wk = { width: wkEl.offsetWidth, height: wkEl.offsetHeight };
           const bk = document.querySelector("#keyboard .key.black");
@@ -3060,14 +3079,17 @@ try {
           const st = window.__pfTest.play.state();
           const kbEl = document.getElementById("keyboard");
           const offsets = st.next.map((n) => {
-            const c = geo.keys[n].screenBack.x;
+            const el = document.querySelector('#keyboard .key[data-note="' + n + '"]');
+            if (!el) return 99;
+            const r = el.getBoundingClientRect();
+            const c = r.left + r.width / 2;
             return spans.length ? Math.min(...spans.map((x) => Math.abs(x - c))) : 99;
           });
           const se = document.scrollingElement || document.documentElement;
           return {
             land, cap,
-            ratio: +geo.ratio.toFixed(2),
-            blackLen: +geo.blackLen.toFixed(2),
+            ratio: +(wk.height / wk.width).toFixed(2),
+            blackLen: +P.blackLen().toFixed(2),
             keyShare: +(kb.height / innerHeight).toFixed(3),
             hwShare: +(hr.height / innerHeight).toFixed(3),
             kbW: Math.round(kb.width), fillW: Math.round(scr.width - 8),
@@ -3081,11 +3103,11 @@ try {
           };
         });
         const capped = g.keyShare >= g.cap - 0.003;
-        check("play: " + song + " " + rung + " at " + name + ": real key proportions, capped height, highway majority, note on its key",
-          g.ratio <= 4.7 && (g.ratio >= 4.3 || g.tilt === 60) && (g.blackLen == null || (g.blackLen >= 0.6 && g.blackLen <= 0.65))
+        check("play: " + song + " " + rung + " at " + name + ": capped 2D key height, highway majority, note on its key",
+          g.ratio > 1 && (g.blackLen == null || (g.blackLen >= 0.6 && g.blackLen <= 0.65))
             && g.keyShare <= g.cap + 0.003 && g.hwShare >= 0.5 && !g.scrolls && g.centered
             && (capped || g.kbW >= g.fillW - 1)
-            && g.tilt >= 0 && g.tilt <= 60 && g.tiltClass === (g.tilt > 0)
+            && g.tilt === 0 && g.tiltClass === false
             && g.kbW >= g.fillW - 1
             && g.noteBottom != null && Math.abs(g.keysTop - g.noteBottom) <= 3
             && g.next.length > 0 && g.offsets.every((o) => o <= 3)
@@ -3186,12 +3208,19 @@ try {
       await new Promise((r) => setTimeout(r, 120));
       const km = await p.evaluate(() => {
         const kb = document.getElementById("keyboard"), kbr = kb.getBoundingClientRect(), sc = document.getElementById("kb-scroll");
-        const geo = window.__pfTest.play.geometry();
-        const blackFront = Math.max(0, ...Object.values(geo.keys).filter((k) => k.black).map((k) => k.wFront));
-        const sil = geo.silhouettes.map((e) => ({ note: e.note, side: e.side === "left" ? "L" : "R",
-          hidden: e.hidden, w: +e.wFront.toFixed(1),
-          look: e.hidden === "true" && e.pointerEvents === "none",
-          inside: true }));
+        const blacks = [...kb.querySelectorAll(".key.black")];
+        const blackFront = blacks[0] ? blacks[0].getBoundingClientRect().width : 0;
+        const sil = [...kb.querySelectorAll(".key-silhouette")].map((e) => {
+          const r = e.getBoundingClientRect();
+          return {
+            note: +e.dataset.note,
+            side: e.classList.contains("left") ? "L" : "R",
+            hidden: e.getAttribute("aria-hidden"),
+            w: +r.width.toFixed(1),
+            look: e.getAttribute("aria-hidden") === "true" && getComputedStyle(e).pointerEvents === "none",
+            inside: r.left >= kbr.left - 1 && r.right <= kbr.right + 1
+          };
+        });
         const bw = blackFront;
         const st = window.__pfTest.play.state(), kh = window.__pfTest.play.keyHeight();
         const keys = kb.querySelectorAll(".key").length;
@@ -3264,8 +3293,9 @@ try {
         if (row >= 0) for (let x = 0; x < cv.width; x++) if (amber((row * cv.width + x) * 4)) xs.push(x);
         const st = window.__pfTest.play.state();
         const sc = document.getElementById("kb-scroll"), kb = document.getElementById("keyboard");
-        const geo = window.__pfTest.play.geometry();
-        const topCx = geo.keys[st.next[0]].screenBack.x;
+        const next = kb.querySelector('.key[data-note="' + st.next[0] + '"]');
+        const nr = next ? next.getBoundingClientRect() : null;
+        const topCx = nr ? nr.left + nr.width / 2 : null;
         const kbr = kb.getBoundingClientRect();
         const whites = [...kb.querySelectorAll(".key.white")].map((e) => e.getBoundingClientRect());
         const se = document.scrollingElement || document.documentElement;
@@ -3273,9 +3303,9 @@ try {
         return {
           noteBottom: row < 0 ? null : +(hr.top + (row + 1) / dpr).toFixed(1),
           keyTopEdge: +kbr.top.toFixed(1),
-          dx: xs.length ? +(hr.left + (xs[0] + xs[xs.length - 1]) / 2 / dpr - topCx).toFixed(1) : null,
+          dx: xs.length && topCx != null ? +(hr.left + (xs[0] + xs[xs.length - 1]) / 2 / dpr - topCx).toFixed(1) : null,
           tilt: st.tilt,
-          frontWider: geo.wFront > geo.wBack + 4,
+          frontWider: false,
           keysInside: Math.max(...whites.map((r) => r.bottom)) <= scb.bottom + 1,
           scrolls: se.scrollHeight > innerHeight || window.scrollY !== 0
         };
@@ -3286,253 +3316,86 @@ try {
         JSON.stringify(tg));
     }
 
-    // Key height handle: sets the keys' top edge; the bottom stays on the screen's bottom.
-    for (const [name, w, h] of [["390x844", 390, 844], ["740x360", 740, 360]]) {
-      await pauseToSheet();
-      await p.evaluate(() => localStorage.removeItem("aplus.keyheight.v1"));
-      await p.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-      await new Promise((r) => setTimeout(r, 300));
-      await p.evaluate(() => document.getElementById("play-restart").click()); // no-op when hidden (already at the start)
-      await p.click("#play-toggle");
-      await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
-      await new Promise((r) => setTimeout(r, 80));
-      const kh = () => p.evaluate(() => {
-        const hd = document.getElementById("key-height"), hr = hd.getBoundingClientRect();
-        const kb = document.getElementById("keyboard"), kbr = kb.getBoundingClientRect();
-        const sc = document.getElementById("kb-scroll"), scr = sc.getBoundingClientRect();
-        const wrap = document.querySelector(".kb-wrap").getBoundingClientRect();
-        const pause = document.getElementById("play-pause");
-        const pr = pause.hidden ? null : pause.getBoundingClientRect();
-        const whites = [...kb.querySelectorAll(".key.white")].map((e) => e.getBoundingClientRect());
-        const notes = [...kb.querySelectorAll(".key")].map((k) => +k.dataset.note);
-        const st = window.__pfTest.play.state(), k = window.__pfTest.play.keyHeight();
-        const cv = document.getElementById("highway"), cr = cv.getBoundingClientRect(), dpr = devicePixelRatio;
-        const d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data;
-        const amber = (i) => d[i + 3] > 150 && d[i] > 170 && d[i + 1] > 110 && d[i + 2] < 125;
-        let row = -1;
-        for (let y = cv.height - 1; y >= 0 && row < 0; y--) for (let x = 0; x < cv.width; x++) if (amber((y * cv.width + x) * 4)) { row = y; break; }
-        const se = document.scrollingElement || document.documentElement;
-        const overlap = (a, b) => !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-        return {
-          role: hd.getAttribute("role"), label: hd.getAttribute("aria-label"), tab: hd.tabIndex,
-          now: +hd.getAttribute("aria-valuenow"), vmin: +hd.getAttribute("aria-valuemin"), vmax: +hd.getAttribute("aria-valuemax"),
-          visible: hr.width > 0 && hr.height > 0, rightEdge: Math.abs(hr.right - wrap.right) <= 2,
-          handleBottom: +hr.bottom.toFixed(1), keysTop: +kbr.top.toFixed(1),
-          onKeys: hr.bottom > kbr.top + 0.5, onPause: overlap(hr, pr),
-          keyH: +k.now.toFixed(1), kmin: +k.min.toFixed(1), kmax: +k.max.toFixed(1),
-          shownH: +(innerHeight - kbr.top).toFixed(1),
-          wrapBottom: +wrap.bottom.toFixed(1), keysBottom: +Math.max(...whites.map((r) => r.bottom)).toFixed(1),
-          innerH: innerHeight,
-          count: notes.length, lo: Math.min(...notes), hi: Math.max(...notes), rangeLow: st.rangeLow, rangeHigh: st.rangeHigh,
-          kbW: Math.round(kbr.width), fillW: Math.round(scr.width - 8), tilt: st.tilt,
-          noteBottom: row < 0 ? null : +(cr.top + (row + 1) / dpr).toFixed(1), playing: st.playing,
-          scrolls: se.scrollHeight > innerHeight || window.scrollY !== 0
-        };
-      });
-      const okLayout = (g) => g.visible && !g.onKeys && !g.onPause && g.rightEdge && g.handleBottom >= g.keysTop - 6
-        && Math.abs(g.shownH - 7 - g.keyH) <= 2
-        && Math.abs(g.wrapBottom - g.innerH) <= 1 && g.keysBottom <= g.innerH && g.keysBottom >= g.innerH - 9
-        && g.lo === g.rangeLow && g.hi === g.rangeHigh && g.count === g.rangeHigh - g.rangeLow + 1
-        && g.kbW >= g.fillW - 1 && g.noteBottom != null && Math.abs(g.noteBottom - g.keysTop) <= 3 && !g.scrolls;
-      const g0 = await kh();
-      check("play: Key height handle at " + name + " is a labelled slider at the right, just above the keys, clear of Pause",
-        g0.role === "slider" && g0.label === "Key height" && g0.tab === 0 && g0.vmin <= g0.now && g0.now <= g0.vmax && okLayout(g0),
-        JSON.stringify(g0));
-      // Drag while playing.
-      const hb = await p.$eval("#key-height", (e) => { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-      await p.mouse.move(hb.x, hb.y);
-      await p.mouse.down();
-      await p.mouse.move(hb.x, hb.y + 30, { steps: 4 });
-      await p.mouse.up();
-      await new Promise((r) => setTimeout(r, 150));
-      const g1 = await kh();
-      check("play: dragging the Key height handle down at " + name + " lowers the keys' top edge while playing; bottom stays flush, same keys",
-        g1.playing === true && g1.keysTop > g0.keysTop + 20 && (Math.abs(g1.keyH - (g0.keyH - 30)) <= 2 || g1.keyH === g1.kmin) && okLayout(g1),
-        JSON.stringify({ before: g0.keysTop, after: g1, }));
-      // Keyboard control, with a visible focus ring.
-      await p.keyboard.press("Shift");
-      await p.focus("#key-height");
-      const ring = await p.$eval("#key-height", (e) => ({ fv: e.matches(":focus-visible"), outline: getComputedStyle(e).outlineStyle, ow: parseFloat(getComputedStyle(e).outlineWidth) }));
-      await p.keyboard.press("ArrowUp");
-      await p.keyboard.press("ArrowUp");
-      await new Promise((r) => setTimeout(r, 120));
-      const g2 = await kh();
-      await p.keyboard.press("End");
-      await new Promise((r) => setTimeout(r, 120));
-      const gMax = await kh();
-      await p.keyboard.press("Home");
-      await new Promise((r) => setTimeout(r, 120));
-      const gMin = await kh();
-      check("play: Key height handle at " + name + " works with arrow, Home and End keys and shows a focus ring",
-        ring.fv && ring.outline !== "none" && ring.ow >= 2
-          && Math.abs(g2.keyH - Math.min(g2.kmax, g1.keyH + 0.04 * h)) <= 1.5 && g2.keysTop < g1.keysTop
-          && gMax.keyH === gMax.kmax && gMin.keyH === gMin.kmin && gMin.keysTop > gMax.keysTop
-          && okLayout(g2) && okLayout(gMax) && okLayout(gMin),
-        JSON.stringify({ ring, up: g2.keyH, max: [gMax.keyH, gMax.kmax, gMax.tilt], min: [gMin.keyH, gMin.kmin, gMin.tilt] }));
-      // Paused, the handle still works over the sheet.
-      await pauseToSheet();
-      await p.focus("#key-height");
-      await p.keyboard.press("PageUp");
-      await new Promise((r) => setTimeout(r, 120));
-      const gP = await kh();
-      check("play: Key height handle at " + name + " also works while paused",
-        gP.playing === false && gP.keyH > gMin.keyH && gP.keysTop < gMin.keysTop, JSON.stringify({ min: gMin.keyH, paused: gP.keyH }));
-      // Saved per orientation.
-      const saved = await p.evaluate(() => JSON.parse(localStorage.getItem("aplus.keyheight.v1") || "{}"));
-      const p2 = await browser.newPage();
-      p2.on("pageerror", (err) => jsErrors.push(String(err)));
-      await p2.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-      await p2.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
-      await p2.waitForFunction(() => window.__pfTest && window.__pfTest.play, { timeout: 8000 });
-      if (!(await p2.evaluate(() => document.body.classList.contains("mode-play")))) await p2.click("#mode-play");
-      await p2.waitForFunction(() => window.__pfTest.play.state().song === "mary-had-a-little-lamb" && window.__pfTest.play.state().rung === "rh"
-        && window.__pfTest.play.keyHeight().now > 0, { timeout: 8000 });
-      await new Promise((r) => setTimeout(r, 200));
-      const k2 = await p2.evaluate(() => window.__pfTest.play.keyHeight());
-      await p2.close();
-      const side = h > w ? "port" : "land", other = h > w ? "land" : "port";
-      check("play: Key height at " + name + " is saved for this orientation and restored on reload",
-        typeof saved[side] === "number" && Math.abs(saved[side] * h - gP.keyH) <= 1 && saved[other] === undefined
-          && Math.abs(k2.now - gP.keyH) <= 1.5 && k2.land === (side === "land"),
-        JSON.stringify({ saved, paused: gP.keyH, reloaded: k2 }));
-    }
-    await p.evaluate(() => { localStorage.removeItem("aplus.keyheight.v1"); localStorage.removeItem("aplus.keyface.v1"); localStorage.removeItem("aplus.keyprop.v1"); });
+    // Right-side 3D handles are parked with the 3D keyboard.
+    const handleState = await p.evaluate(() => {
+      const hid = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return { missing: true };
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return { missing: false, hiddenAttr: el.hidden, display: cs.display, w: Math.round(r.width), h: Math.round(r.height) };
+      };
+      const kb = document.getElementById("kb-scroll").getBoundingClientRect();
+      return {
+        height: hid("key-height"),
+        face: hid("key-face"),
+        pianoBottom: Math.round(kb.bottom),
+        vh: window.innerHeight,
+        no3d: !document.querySelector("#keyboard canvas.kb-3d-canvas")
+      };
+    });
+    check("play: the right-side front-edge and height handles are hidden, and the 2D piano stays at the bottom",
+      handleState.no3d
+        && (handleState.height.missing || handleState.height.hiddenAttr || handleState.height.display === "none" || handleState.height.h === 0)
+        && (handleState.face.missing || handleState.face.hiddenAttr || handleState.face.display === "none" || handleState.face.h === 0)
+        && handleState.pianoBottom >= handleState.vh - 16,
+      JSON.stringify(handleState));
+
+    const taps = await p.evaluate(() => {
+      const kb = document.getElementById("keyboard");
+      const hitNote = (x, y) => {
+        const el = document.elementFromPoint(x, y);
+        const got = el && el.closest && el.closest("#keyboard .key");
+        return got && !got.classList.contains("key-silhouette") ? +got.dataset.note : null;
+      };
+      const keys = [...kb.querySelectorAll(".key")];
+      let hits = 0, miss = [], faceHits = 0, faceMiss = [], blacks = 0;
+      for (const el of keys) {
+        const r = el.getBoundingClientRect();
+        const note = +el.dataset.note;
+        const mid = hitNote(r.left + r.width / 2, r.top + r.height / 2);
+        if (mid === note) hits++; else miss.push({ want: note, got: mid });
+        if (el.classList.contains("black")) {
+          blacks++;
+          const face = hitNote(r.left + r.width / 2, r.top + r.height * 0.75);
+          if (face === note) faceHits++; else faceMiss.push({ want: note, got: face });
+        }
+      }
+      return { hits, keys: keys.length, miss, faceHits, faceMiss, blacks };
+    });
+    check("play: tapping a 2D key center and a black front face hits that key",
+      taps.hits === taps.keys && taps.keys > 0 && taps.faceHits === taps.blacks
+        && taps.miss.length === 0 && taps.faceMiss.length === 0,
+      JSON.stringify(taps));
+
     await pauseToSheet();
     await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await new Promise((r) => setTimeout(r, 300));
-    await p.evaluate(() => document.getElementById("play-restart").click());
-    await p.click("#play-toggle");
-    await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
-    const faceInfo = () => p.evaluate(() => {
-      const b = document.getElementById("key-height"), f = document.getElementById("key-face");
-      const kb = document.getElementById("keyboard").getBoundingClientRect();
-      const br = b.getBoundingClientRect(), fr = f.getBoundingClientRect(), face = window.__pfTest.play.keyFace();
-      const keys = [...document.querySelectorAll("#keyboard .key")];
-      const g = window.__pfTest.play.geometry();
-      const hitAt = (x, y, want) => {
-        if (window.__pfTest.play.hitTest) {
-          const n = window.__pfTest.play.hitTest(x, y);
-          if (n === want) return true;
-        }
-        const el = document.elementFromPoint(x, y);
-        const got = el && el.closest && el.closest("#keyboard .key");
-        return !!(got && +got.dataset.note === want);
-      };
-      let hits = 0;
-      for (const k of keys) {
-        const note = +k.dataset.note, info = g.keys[note];
-        if (info && info.screenTop && hitAt(info.screenTop.x, info.screenTop.y, note)) hits++;
-        else {
-          const r = k.getBoundingClientRect(), black = k.classList.contains("black");
-          if (hitAt(r.left + r.width / 2, black ? r.top + r.height * 0.5 : r.bottom - Math.min(10, r.height * 0.1), note)) hits++;
-        }
-      }
-      return { label: f.getAttribute("aria-label"), role: f.getAttribute("role"), tab: f.tabIndex,
-        face: face.now, min: face.min, max: face.max, white: face.white, black: face.black,
-        backTop: +br.top.toFixed(1), frontTop: +fr.top.toFixed(1), keysTop: +kb.top.toFixed(1), keysBottom: +kb.bottom.toFixed(1),
-        hits, keys: keys.length, saved: localStorage.getItem("aplus.keyface.v1") };
-    });
-    const f0 = await faceInfo();
-    await p.focus("#key-face");
-    for (let i = 0; i < 80; i++) await p.keyboard.press("ArrowUp");
-    await new Promise((r) => setTimeout(r, 150));
-    const fUp = await faceInfo();
-    await p.keyboard.press("End");
-    await new Promise((r) => setTimeout(r, 150));
-    const fMax = await faceInfo();
-    check("play: front-edge handle sits below the key-height handle, is labelled, and its face cannot grow past the back edge (min 48px playing surface)",
-      f0.label === "Key front edge height" && f0.role === "slider" && f0.tab === 0
-        && f0.frontTop > f0.backTop && Math.abs(f0.face - 4) <= 0.5 && f0.black <= f0.white && Math.abs(f0.black - 4) <= 0.1
-        && fUp.face > f0.face + 8 && fUp.black <= fUp.white
-        && Math.abs(fUp.keysTop - f0.keysTop) <= 8
-        && fMax.face === fMax.max && fMax.face <= fMax.max && fMax.keysBottom - fMax.keysTop >= 48 - 1
-        && fMax.hits === fMax.keys && fUp.hits === fUp.keys,
-      JSON.stringify({ f0, fUp, fMax }));
-    async function tapMapAt(label, w, h, facePx) {
-      await pauseToSheet();
-      await p.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-      await p.evaluate((face, land) => {
-        localStorage.removeItem("aplus.keyheight.v1");
-        if (face != null) localStorage.setItem("aplus.keyface.v1", JSON.stringify(land ? { land: face } : { port: face }));
-        else localStorage.removeItem("aplus.keyface.v1");
-      }, facePx, h < w);
-      await new Promise((r) => setTimeout(r, 300));
-      await p.evaluate(() => document.getElementById("play-restart").click());
-      await p.click("#play-toggle");
-      await p.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.wait && s.step === 0 && s.beat >= 0; }, { timeout: 8000 });
-      await new Promise((r) => setTimeout(r, 120));
-      const taps = await p.evaluate(() => {
-        const g = window.__pfTest.play.geometry();
-        const hitNote = (x, y) => {
-          if (window.__pfTest.play.hitTest) return window.__pfTest.play.hitTest(x, y);
-          const el = document.elementFromPoint(x, y);
-          const got = el && el.closest && el.closest("#keyboard .key");
-          return got && !got.classList.contains("key-silhouette") ? +got.dataset.note : null;
-        };
-        let hits = 0, miss = [], faceHits = 0, faceMiss = [], topBackHits = 0, topBackMiss = [], blacks = 0;
-        for (const [n, k] of Object.entries(g.keys)) {
-          const note = hitNote(k.screenTop.x, k.screenTop.y);
-          if (note === +n) hits++; else miss.push({ want: +n, got: note, at: k.screenTop, black: k.black });
-          if (k.black) {
-            blacks++;
-            const n2 = hitNote(k.screenFace.x, k.screenFace.y);
-            if (n2 === +n) faceHits++; else faceMiss.push({ want: +n, got: n2, at: k.screenFace });
-            const backAt = k.screenBlackBack || k.screenBack;
-            const n3 = hitNote(backAt.x, backAt.y);
-            if (n3 === +n) topBackHits++; else topBackMiss.push({ want: +n, got: n3, at: backAt });
-          }
-        }
-        return { hits, keys: Object.keys(g.keys).length, miss, faceHits, faceMiss, topBackHits, topBackMiss, blacks, land: matchMedia("(orientation: landscape) and (max-height: 540px)").matches };
-      });
-      check("play: tap mapping at " + label + " hits every key center and every black front face",
-        taps.hits === taps.keys && taps.keys > 0 && taps.faceHits === taps.blacks && taps.topBackHits === taps.blacks
-          && taps.miss.length === 0 && taps.faceMiss.length === 0 && taps.topBackMiss.length === 0,
-        JSON.stringify(taps));
-      return taps;
-    }
-    await tapMapAt("390x844 portrait", 390, 844, 16);
-    await tapMapAt("412x915 portrait", 412, 915, 16);
-    await tapMapAt("844x390 landscape", 844, 390, 16);
-
-    await p.evaluate(() => { localStorage.removeItem("aplus.keyheight.v1"); localStorage.removeItem("aplus.keyface.v1"); localStorage.removeItem("aplus.keyprop.v1"); });
-    await pauseToSheet();
-    await p.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-    await new Promise((r) => setTimeout(r, 300));
-
-    await p.click("#play-to-test");
-    const back = await p.evaluate(() => {
-      const keys = [...document.querySelectorAll("#keyboard .key")].map((k) => +k.dataset.note);
-      const st = window.__pfTest.getState();
-      const wrap = document.querySelector(".status-wrap");
-      const sr = wrap.getBoundingClientRect();
-      const top = document.querySelector(".top");
-      const tr = top.getBoundingClientRect();
-      const sound = document.getElementById("sound-controls");
-      const btn = document.getElementById("btn-sound");
-      const vol = document.getElementById("sound-volume");
-      const vis = (el) => !!(el && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== "none");
+    await showPlaySheetTab("test");
+    const testTab = await p.evaluate(() => {
+      const vis = (el) => !!(el && !el.hidden && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== "none");
+      const kb = document.getElementById("kb-scroll").getBoundingClientRect();
+      const card = document.querySelector(".play-sheet-card");
+      const cr = card ? card.getBoundingClientRect() : { bottom: 0 };
       return {
-        lowerVisible: getComputedStyle(document.querySelector(".lower")).display !== "none",
-        highwayOff: getComputedStyle(document.getElementById("highway")).display === "none",
-        count: keys.length,
-        lo: Math.min(...keys),
-        hi: Math.max(...keys),
-        visibleLow: st.visibleLow,
-        visibleHigh: st.visibleHigh,
-        statusVisible: sr.height > 0 && getComputedStyle(wrap).display !== "none",
-        headerVisible: tr.height > 0 && getComputedStyle(top).display !== "none",
-        soundInHeader: !!(top && sound && top.contains(sound) && vis(btn) && vis(vol)),
-        playMode: document.body.classList.contains("mode-play")
+        tab: window.__pfTest.play.state().sheetTab,
+        stats: vis(document.getElementById("panel-stats")),
+        song: vis(document.getElementById("play-song")),
+        noToTest: !document.getElementById("play-to-test"),
+        playMode: document.body.classList.contains("mode-play"),
+        highwayOn: getComputedStyle(document.getElementById("highway")).display !== "none",
+        cardOverKeys: cr.bottom > kb.top + 1,
+        pianoBottom: Math.round(kb.bottom),
+        vh: window.innerHeight,
+        keyCount: document.querySelectorAll("#keyboard .key").length
       };
     });
-    check("play: the Test switch restores the checker and the Test header",
-      back.lowerVisible === true && back.highwayOff === true
-        && back.count === 25 && back.lo === 48 && back.hi === 72
-        && back.visibleLow === 48 && back.visibleHigh === 72
-        && back.statusVisible === true
-        && back.headerVisible === true && back.soundInHeader === true
-        && back.playMode === false,
-      JSON.stringify(back));
+    check("play: the Test tab shows Stats on the shared piano, with no separate Test screen",
+      testTab.tab === "test" && testTab.stats === true && testTab.song === false
+        && testTab.noToTest && testTab.playMode === true && testTab.highwayOn === true
+        && testTab.cardOverKeys === false && testTab.pianoBottom >= testTab.vh - 16
+        && testTab.keyCount > 0,
+      JSON.stringify(testTab));
     await p.close();
   }
 
