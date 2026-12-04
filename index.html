@@ -48,6 +48,10 @@
     for (k in t.vars) if (Object.prototype.hasOwnProperty.call(t.vars, k)) r.style.setProperty(k, t.vars[k]);
     var m = document.querySelector('meta[name="theme-color"]');
     if (m) m.setAttribute("content", t.vars["--bg"]);
+    try {
+      var native = window.AplusNative;
+      if (native && typeof native.setThemeColor === "function") native.setThemeColor(t.vars["--bg"]);
+    } catch (e) {}
     if (save) {
       try { localStorage.setItem(KEY, JSON.stringify({ id: t.id })); } catch (e) {}
     }
@@ -65,7 +69,7 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1796411594">
+  <link rel="stylesheet" href="css/style.css?v=1796413301">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -247,6 +251,6 @@
     <div id="key-face" class="key-height" role="slider" tabindex="0" aria-label="Key front edge height" aria-orientation="vertical" hidden></div>
   </div>
 
-  <script src="js/app.js?v=1796411594" defer></script>
+  <script src="js/app.js?v=1796413301" defer></script>
 </body>
 </html>

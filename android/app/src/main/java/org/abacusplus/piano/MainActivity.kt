@@ -1,6 +1,7 @@
 package org.abacusplus.piano
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,7 @@ import android.media.midi.MidiDeviceInfo
 import android.media.midi.MidiManager
 import android.media.midi.MidiOutputPort
 import android.media.midi.MidiReceiver
+import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -49,6 +51,7 @@ class MainActivity : Activity() {
     // What happened to each MIDI device we tried to open, and recent events, for the Help tab.
     private val openResults = ConcurrentHashMap<Int, String>()
     private val events = Collections.synchronizedList(mutableListOf<String>())
+    private val THEME_COLOR_HEX = Regex("^#[0-9a-fA-F]{6}$")
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -74,6 +77,11 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(object {
             @JavascriptInterface fun inputs(): String { main.post(::scan); return inputsJson }
             @JavascriptInterface fun diag(): String = diagJson()
+            @JavascriptInterface fun setThemeColor(hex: String) {
+                if (!hex.matches(THEME_COLOR_HEX)) return
+                val color = Color.parseColor(hex)
+                main.post { applyThemeColor(color) }
+            }
         }, "AplusNative")
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
@@ -133,6 +141,24 @@ class MainActivity : Activity() {
     @Deprecated("Activity back handling without AndroidX")
     override fun onBackPressed() {
         if (web.canGoBack()) web.goBack() else @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyThemeColor(color: Int) {
+        window.statusBarColor = color
+        window.navigationBarColor = color
+        val label = applicationInfo.loadLabel(packageManager).toString()
+        val desc = if (Build.VERSION.SDK_INT >= 33) {
+            ActivityManager.TaskDescription.Builder()
+                .setLabel(label)
+                .setPrimaryColor(color)
+                .build()
+        } else if (Build.VERSION.SDK_INT >= 28) {
+            ActivityManager.TaskDescription(label, applicationInfo.icon, color)
+        } else {
+            ActivityManager.TaskDescription(label, null, color)
+        }
+        setTaskDescription(desc)
     }
 
     private fun name(info: MidiDeviceInfo) =
