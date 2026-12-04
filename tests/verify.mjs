@@ -419,7 +419,7 @@ try {
     body.classList.add("has-access");
     const samples = [
       ["ok", "Connected: <strong>Digital Piano</strong>"],
-      ["warn", "No MIDI keyboard detected.<br>Plug one in, or <button type=\"button\" class=\"scan-link\" aria-label=\"scan again\">scan again</button>."],
+      ["warn", "Connect a MIDI keyboard"],
       ["err", "MIDI isn't allowed for this site.<br>Allow MIDI in the browser's site settings."],
       ["warn", "Checking for MIDI<span class=\"dots\"><span>.</span><span>.</span><span>.</span></span>"],
       ["warn", "Scanning<span class=\"dots\"><span>.</span><span>.</span><span>.</span></span>"],
@@ -752,7 +752,7 @@ try {
       msg.innerHTML = "Connected: <strong>Digital Piano</strong>";
       const connectedH = boxH();
       st.className = "status is-warn";
-      msg.innerHTML = "No MIDI keyboard detected.<br>Plug one in, or <button type=\"button\" class=\"scan-link\" aria-label=\"scan again\">scan again</button>.";
+      msg.innerHTML = "Connect a MIDI keyboard";
       const warnH = boxH();
       st.className = prev.cls;
       msg.innerHTML = prev.html;
@@ -921,6 +921,10 @@ try {
       const st = document.getElementById("status");
       const msg = st.querySelector(".msg");
       const link = msg.querySelector(".scan-link");
+      const playMsg = document.getElementById("play-midi-msg");
+      const playText = playMsg ? playMsg.innerText.replace(/\s+/g, " ").trim() : "";
+      const playLineCount = playMsg ? playMsg.getClientRects().length : 0;
+      const strayDot = playMsg ? /^\s*\.\s*$/m.test(playMsg.innerText) : false;
       return {
         text: msg.innerText.replace(/\s+/g, " ").trim(),
         hasScan: !!(link && link.textContent.trim() === "scan again"),
@@ -928,7 +932,12 @@ try {
         isConnected: document.body.classList.contains("is-connected"),
         statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height),
         kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top),
-        requests: window.__fakeMidi.requestCount
+        requests: window.__fakeMidi.requestCount,
+        playText,
+        playLineCount,
+        playStrayDot: strayDot,
+        playRole: playMsg ? playMsg.getAttribute("role") : null,
+        playHasScan: !!(playMsg && playMsg.querySelector(".scan-link"))
       };
     });
 
@@ -1032,33 +1041,9 @@ try {
       requests: window.__fakeMidi.requestCount,
       kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top)
     }));
-    const scanning = await p.evaluate(() => {
-      document.querySelector(".scan-link").click();
-      const st = document.getElementById("status");
-      const msg = st.querySelector(".msg");
-      return {
-        text: msg.innerText.replace(/\s+/g, " ").trim(),
-        hasDots: !!msg.querySelector(".dots"),
-        statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height),
-        kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top)
-      };
-    });
-    await new Promise((r) => setTimeout(r, 500));
-    const afterScan = await p.evaluate(() => {
-      const st = document.getElementById("status");
-      const msg = st.querySelector(".msg");
-      return {
-        text: msg.innerText.replace(/\s+/g, " ").trim(),
-        isConnected: document.body.classList.contains("is-connected"),
-        opened: window.__fakeMidi.input2._opened || 0,
-        requests: window.__fakeMidi.requestCount,
-        statusH: Math.round((document.getElementById("play-midi") || st).getBoundingClientRect().height),
-        kbTop: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().top)
-      };
-    });
 
     await p.close();
-    return { empty, duringDebounce, plugged, unplugged, replugged, beforeScan, scanning, afterScan };
+    return { empty, duringDebounce, plugged, unplugged, replugged, beforeScan };
   }
   // Android app: native MIDI through window.AplusNative replaces Web MIDI.
   async function loadNativeBridge() {
@@ -1095,7 +1080,7 @@ try {
   const native = await loadNativeBridge();
   check("Android native bridge connects, plays notes and sees the unplug",
     native.plugged === "Connected: Garagekey Mini" && native.held.on && native.held.off &&
-      /No MIDI keyboard detected/.test(native.unplugged),
+      /Connect a MIDI keyboard/.test(native.unplugged),
     JSON.stringify(native));
   check("Help tab shows native USB/MIDI diagnostics and the report includes them",
     /Native USB\/MIDI/i.test(native.help.panel) && /Android sees a USB MIDI device, but its MIDI service lists none/i.test(native.help.panel) &&
@@ -1104,19 +1089,25 @@ try {
 
   const hotplug = await loadHotplug();
   console.log("HOTPLUG", JSON.stringify(hotplug));
-  check("no-keyboard status offers Scan again",
-    hotplug.empty.hasScan === true && hotplug.empty.hasAccess === true && hotplug.empty.isConnected === false
-      && /No MIDI keyboard detected\.\s*Plug one in, or scan again/.test(hotplug.empty.text),
+  check("no-keyboard status is a one-line Connect a MIDI keyboard prompt",
+    hotplug.empty.hasAccess === true && hotplug.empty.isConnected === false
+      && hotplug.empty.hasScan === false
+      && hotplug.empty.text === "Connect a MIDI keyboard"
+      && hotplug.empty.playText === "Connect a MIDI keyboard"
+      && hotplug.empty.playLineCount === 1
+      && hotplug.empty.playStrayDot === false
+      && hotplug.empty.playHasScan === false
+      && hotplug.empty.playRole === "status",
     JSON.stringify(hotplug.empty));
   check("hotplug statechange burst is debounced before connecting",
-    hotplug.duringDebounce.isConnected === false && /No MIDI keyboard detected/.test(hotplug.duringDebounce.text)
+    hotplug.duringDebounce.isConnected === false && /Connect a MIDI keyboard/.test(hotplug.duringDebounce.text)
       && hotplug.plugged.isConnected === true && /Connected: GarageKey Mini/.test(hotplug.plugged.text)
       && hotplug.plugged.opened >= 1 && hotplug.plugged.handlerBound === true,
     JSON.stringify({ duringDebounce: hotplug.duringDebounce, plugged: hotplug.plugged }));
   check("unplug returns to no-keyboard and clears the handler",
-    hotplug.unplugged.isConnected === false && hotplug.unplugged.hasScan === true
+    hotplug.unplugged.isConnected === false && hotplug.unplugged.hasScan === false
       && hotplug.unplugged.handlerCleared === true
-      && /No MIDI keyboard detected\.\s*Plug one in, or scan again/.test(hotplug.unplugged.text),
+      && hotplug.unplugged.text === "Connect a MIDI keyboard",
     JSON.stringify(hotplug.unplugged));
   check("replug binds a single midimessage handler",
     hotplug.replugged.isConnected === true && hotplug.replugged.handlerBound === true
@@ -1124,14 +1115,12 @@ try {
       && hotplug.replugged.logAfter === hotplug.replugged.logBefore + 1
       && hotplug.replugged.held === true,
     JSON.stringify(hotplug.replugged));
-  check("Scan again shows scanning dots then finds a newly added input",
-    /Scanning/.test(hotplug.scanning.text) && hotplug.scanning.hasDots === true
-      && hotplug.afterScan.isConnected === true && /Connected: Digital Piano/.test(hotplug.afterScan.text)
-      && hotplug.afterScan.opened >= 1 && hotplug.beforeScan.hasScan === true,
-    JSON.stringify({ beforeScan: hotplug.beforeScan, scanning: hotplug.scanning, afterScan: hotplug.afterScan }));
-  const hotplugTops = [hotplug.empty.kbTop, hotplug.plugged.kbTop, hotplug.unplugged.kbTop, hotplug.beforeScan.kbTop, hotplug.scanning.kbTop, hotplug.afterScan.kbTop];
-  const hotplugHeights = [hotplug.empty.statusH, hotplug.plugged.statusH, hotplug.unplugged.statusH, hotplug.scanning.statusH, hotplug.afterScan.statusH];
-  check("hotplug and Scan again keep the piano in place",
+  check("no-keyboard status has no scan-again link after unplug",
+    hotplug.beforeScan.hasScan === false && hotplug.beforeScan.text === "Connect a MIDI keyboard",
+    JSON.stringify(hotplug.beforeScan));
+  const hotplugTops = [hotplug.empty.kbTop, hotplug.plugged.kbTop, hotplug.unplugged.kbTop, hotplug.beforeScan.kbTop];
+  const hotplugHeights = [hotplug.empty.statusH, hotplug.plugged.statusH, hotplug.unplugged.statusH];
+  check("hotplug keeps the piano in place",
     hotplugTops.every((v) => v === hotplugTops[0] && v > 0),
     JSON.stringify({ tops: hotplugTops, heights: hotplugHeights }));
 
@@ -1421,13 +1410,13 @@ try {
   const freshFlicker = (auto.freshTexts || []).some((t) => /Scanning/.test(t));
   check("auto-detect finds a device that appears without a statechange, with no Scanning flicker",
     auto.silentEmpty.hasAccess === true && auto.silentEmpty.isConnected === false
-      && auto.silentEmpty.hasScan === true && /No MIDI keyboard detected/.test(auto.silentEmpty.text)
+      && auto.silentEmpty.hasScan === false && /Connect a MIDI keyboard/.test(auto.silentEmpty.text)
       && auto.silentFound.isConnected === true && /Connected: GarageKey Mini/.test(auto.silentFound.text)
       && auto.silentFound.scanning !== true && silentFlicker === false
       && (auto.silentFound.opened || 0) >= 1 && auto.silentFound.handlerBound === true,
     JSON.stringify({ empty: auto.silentEmpty, found: auto.silentFound, texts: auto.silentTexts }));
   check("auto-detect finds a device that only appears on a fresh MIDIAccess, with no Scanning flicker",
-    auto.freshEmpty.isConnected === false && /No MIDI keyboard detected/.test(auto.freshEmpty.text)
+    auto.freshEmpty.isConnected === false && /Connect a MIDI keyboard/.test(auto.freshEmpty.text)
       && auto.freshFound.isConnected === true && /Connected: GarageKey Mini/.test(auto.freshFound.text)
       && auto.freshFound.requests >= 2 && freshFlicker === false
       && (auto.freshFound.opened || 0) >= 1,
@@ -2021,7 +2010,7 @@ try {
     ["connected", "has-access is-connected", "status is-ok", "Connected: <strong>Digital Piano</strong>"],
     ["denied", "blocked", "status is-err", "MIDI isn't allowed for this site.<br>Allow MIDI in the browser's site settings."],
     ["no-answer", "", "status is-err", "No answer from the browser.<br><button type=\"button\" class=\"reload-link\">Reload</button> to try again."],
-    ["no-keyboard", "has-access", "status is-warn", "No MIDI keyboard detected.<br>Plug one in, or <button type=\"button\" class=\"scan-link\" aria-label=\"scan again\">scan again</button>."],
+    ["no-keyboard", "has-access", "status is-warn", "Connect a MIDI keyboard"],
     ["scanning", "has-access", "status is-warn", "Scanning" + DOTS]
   ];
   async function measureBelow(w, h, mobile) {
