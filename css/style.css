@@ -1039,9 +1039,9 @@ body.mode-play .play-sheet .lower {
 }
 body.mode-play .play-sheet .pane-stage {
   flex: 1 1 auto;
-  height: min(28vh, 12.5rem);
-  min-height: 8rem;
-  max-height: min(28vh, 12.5rem);
+  height: auto;
+  min-height: 0;
+  max-height: none;
   overflow: hidden;
 }
 body.mode-play .play-sheet .pane-switch { width: 100%; }
