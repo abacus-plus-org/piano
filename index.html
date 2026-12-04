@@ -8,7 +8,7 @@
   <meta name="description" content="A+Piano MIDI Input Test: note detection and visual feedback.">
   <title>A+Piano — MIDI Input Test</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314110e'/%3E%3Crect x='3' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='6.4' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='9.8' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='4.6' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3Crect x='8' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=1796364765">
+  <link rel="stylesheet" href="css/style.css?v=1796386004">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -46,24 +46,21 @@
     </div>
     <div class="highway-slot">
       <canvas id="highway" class="highway" aria-label="Falling notes."></canvas>
-    <div id="play-sheet" class="play-sheet" role="dialog" aria-modal="true" aria-labelledby="play-sheet-title" hidden>
+    <div id="play-sheet" class="play-sheet" role="dialog" aria-modal="true" aria-label="A+Piano" hidden>
       <div class="play-sheet-card">
-        <div class="play-sheet-head">
-          <h2 id="play-sheet-title" class="play-sheet-title">A+Piano</h2>
-          <div class="play-sheet-tools" id="play-sheet-tools">
-            <button type="button" id="play-fullscreen" class="sound-toggle play-fullscreen" aria-pressed="false" aria-label="Full screen" hidden>
-              <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path class="fs-enter" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>
-                <path class="fs-exit" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>
-              </svg>
-            </button>
+        <div class="play-sheet-tabs-row">
+          <div id="play-sheet-tabs" class="pane-switch" role="tablist" aria-label="Music, Display, Sound, and Test">
+            <button type="button" role="tab" id="play-tab-music" aria-controls="play-panel-music" aria-selected="true" tabindex="0">Music</button>
+            <button type="button" role="tab" id="play-tab-display" aria-controls="play-panel-display" aria-selected="false" tabindex="-1">Display</button>
+            <button type="button" role="tab" id="play-tab-sound" aria-controls="play-panel-sound" aria-selected="false" tabindex="-1">Sound</button>
+            <button type="button" role="tab" id="play-tab-test" aria-controls="play-panel-test" aria-selected="false" tabindex="-1">Test</button>
           </div>
-        </div>
-        <div id="play-sheet-tabs" class="pane-switch" role="tablist" aria-label="Music, Display, Sound, and Test">
-          <button type="button" role="tab" id="play-tab-music" aria-controls="play-panel-music" aria-selected="true" tabindex="0">Music</button>
-          <button type="button" role="tab" id="play-tab-display" aria-controls="play-panel-display" aria-selected="false" tabindex="-1">Display</button>
-          <button type="button" role="tab" id="play-tab-sound" aria-controls="play-panel-sound" aria-selected="false" tabindex="-1">Sound</button>
-          <button type="button" role="tab" id="play-tab-test" aria-controls="play-panel-test" aria-selected="false" tabindex="-1">Test</button>
+          <button type="button" id="play-fullscreen" class="sound-toggle play-fullscreen" aria-pressed="false" aria-label="Full screen" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path class="fs-enter" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>
+              <path class="fs-exit" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>
+            </svg>
+          </button>
         </div>
         <div class="play-midi" id="play-midi">
           <p class="play-midi-msg" id="play-midi-msg" role="status"></p>
@@ -178,6 +175,6 @@
     <div id="key-face" class="key-height" role="slider" tabindex="0" aria-label="Key front edge height" aria-orientation="vertical" hidden></div>
   </div>
 
-  <script src="js/app.js?v=1796364765" defer></script>
+  <script src="js/app.js?v=1796386004" defer></script>
 </body>
 </html>

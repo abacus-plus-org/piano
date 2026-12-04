@@ -1163,6 +1163,21 @@ body.mode-play .play-sheet:not([hidden]) {
   flex-direction: column;
   gap: 10px;
 }
+.play-sheet-tabs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.play-sheet-tabs-row .pane-switch {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: auto;
+}
+.play-sheet-tabs-row #play-fullscreen {
+  flex-shrink: 0;
+}
 .play-sheet-head {
   display: flex;
   align-items: center;

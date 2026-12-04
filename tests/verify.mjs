@@ -2537,7 +2537,9 @@ try {
     const sheetTabInfo = () => p.evaluate(() => {
       const vis = (el) => !!(el && !el.hidden && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== "none");
       const list = document.getElementById("play-sheet-tabs");
-      const lr = list.getBoundingClientRect(), hr = document.querySelector(".play-sheet-head").getBoundingClientRect();
+      const lr = list.getBoundingClientRect();
+      const title = document.querySelector(".play-sheet-title, .play-sheet-head");
+      const titleR = title && !title.closest("[hidden]") ? title.getBoundingClientRect() : null;
       return {
         listRole: list.getAttribute("role"),
         listLabel: list.getAttribute("aria-label"),
@@ -2562,11 +2564,12 @@ try {
         midi: vis(document.getElementById("play-midi")),
         play: vis(document.getElementById("play-toggle")),
         testSwitch: !document.getElementById("play-to-test"),
-        switchBelowHead: lr.top >= hr.bottom - 1
+        noTitle: !titleR || titleR.height === 0,
+        labelled: document.getElementById("play-sheet").getAttribute("aria-label") === "A+Piano" || document.getElementById("play-sheet").getAttribute("aria-labelledby")
       };
     });
     const tab0 = await sheetTabInfo();
-    check("play: opening the menu shows only the Music section, with the switch under the title",
+    check("play: opening the menu shows only the Music section, with no title row",
       tab0.listRole === "tablist" && /Music/.test(tab0.listLabel) && /Display/.test(tab0.listLabel)
         && /Sound/.test(tab0.listLabel) && /Test/.test(tab0.listLabel)
         && tab0.tabs.map((t) => t.label).join(",") === "Music,Display,Sound,Test"
@@ -2577,7 +2580,7 @@ try {
         && tab0.panels.music === true && tab0.panels.display === false && tab0.panels.sound === false && tab0.panels.test === false
         && tab0.song === true && tab0.challenge === true && tab0.tempo === true
         && tab0.keys === false && tab0.soundBtn === false && tab0.stats === false
-        && tab0.midi === true && tab0.play === true && tab0.testSwitch === true && tab0.switchBelowHead === true,
+        && tab0.midi === true && tab0.play === true && tab0.testSwitch === true && tab0.noTitle === true && tab0.labelled,
       JSON.stringify(tab0));
     await p.click("#play-tab-display");
     const tabD = await sheetTabInfo();
@@ -2754,7 +2757,7 @@ try {
       const fs = document.getElementById("play-keys"), lg = fs.querySelector("legend");
       const labels = [...fs.querySelectorAll(".play-keys-modes label")], radios = [...fs.querySelectorAll('input[name="play-keys"]')];
       const lr = lg.getBoundingClientRect(), last = labels[labels.length - 1].getBoundingClientRect();
-      const tr = document.getElementById("play-sheet-tabs").getBoundingClientRect();
+      const tr = document.querySelector(".play-sheet-tabs-row").getBoundingClientRect();
       const mid = (r) => (r.top + r.bottom) / 2;
       return { legend: lg.textContent.trim(), names: labels.map((l) => l.textContent.trim()), values: radios.map((r) => r.value),
         checked: radios.filter((r) => r.checked).map((r) => r.value), sameName: radios.every((r) => r.name === "play-keys"),
@@ -2770,11 +2773,20 @@ try {
     await showPlaySheetTab("test");
     const fsState = () => p.evaluate(() => {
       const b = document.getElementById("play-fullscreen"), r = b.getBoundingClientRect();
-      const head = document.querySelector(".play-sheet-head").getBoundingClientRect();
+      const list = document.getElementById("play-sheet-tabs"), lr = list.getBoundingClientRect();
+      const row = b.closest(".play-sheet-tabs-row");
+      const rr = row ? row.getBoundingClientRect() : null;
+      const tabs = [...list.querySelectorAll('[role="tab"]')].map((t) => t.getBoundingClientRect());
+      const mid = (box) => (box.top + box.bottom) / 2;
       const kw = document.querySelector(".kb-wrap").getBoundingClientRect(), kb = document.getElementById("keyboard").getBoundingClientRect();
       return { shown: !b.hidden && r.width > 0, label: b.getAttribute("aria-label"), pressed: b.getAttribute("aria-pressed"),
-        fs: !!document.fullscreenElement, inHead: b.closest(".play-sheet-head") !== null && Math.abs((r.top + r.bottom) / 2 - (head.top + head.bottom) / 2) <= 2,
-        rightAligned: Math.abs(r.right - head.right) <= 2, focusable: b.tabIndex === 0,
+        fs: !!document.fullscreenElement,
+        inTabRow: !!row && !list.contains(b) && Math.abs(mid(r) - mid(lr)) <= 2,
+        afterTabs: r.left >= lr.right - 1,
+        rightAligned: !!(rr && Math.abs(r.right - rr.right) <= 2),
+        oneRow: tabs.length === 4 && tabs.every((t) => Math.abs(mid(t) - mid(lr)) <= 1) && Math.abs(mid(r) - mid(lr)) <= 2,
+        tap: { w: Math.round(r.width), h: Math.round(r.height) },
+        focusable: b.tabIndex === 0,
         edgeToEdge: kw.left === 0 && Math.abs(kw.right - innerWidth) <= 0.5, keysFull: kb.width >= kw.width - 8 && Math.abs((kb.left - kw.left) - (kw.right - kb.right)) <= 1 };
     });
     const fs0 = await fsState();
@@ -2784,8 +2796,9 @@ try {
     await p.click("#play-fullscreen");
     await p.waitForFunction(() => !document.fullscreenElement && document.getElementById("play-fullscreen").getAttribute("aria-pressed") === "false", { timeout: 4000 }).catch(() => {});
     const fs2 = await fsState();
-    check("play: Full screen button sits at the end of the sheet header, labelled, and toggles full screen on and off",
-      fs0.shown && fs0.label === "Full screen" && fs0.pressed === "false" && !fs0.fs && fs0.inHead && fs0.rightAligned && fs0.focusable
+    check("play: Full screen button sits at the end of the tab row, labelled, and toggles full screen on and off",
+      fs0.shown && fs0.label === "Full screen" && fs0.pressed === "false" && !fs0.fs && fs0.inTabRow && fs0.afterTabs && fs0.rightAligned && fs0.oneRow && fs0.focusable
+        && fs0.tap.w >= 32 && fs0.tap.h >= 32
         && fs1.fs && fs1.label === "Exit full screen" && fs1.pressed === "true" && fs1.keysFull
         && !fs2.fs && fs2.label === "Full screen" && fs2.pressed === "false",
       JSON.stringify({ fs0, fs1, fs2 }));
