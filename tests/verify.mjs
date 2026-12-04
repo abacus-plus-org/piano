@@ -3212,12 +3212,16 @@ try {
         const blackFront = blacks[0] ? blacks[0].getBoundingClientRect().width : 0;
         const sil = [...kb.querySelectorAll(".key-silhouette")].map((e) => {
           const r = e.getBoundingClientRect();
+          const cs = getComputedStyle(e);
+          const blackCs = blacks[0] ? getComputedStyle(blacks[0]) : null;
           return {
             note: +e.dataset.note,
             side: e.classList.contains("left") ? "L" : "R",
             hidden: e.getAttribute("aria-hidden"),
             w: +r.width.toFixed(1),
-            look: e.getAttribute("aria-hidden") === "true" && getComputedStyle(e).pointerEvents === "none",
+            look: e.getAttribute("aria-hidden") === "true" && cs.pointerEvents === "none"
+              && cs.backgroundImage.includes("linear-gradient")
+              && (!blackCs || cs.backgroundImage === blackCs.backgroundImage),
             inside: r.left >= kbr.left - 1 && r.right <= kbr.right + 1
           };
         });

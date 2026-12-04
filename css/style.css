@@ -1300,6 +1300,12 @@ body.mode-play .play-sheet:not([hidden]) {
   top: 0;
   height: 100%;
   pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(180deg, #4a423a 0%, #332c26 40%, #1d1915 86%, #5a5148 88%, #2e2822 94%, #120f0c 100%);
+  box-shadow: 0 4px 0 #000, 2px 6px 8px rgba(0, 0, 0, 0.4), -1px 6px 8px rgba(0, 0, 0, 0.3),
+    inset 1px 0 0 rgba(255, 255, 255, 0.07), inset -1px 0 0 rgba(0, 0, 0, 0.5);
+  border: 1px solid #000;
+  border-top: 0;
 }
 .key-silhouette.left { border-radius: 0 0 var(--br, 2px) 0; }
 .key-silhouette.right { border-radius: 0 0 0 var(--br, 2px); }
