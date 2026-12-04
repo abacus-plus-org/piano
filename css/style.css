@@ -1058,7 +1058,8 @@ body.mode-play .play-sheet .pane-switch [role="tab"][aria-selected="true"] {
   background: var(--accent);
   color: #1a120a;
 }
-#play-panel-test { min-height: 0; flex: 1 1 auto; }
+#play-panel-music, #play-panel-test { min-height: 0; flex: 1 1 auto; }
+#play-panel-music .play-actions { margin-top: auto; flex-shrink: 0; }
 body.mode-play .play-sheet .lower button,
 body.mode-play .play-sheet .pane-switch [role="tab"],
 body.mode-play .play-sheet .debug-actions button,
