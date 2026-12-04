@@ -1111,6 +1111,32 @@ body.mode-play .play-sheet:not([hidden]) {
   flex-shrink: 0;
   margin-left: auto;
 }
+.play-sheet .pane-switch { width: 100%; }
+.play-sheet .pane-switch [role="tab"] {
+  width: auto;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  padding: 6px 10px;
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+.play-sheet .pane-switch [role="tab"][aria-selected="true"] {
+  background: var(--accent);
+  color: #1a120a;
+}
+.play-sheet-panel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
+.play-sheet-panel[hidden] { display: none; }
+.play-sheet-panel .sound-controls { width: 100%; gap: 10px; }
+.play-sheet-panel .sound-toggle {
+  width: 32px;
+  height: 32px;
+  padding: 5px;
+  border: 0;
+  background: transparent;
+}
+.play-sheet-panel .sound-toggle[aria-pressed="true"] { background: var(--accent-soft); }
+.play-sheet-panel .sound-volume { flex: 1 1 auto; width: auto; min-width: 50px; }
 .play-midi {
   display: flex;
   align-items: center;

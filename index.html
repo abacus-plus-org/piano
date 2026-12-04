@@ -8,7 +8,7 @@
   <meta name="description" content="A+Piano MIDI Input Test: note detection and visual feedback.">
   <title>A+Piano — MIDI Input Test</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314110e'/%3E%3Crect x='3' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='6.4' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='9.8' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='4.6' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3Crect x='8' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="css/style.css?v=1795977217">
+  <link rel="stylesheet" href="css/style.css?v=1796353646">
 </head>
 <body>
   <div class="top">
@@ -67,10 +67,16 @@
             </button>
           </div>
         </div>
+        <div id="play-sheet-tabs" class="pane-switch" role="tablist" aria-label="Test, Display, and Sound">
+          <button type="button" role="tab" id="play-tab-test" aria-controls="play-panel-test" aria-selected="false" tabindex="-1">Test</button>
+          <button type="button" role="tab" id="play-tab-display" aria-controls="play-panel-display" aria-selected="true" tabindex="0">Display</button>
+          <button type="button" role="tab" id="play-tab-sound" aria-controls="play-panel-sound" aria-selected="false" tabindex="-1">Sound</button>
+        </div>
         <div class="play-midi" id="play-midi">
           <p class="play-midi-msg" id="play-midi-msg" role="status"></p>
           <button type="button" id="play-midi-connect" hidden aria-label="Connect MIDI keyboard.">Connect</button>
         </div>
+        <div id="play-panel-test" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-test" hidden>
         <select id="play-song" aria-label="Song."></select>
         <fieldset class="play-challenge" id="play-challenge">
           <legend>Challenge</legend>
@@ -85,6 +91,8 @@
           <input type="range" id="play-tempo" min="50" max="150" step="5" value="100">
           <output id="play-tempo-out" for="play-tempo">100%</output>
         </div>
+        </div>
+        <div id="play-panel-display" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-display">
         <fieldset class="play-keys" id="play-keys">
           <legend>Display</legend>
           <div class="play-keys-modes">
@@ -105,6 +113,8 @@
             <output id="play-key-width-out" for="play-key-width"></output>
           </div>
         </fieldset>
+        </div>
+        <div id="play-panel-sound" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-sound" hidden></div>
         <div class="play-actions">
           <button type="button" id="play-toggle">Play</button>
           <button type="button" id="play-restart">Restart</button>
@@ -168,6 +178,6 @@
   </div>
 
   <script src="js/vendor/three.min.js?v=0.187.0" defer></script>
-  <script src="js/app.js?v=1795977217" defer></script>
+  <script src="js/app.js?v=1796353646" defer></script>
 </body>
 </html>

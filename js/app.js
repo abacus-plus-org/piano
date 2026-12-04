@@ -3473,6 +3473,9 @@
   /* ---------- Play: falling notes onto the keys, next keys lit ---------- */
 
   var MODE_STORE_KEY = "aplus.mode.v1";
+  var SHEET_TAB_STORE_KEY = "aplus.playsheet.tab.v1";
+  var SHEET_TABS = ["test", "display", "sound"];
+  var sheetTab = "display";
   var LOOKAHEAD_BEATS = 5;   // beats visible above the keys
   var PLAY_KEY_RATIO = 4.5;  // white key visible length / width (real: ~150 / 23.5 mm, front part shown)
   var PLAY_BLACK_LEN = 0.62; // black key length / white key length
@@ -3761,13 +3764,12 @@
 
   function placeSoundControls(inPlay) {
     var sound = els.soundControls;
-    var sheetTools = document.getElementById("play-sheet-tools");
+    var soundPanel = document.getElementById("play-panel-sound");
     var topTools = document.querySelector(".top-tools");
     var tabs = document.getElementById("mode-switch");
-    var testBtn = document.getElementById("play-to-test");
     if (!sound) return;
-    if (inPlay && sheetTools) {
-      sheetTools.insertBefore(sound, testBtn || null);
+    if (inPlay && soundPanel) {
+      soundPanel.appendChild(sound);
     } else if (!inPlay && topTools && tabs) {
       topTools.insertBefore(sound, tabs);
     }
@@ -3794,12 +3796,64 @@
     }
   }
 
-  function setPlaySheet(open) {
+  function readSheetTab() {
+    try {
+      var v = localStorage.getItem(SHEET_TAB_STORE_KEY);
+      if (SHEET_TABS.indexOf(v) >= 0) return v;
+    } catch (e) {}
+    return "";
+  }
+
+  function showSheetTab(id, opts) {
+    if (SHEET_TABS.indexOf(id) === -1) id = "display";
+    sheetTab = id;
+    var i, name, tab, panel, on;
+    for (i = 0; i < SHEET_TABS.length; i++) {
+      name = SHEET_TABS[i];
+      tab = document.getElementById("play-tab-" + name);
+      panel = document.getElementById("play-panel-" + name);
+      on = name === id;
+      if (tab) {
+        tab.setAttribute("aria-selected", on ? "true" : "false");
+        tab.tabIndex = on ? 0 : -1;
+      }
+      if (panel) panel.hidden = !on;
+    }
+    if (!opts || opts.remember !== false) {
+      try { localStorage.setItem(SHEET_TAB_STORE_KEY, id); } catch (e) {}
+    }
+  }
+
+  function applySheetTab(fromTest) {
+    var saved = readSheetTab();
+    showSheetTab(saved || (fromTest ? "test" : "display"), { remember: false });
+  }
+
+  function onSheetTabKey(e) {
+    var dir = 0;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") dir = 1;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") dir = -1;
+    else if (e.key === "Home") dir = "start";
+    else if (e.key === "End") dir = "end";
+    else return;
+    e.preventDefault();
+    var idx = SHEET_TABS.indexOf(sheetTab);
+    if (idx < 0) idx = 0;
+    if (dir === "start") idx = 0;
+    else if (dir === "end") idx = SHEET_TABS.length - 1;
+    else idx = (idx + dir + SHEET_TABS.length) % SHEET_TABS.length;
+    showSheetTab(SHEET_TABS[idx]);
+    var tab = document.getElementById("play-tab-" + SHEET_TABS[idx]);
+    if (tab) focusEl(tab);
+  }
+
+  function setPlaySheet(open, fromTest) {
     if (!pe.sheet) return;
     if (!document.body.classList.contains("mode-play")) open = false;
     var opening = open && pe.sheet.hidden;
     var closing = !open && !pe.sheet.hidden;
     pe.sheet.hidden = !open;
+    if (opening) applySheetTab(!!fromTest);
     if (pe.canvas) pe.canvas.setAttribute("aria-hidden", open ? "true" : "false");
     if (els.kbScroll) els.kbScroll.setAttribute("aria-hidden", open ? "true" : "false");
     updatePlayChrome();
@@ -4089,7 +4143,7 @@
     if (!on) { setPlaying(false); setPlaySheet(false); }
     fitLandscapeKeys();
     rebuildKeyboard();
-    if (on) { loadSongIndex(); setPlaySheet(true); }
+    if (on) { loadSongIndex(); setPlaySheet(true, remember !== false); }
     else fitSlots();
     drawHighway();
   }
@@ -4097,6 +4151,20 @@
   pe.modeKeyboard.addEventListener("click", function () { setMode("keyboard"); });
   pe.modePlay.addEventListener("click", function () { setMode("play"); });
   if (pe.toTest) pe.toTest.addEventListener("click", function () { setMode("keyboard"); });
+  (function bindSheetTabs() {
+    var list = document.getElementById("play-sheet-tabs");
+    if (!list) return;
+    list.addEventListener("keydown", onSheetTabKey);
+    var i, tab, id;
+    for (i = 0; i < SHEET_TABS.length; i++) {
+      id = SHEET_TABS[i];
+      tab = document.getElementById("play-tab-" + id);
+      if (!tab) continue;
+      tab.addEventListener("click", (function (name) {
+        return function () { showSheetTab(name); };
+      })(id));
+    }
+  })();
   // Full screen: the button shows only where the browser allows it; the resize that follows re-fits the keys.
   var fsBtn = document.getElementById("play-fullscreen"), docEl = document.documentElement;
   var fsEnter = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
@@ -4468,8 +4536,13 @@
           lit: Array.prototype.map.call(els.keyboard.querySelectorAll(".key.next"), function (k) { return +k.dataset.note; }),
           rangeLow: play.rangeLow, rangeHigh: play.rangeHigh,
           farScale: FAR_SCALE, tilt: playTiltDeg,
-          sheetOpen: !!(pe.sheet && !pe.sheet.hidden) };
+          sheetOpen: !!(pe.sheet && !pe.sheet.hidden), sheetTab: sheetTab };
       },
+      sheetTab: function (id) {
+        if (id) showSheetTab(id);
+        return sheetTab;
+      },
+      setSheet: function (open, fromTest) { setPlaySheet(!!open, fromTest); return !!(pe.sheet && !pe.sheet.hidden); },
       parse: function (buf) { return parseMidi(buf); },
       keyFit: function (w, n, h) { return playKeyFit(w, n, h); },
       keysRange: function (lo, hi, mode) { return songKeyboardRange([{ note: lo }, { note: hi }], mode); },

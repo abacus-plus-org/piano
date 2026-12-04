@@ -347,12 +347,15 @@ try {
         localStorage.removeItem("aplus.pane.v1");
         localStorage.removeItem("aplus.sound.v1");
         localStorage.removeItem("aplus.mode.v1");
+        localStorage.removeItem("aplus.playsheet.tab.v1");
       } catch (e) {}
     });
     await pFit.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
     await new Promise((r) => setTimeout(r, 200));
     const testMode = await soundHeaderAndStatusFit(pFit);
     await pFit.evaluate(() => document.getElementById("mode-play").click());
+    await new Promise((r) => setTimeout(r, 40));
+    await pFit.click("#play-tab-sound");
     await new Promise((r) => setTimeout(r, 40));
     const playMode = await soundHeaderAndStatusFit(pFit);
     await pFit.evaluate(() => { try { localStorage.removeItem("aplus.mode.v1"); } catch (e) {} });
@@ -2289,7 +2292,7 @@ try {
   {
     const p = await browser.newPage();
     p.on("pageerror", (err) => jsErrors.push(String(err)));
-    await p.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.mode.v1"); } catch (e) {} });
+    await p.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.mode.v1"); localStorage.removeItem("aplus.playsheet.tab.v1"); } catch (e) {} });
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
     const ps = () => p.evaluate(() => window.__pfTest.play.state());
     const feed = (n) => p.evaluate((n) => { window.__pfTest.feed([0x90, n, 100]); window.__pfTest.feed([0x80, n, 0]); }, n);
@@ -2379,10 +2382,9 @@ try {
             const sound = document.getElementById("sound-controls");
             const btn = document.getElementById("btn-sound");
             const vol = document.getElementById("sound-volume");
-            const vis = (el) => !!(el && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== "none");
-            return !!(sheet && sound && sheet.contains(sound) && vis(btn) && vis(vol)
-              && /Sound /.test(btn.getAttribute("aria-label") || "")
-              && /Volume/.test(vol.getAttribute("aria-label") || ""));
+            return !!(sheet && sound && sheet.contains(sound)
+              && /Sound /.test((btn && btn.getAttribute("aria-label")) || "")
+              && /Volume/.test((vol && vol.getAttribute("aria-label")) || ""));
           })(),
           testSwitch: (function () {
             const btn = document.getElementById("play-to-test");
@@ -2466,6 +2468,81 @@ try {
     check("play: sheet has the sound controls and a Test switch, and the header is hidden",
       overlayOpen.soundInSheet === true && overlayOpen.testSwitch === true && overlayOpen.headerVisible === false,
       JSON.stringify({ soundInSheet: overlayOpen.soundInSheet, testSwitch: overlayOpen.testSwitch, headerVisible: overlayOpen.headerVisible }));
+    const showPlaySheetTab = (id) => p.evaluate((id) => window.__pfTest.play.sheetTab(id), id);
+    const sheetTabInfo = () => p.evaluate(() => {
+      const vis = (el) => !!(el && !el.hidden && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== "none");
+      const list = document.getElementById("play-sheet-tabs");
+      const lr = list.getBoundingClientRect(), hr = document.querySelector(".play-sheet-head").getBoundingClientRect();
+      return {
+        listRole: list.getAttribute("role"),
+        listLabel: list.getAttribute("aria-label"),
+        tabs: [...list.querySelectorAll('[role="tab"]')].map((t) => ({
+          label: t.textContent.trim(), selected: t.getAttribute("aria-selected"), tab: t.tabIndex, controls: t.getAttribute("aria-controls")
+        })),
+        selected: window.__pfTest.play.state().sheetTab,
+        saved: localStorage.getItem("aplus.playsheet.tab.v1"),
+        panels: {
+          test: vis(document.getElementById("play-panel-test")),
+          display: vis(document.getElementById("play-panel-display")),
+          sound: vis(document.getElementById("play-panel-sound"))
+        },
+        song: vis(document.getElementById("play-song")),
+        challenge: vis(document.getElementById("play-challenge")),
+        tempo: vis(document.getElementById("play-tempo")),
+        keys: vis(document.getElementById("play-keys")),
+        soundBtn: vis(document.getElementById("btn-sound")),
+        soundVol: vis(document.getElementById("sound-volume")),
+        midi: vis(document.getElementById("play-midi")),
+        play: vis(document.getElementById("play-toggle")),
+        testSwitch: vis(document.getElementById("play-to-test")),
+        switchBelowHead: lr.top >= hr.bottom - 1
+      };
+    });
+    const tab0 = await sheetTabInfo();
+    check("play: opening the menu from Test shows only the Test section, with the switch under the title",
+      tab0.listRole === "tablist" && /Test/.test(tab0.listLabel) && /Display/.test(tab0.listLabel) && /Sound/.test(tab0.listLabel)
+        && tab0.tabs.map((t) => t.label).join(",") === "Test,Display,Sound"
+        && tab0.tabs[0].selected === "true" && tab0.tabs[1].selected === "false" && tab0.tabs[2].selected === "false"
+        && tab0.tabs[0].tab === 0 && tab0.tabs[1].tab === -1 && tab0.tabs[0].controls === "play-panel-test"
+        && tab0.selected === "test" && tab0.saved === null
+        && tab0.panels.test === true && tab0.panels.display === false && tab0.panels.sound === false
+        && tab0.song === true && tab0.challenge === true && tab0.tempo === true
+        && tab0.keys === false && tab0.soundBtn === false
+        && tab0.midi === true && tab0.play === true && tab0.testSwitch === true && tab0.switchBelowHead === true,
+      JSON.stringify(tab0));
+    await p.click("#play-tab-display");
+    const tabD = await sheetTabInfo();
+    check("play: Display tab shows only the Display section",
+      tabD.selected === "display" && tabD.saved === "display"
+        && tabD.panels.test === false && tabD.panels.display === true && tabD.panels.sound === false
+        && tabD.song === false && tabD.keys === true && tabD.soundBtn === false && tabD.midi === true && tabD.play === true,
+      JSON.stringify(tabD));
+    await p.click("#play-tab-sound");
+    const tabS = await sheetTabInfo();
+    check("play: Sound tab shows only the sound controls",
+      tabS.selected === "sound" && tabS.saved === "sound"
+        && tabS.panels.test === false && tabS.panels.display === false && tabS.panels.sound === true
+        && tabS.soundBtn === true && tabS.soundVol === true && tabS.keys === false && tabS.song === false
+        && tabS.midi === true && tabS.play === true,
+      JSON.stringify(tabS));
+    await p.focus("#play-tab-sound");
+    await p.keyboard.press("ArrowRight");
+    const tabK = await sheetTabInfo();
+    await p.click("#play-tab-sound");
+    await p.evaluate(() => { window.__pfTest.play.setSheet(false); window.__pfTest.play.setSheet(true); });
+    const tabRe = await sheetTabInfo();
+    await p.evaluate(() => {
+      try { localStorage.removeItem("aplus.playsheet.tab.v1"); } catch (e) {}
+      window.__pfTest.play.setSheet(false);
+      window.__pfTest.play.setSheet(true);
+    });
+    const tabDef = await sheetTabInfo();
+    check("play: arrow keys move the menu switch, the last chosen tab is restored, and Display is the default when nothing is saved",
+      tabK.selected === "test" && tabK.saved === "test" && tabK.panels.test === true && tabK.panels.display === false
+        && tabRe.selected === "sound" && tabRe.saved === "sound" && tabRe.panels.sound === true && tabRe.soundBtn === true
+        && tabDef.selected === "display" && tabDef.saved === null && tabDef.panels.display === true && tabDef.panels.test === false,
+      JSON.stringify({ tabK, tabRe, tabDef }));
+    await showPlaySheetTab("test");
     const pressMap = await p.evaluate(() => {
       const d = window.__pfTest.play.pressDepth, drop = window.__pfTest.play.pressDrop;
       return { z: d(0), one: d(1), mid: d(80), top: d(127), over: d(200),
@@ -2604,16 +2681,17 @@ try {
         before: !!(lr && lr.right <= ir.left), alignedLeft: !!(lr && Math.abs(lr.left - sr.left) <= 1),
         readout: out.textContent.trim() };
     });
+    await showPlaySheetTab("display");
     const keysRow = await p.evaluate(() => {
       const fs = document.getElementById("play-keys"), lg = fs.querySelector("legend");
       const labels = [...fs.querySelectorAll(".play-keys-modes label")], radios = [...fs.querySelectorAll('input[name="play-keys"]')];
       const lr = lg.getBoundingClientRect(), last = labels[labels.length - 1].getBoundingClientRect();
-      const tl = document.querySelector(".play-tempo-label").getBoundingClientRect(), sr = document.getElementById("play-song").getBoundingClientRect();
+      const tr = document.getElementById("play-sheet-tabs").getBoundingClientRect();
       const mid = (r) => (r.top + r.bottom) / 2;
       return { legend: lg.textContent.trim(), names: labels.map((l) => l.textContent.trim()), values: radios.map((r) => r.value),
         checked: radios.filter((r) => r.checked).map((r) => r.value), sameName: radios.every((r) => r.name === "play-keys"),
-        leftAligned: Math.abs(lr.left - tl.left) <= 1 && Math.abs(labels[0].getBoundingClientRect().left - tl.left) <= 1,
-        rightAligned: Math.abs(last.right - sr.right) <= 1,
+        leftAligned: Math.abs(lr.left - tr.left) <= 1 && Math.abs(labels[0].getBoundingClientRect().left - tr.left) <= 1,
+        rightAligned: Math.abs(last.right - tr.right) <= 1,
         oneRow: labels.every((l) => Math.abs(mid(l.getBoundingClientRect()) - mid(last)) <= 1) && lr.bottom <= last.top };
     });
     check("play: Display choice is a labelled group of five options in one row under the label, aligned with the sheet, Octave by default",
@@ -2621,6 +2699,7 @@ try {
         && keysRow.names.join(",") === "Tight,Plus One,Groups,C Octave,Octave" && keysRow.checked.join(",") === "octave"
         && keysRow.sameName && keysRow.leftAligned && keysRow.rightAligned && keysRow.oneRow,
       JSON.stringify(keysRow));
+    await showPlaySheetTab("test");
     const fsState = () => p.evaluate(() => {
       const b = document.getElementById("play-fullscreen"), r = b.getBoundingClientRect();
       const sr = document.getElementById("play-song").getBoundingClientRect(), tr = document.getElementById("play-to-test").getBoundingClientRect();
@@ -2870,6 +2949,7 @@ try {
           && openFit.wrapBottom >= openFit.innerHeight - openFit.padBottom - 1,
         JSON.stringify(openFit));
       if (name === "390x844" || name === "740x360") {
+        await showPlaySheetTab("test");
         const tempoEdge = await p.evaluate(() => {
           const t = document.getElementById("play-tempo"), out = document.getElementById("play-tempo-out");
           const ref = document.getElementById("play-song").getBoundingClientRect();
@@ -3094,6 +3174,7 @@ try {
     // Keys choice on Mary RH (C4-G4): each mode's range, edge silhouettes, full width, key height and saving.
     for (const [mode, lo, hi, silL, silR] of [["tight", 60, 67, null, 68], ["plus", 59, 69, 58, 70], ["groups", 60, 71, null, null], ["octave", 57, 71, 56, null], ["coctave", 60, 72, null, null]]) {
       await pauseToSheet();
+      await showPlaySheetTab("display");
       await p.click('#play-keys input[value="' + mode + '"]');
       await p.waitForFunction((lo, hi) => {
         const n = [...document.querySelectorAll("#keyboard .key")].map((k) => +k.dataset.note);
