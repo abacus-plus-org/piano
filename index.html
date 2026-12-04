@@ -69,7 +69,7 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1796413301">
+  <link rel="stylesheet" href="css/style.css?v=1796415943">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -157,6 +157,9 @@
             <label title="From the C at or below the lowest note to the C at or above the highest."><input type="radio" name="play-keys" value="coctave"> C Octave</label>
             <label title="The song's keys, padded to at least an octave."><input type="radio" name="play-keys" value="octave"> Octave</label>
           </div>
+        </fieldset>
+        <fieldset class="play-keys" id="play-dims">
+          <legend>Dimensions</legend>
           <div class="play-prop-row">
             <label for="play-white-h" class="play-prop-label">White Key Length</label>
             <input type="range" id="play-white-h" min="0.10" max="0.33" step="0.005" value="0.33">
@@ -167,13 +170,14 @@
             <input type="range" id="play-black-len" min="0.45" max="0.80" step="0.005" value="0.633">
             <output id="play-black-len-out" for="play-black-len"></output>
           </div>
-          <button type="button" id="play-key-prop-reset" class="play-prop-reset">Reset to Defaults</button>
+          <button type="button" id="play-key-prop-reset" class="play-prop-reset">Reset</button>
         </fieldset>
         <div class="play-prop-row play-color-row">
           <label for="play-color" class="play-prop-label">Color</label>
           <input type="range" id="play-color" min="0" max="11" step="1" value="3" aria-valuetext="Amber">
           <output id="play-color-out" for="play-color">Amber</output>
         </div>
+        <button type="button" id="play-display-reset-all" class="play-prop-reset">Reset All</button>
         </div>
         <div id="play-panel-sound" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-sound" hidden>
           <fieldset class="play-keys" id="play-voice">
@@ -251,6 +255,6 @@
     <div id="key-face" class="key-height" role="slider" tabindex="0" aria-label="Key front edge height" aria-orientation="vertical" hidden></div>
   </div>
 
-  <script src="js/app.js?v=1796413301" defer></script>
+  <script src="js/app.js?v=1796415943" defer></script>
 </body>
 </html>

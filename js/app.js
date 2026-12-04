@@ -4664,6 +4664,42 @@
     syncKeyPropSliders();
     if (document.body.classList.contains("mode-play")) apply2dKeyProps();
   }
+  function defaultKeyPropSlot(land, prev) {
+    prev = prev || {};
+    return {
+      blackLen: PLAY3D_BLACK_LEN_DEF,
+      width: clampKeyWidth(prev.width),
+      whiteH: playWhiteHCap(land)
+    };
+  }
+  function resetKeyPropsAllOrientations() {
+    try {
+      var all = JSON.parse(localStorage.getItem(KEY_PROP_STORE_KEY) || "{}");
+      all.port = defaultKeyPropSlot(false, all.port);
+      all.land = defaultKeyPropSlot(true, all.land);
+      localStorage.setItem(KEY_PROP_STORE_KEY, JSON.stringify(all));
+    } catch (e) {}
+    if (keyPropRaf) { cancelAnimationFrame(keyPropRaf); keyPropRaf = 0; }
+    playLiveProp = null;
+    playAdjusting = false;
+    syncKeyPropSliders();
+    if (document.body.classList.contains("mode-play")) apply2dKeyProps();
+  }
+  function setPlayKeysMode(mode) {
+    if (PLAY_KEYS_MODES.indexOf(mode) < 0) mode = "octave";
+    try { localStorage.setItem(PLAY_KEYS_STORE_KEY, mode); } catch (e) {}
+    if (pe.keys) {
+      Array.prototype.forEach.call(pe.keys.querySelectorAll('input[name="play-keys"]'), function (r) {
+        r.checked = r.value === mode;
+      });
+    }
+    applyPlayRange();
+  }
+  function resetDisplayAll() {
+    setPlayKeysMode("octave");
+    setColor(COLOR_DEFAULT, true);
+    resetKeyPropsAllOrientations();
+  }
   var blackLenEl = document.getElementById("play-black-len");
   var whiteHEl = document.getElementById("play-white-h");
   var keyPropReset = document.getElementById("play-key-prop-reset");
@@ -4752,6 +4788,8 @@
   if (keyPropReset) {
     keyPropReset.addEventListener("click", resetKeyPropsForOrientation);
   }
+  var displayResetAll = document.getElementById("play-display-reset-all");
+  if (displayResetAll) displayResetAll.addEventListener("click", resetDisplayAll);
   syncKeyPropSliders();
   pe.tempo.addEventListener("input", function () {
     play.rate = parseInt(pe.tempo.value, 10) / 100;

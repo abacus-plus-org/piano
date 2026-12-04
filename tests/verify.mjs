@@ -2874,7 +2874,7 @@ try {
       const h = document.getElementById("play-white-h");
       const b = document.getElementById("play-black-len");
       const reset = document.getElementById("play-key-prop-reset");
-      const rows = [...document.querySelectorAll("#play-keys .play-prop-row")].map((row) => {
+      const rows = [...document.querySelectorAll("#play-dims .play-prop-row")].map((row) => {
         const lab = row.querySelector(".play-prop-label");
         return lab ? lab.textContent.trim() : "";
       });
@@ -2910,7 +2910,7 @@ try {
         && propMap.clampWidLow && propMap.clampWidHigh && propMap.clampWidBad
         && propMap.clampHLow && propMap.clampHHigh && propMap.clampHBad
         && propMap.rows.join(",") === "White Key Length,Black Key Length"
-        && propMap.resetAfter && propMap.resetLabel === "Reset to Defaults"
+        && propMap.resetAfter && propMap.resetLabel === "Reset"
         && propMap.labels.len === "Black Key Length" && propMap.labels.height === "White Key Length"
         && /of the screen$/.test(propMap.labels.heightText || "") && /of the white key$/.test(propMap.labels.lenText || ""),
       JSON.stringify(propMap));
@@ -3014,6 +3014,86 @@ try {
     check("play: camera keeps black backs visible and sides unclipped at proportion slider extremes",
       (propFit.renderer !== "3d" || (propFit.lenMin && propFit.lenMin.ok && propFit.lenMax.ok && propFit.widMin.ok && propFit.widMax.ok && propFit.restored)),
       JSON.stringify(propFit));
+    const resetAllMap = await p.evaluate(() => {
+      const P = window.__pfTest.play.prop, d = P.defaults();
+      const landNow = matchMedia("(orientation: landscape) and (max-height: 540px)").matches;
+      const cap = landNow ? d.whiteHLand : d.whiteHPort;
+      window.__pfTest.play.sheetTab("display");
+      const tight = document.querySelector('#play-keys input[value="tight"]');
+      tight.checked = true;
+      tight.dispatchEvent(new Event("change", { bubbles: true }));
+      window.__pfTest.color.set("blue", true);
+      const h = document.getElementById("play-white-h");
+      const b = document.getElementById("play-black-len");
+      h.value = String(Math.max(+h.min, cap - 0.1));
+      h.dispatchEvent(new Event("input", { bubbles: true }));
+      h.dispatchEvent(new Event("change", { bubbles: true }));
+      b.value = "0.5";
+      b.dispatchEvent(new Event("input", { bubbles: true }));
+      b.dispatchEvent(new Event("change", { bubbles: true }));
+      const otherKey = landNow ? "port" : "land";
+      let all = {};
+      try { all = JSON.parse(localStorage.getItem("aplus.keyprop.v1") || "{}"); } catch (e) {}
+      all[otherKey] = { blackLen: 0.5, width: all[otherKey] && all[otherKey].width, whiteH: 0.2 };
+      localStorage.setItem("aplus.keyprop.v1", JSON.stringify(all));
+      const dirty = {
+        mode: window.__pfTest.play.keysMode(),
+        color: window.__pfTest.color.id(),
+        whiteH: P.whiteH(),
+        blackLen: P.blackLen()
+      };
+      document.getElementById("play-display-reset-all").click();
+      let saved = {}, colorSaved = {};
+      try { saved = JSON.parse(localStorage.getItem("aplus.keyprop.v1") || "{}"); } catch (e) {}
+      try { colorSaved = JSON.parse(localStorage.getItem("aplus.color.v1") || "{}"); } catch (e) {}
+      const dims = document.getElementById("play-dims");
+      return {
+        dirty,
+        mode: window.__pfTest.play.keysMode(),
+        radio: (document.querySelector('#play-keys input[name="play-keys"]:checked') || {}).value,
+        keysSaved: localStorage.getItem("aplus.playkeys.v1"),
+        color: window.__pfTest.color.id(),
+        colorSaved: colorSaved.id,
+        colorOut: document.getElementById("play-color-out") && document.getElementById("play-color-out").textContent,
+        valuetext: document.getElementById("play-color").getAttribute("aria-valuetext"),
+        meta: document.querySelector('meta[name="theme-color"]').getAttribute("content"),
+        data: document.documentElement.getAttribute("data-color"),
+        accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
+        whiteH: P.whiteH(),
+        blackLen: P.blackLen(),
+        cap,
+        defLen: d.blackLen,
+        portH: saved.port && saved.port.whiteH,
+        portLen: saved.port && saved.port.blackLen,
+        landH: saved.land && saved.land.whiteH,
+        landLen: saved.land && saved.land.blackLen,
+        portCap: d.whiteHPort,
+        landCap: d.whiteHLand,
+        labels: {
+          range: document.querySelector("#play-keys legend") && document.querySelector("#play-keys legend").textContent.trim(),
+          dims: dims && dims.querySelector("legend") && dims.querySelector("legend").textContent.trim(),
+          reset: document.getElementById("play-key-prop-reset") && document.getElementById("play-key-prop-reset").textContent.trim(),
+          resetAll: document.getElementById("play-display-reset-all") && document.getElementById("play-display-reset-all").textContent.trim()
+        }
+      };
+    });
+    check("play: Reset All restores Range, Color, and Dimensions in both orientations",
+      resetAllMap.dirty.mode === "tight" && resetAllMap.dirty.color === "blue"
+        && Math.abs(resetAllMap.dirty.blackLen - 0.5) < 1e-9
+        && resetAllMap.mode === "octave" && resetAllMap.radio === "octave" && resetAllMap.keysSaved === "octave"
+        && resetAllMap.color === "amber" && resetAllMap.colorSaved === "amber"
+        && resetAllMap.colorOut === "Amber" && resetAllMap.valuetext === "Amber"
+        && resetAllMap.meta === "#14110e" && resetAllMap.data === "amber"
+        && resetAllMap.accent.toLowerCase() === "#e0a15a"
+        && Math.abs(resetAllMap.whiteH - resetAllMap.cap) < 1e-9
+        && Math.abs(resetAllMap.blackLen - resetAllMap.defLen) < 1e-9
+        && Math.abs((resetAllMap.portH || 0) - resetAllMap.portCap) < 1e-9
+        && Math.abs((resetAllMap.portLen || 0) - resetAllMap.defLen) < 1e-9
+        && Math.abs((resetAllMap.landH || 0) - resetAllMap.landCap) < 1e-9
+        && Math.abs((resetAllMap.landLen || 0) - resetAllMap.defLen) < 1e-9
+        && resetAllMap.labels.range === "Range" && resetAllMap.labels.dims === "Dimensions"
+        && resetAllMap.labels.reset === "Reset" && resetAllMap.labels.resetAll === "Reset All",
+      JSON.stringify(resetAllMap));
     check("play: Restart is hidden (not focusable) before a song is under way",
       overlayOpen.restartShown === false && overlayOpen.start === "Play", JSON.stringify({ restartShown: overlayOpen.restartShown, start: overlayOpen.start }));
     check("play: Wait choice is labelled Wait for me!",

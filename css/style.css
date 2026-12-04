@@ -1418,14 +1418,16 @@ html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .key-
 html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .key-div { stroke: color-mix(in srgb, var(--key-white-edge), black 10%); }
 html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .oct { fill: var(--text-faint); }
 html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .key.held .oct { fill: color-mix(in srgb, var(--accent), black 45%); }
-.play-keys .play-prop-reset {
+.play-sheet .play-prop-reset {
   flex: 0 0 auto;
   width: auto;
   margin-top: 4px;
   padding: 5px 10px;
   font-size: 0.8rem;
   font-weight: 650;
+  align-self: flex-start;
 }
+#play-display-reset-all { margin-top: 8px; }
 /* Black key just outside the shown range: half of it at the edge, colored like the black keys, not playable. */
 .key-silhouette {
   position: absolute;
