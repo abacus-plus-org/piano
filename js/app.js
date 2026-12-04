@@ -4950,6 +4950,17 @@
     return "MIDI access has not been obtained.";
   }
 
+  // Sentence case for Help value cells we word ourselves. Leaves times, the
+  // dash placeholder, and already-capital or non-letter starts unchanged.
+  function sentenceCase(s) {
+    if (s == null || s === "") return s;
+    s = String(s);
+    if (s === "—" || s.charAt(0) === "—") return s;
+    var c = s.charAt(0);
+    if (c < "a" || c > "z") return s;
+    return c.toUpperCase() + s.slice(1);
+  }
+
   function describeAccess(snap) {
     if (!snap.hasAccess) return "Not obtained";
     return "Obtained at " + fmtDebugTime(snap.accessAt);
@@ -4961,7 +4972,7 @@
 
   function describeLastRefresh(snap) {
     if (!snap.lastRefreshReason) return "—";
-    return snap.lastRefreshReason + " (" + fmtDebugTime(snap.lastRefreshAt) + ")";
+    return sentenceCase(snap.lastRefreshReason) + " (" + fmtDebugTime(snap.lastRefreshAt) + ")";
   }
 
   function describeAuto(snap) {
@@ -5086,7 +5097,7 @@
     }
     lines.push("");
     lines.push("Connection");
-    lines.push("  Permission: " + snap.permission);
+    lines.push("  Permission: " + sentenceCase(snap.permission));
     lines.push("  MIDI access: " + describeAccess(snap));
     lines.push("  Refreshed: " + describeRefresh(snap));
     if (snap.lastRefreshReason) lines.push("  Last refresh: " + describeLastRefresh(snap));
@@ -5095,8 +5106,8 @@
     lines.push("  Last MIDI message: " + describeMidi(snap.lastMidi));
     lines.push("");
     lines.push("Browser");
-    lines.push("  Web MIDI support: " + (snap.midiSupported ? "yes" : "no"));
-    lines.push("  Secure context: " + (snap.secure ? "yes" : "no"));
+    lines.push("  Web MIDI support: " + (snap.midiSupported ? "Yes" : "No"));
+    lines.push("  Secure context: " + (snap.secure ? "Yes" : "No"));
     lines.push("  Page: " + describePage(snap));
     lines.push("  Browser: " + snap.browser);
     lines.push("  Sound profile: " + soundProfile(snap.soundProfile).label);
@@ -5130,7 +5141,7 @@
         "<span class=\"m\">" + escapeHtml(e.text) + "</span></li>";
     }).join("");
     var conn = "<div class=\"debug-grid\">" +
-      gridRow("Permission", snap.permission) +
+      gridRow("Permission", sentenceCase(snap.permission)) +
       gridRow("MIDI access", describeAccess(snap)) +
       gridRow("Refreshed", describeRefresh(snap)) +
       (snap.lastRefreshReason ? gridRow("Last refresh", describeLastRefresh(snap)) : "") +
