@@ -93,6 +93,10 @@ try {
 
   const hasHook = await page.evaluate(() => typeof window.__pfTest?.feed === "function");
   check("__pfTest.feed exposed", hasHook);
+  await page.waitForFunction(() => window.__pfTest && window.__pfTest.sound && typeof window.__pfTest.sound.ready === "function", { timeout: 10000 });
+  const soundReady = await page.evaluate(() => window.__pfTest.sound.ready().then(() => window.__pfTest.sound.loaded(), (e) => ({ error: String(e) })));
+  check("sound data loaded from data/sound.json before tests use the synth",
+    soundReady === true, JSON.stringify(soundReady));
 
   const boot = await page.evaluate(() => window.__pfTest.getState());
   check("secure context on localhost", boot.secureContext === true);
@@ -3248,6 +3252,84 @@ try {
         && beatUi.back.tempo === "50|150|5|100|100%|" && beatUi.back.saved === "songs" && beatUi.back.songState,
       JSON.stringify(beatUi.back));
     await showPlaySheetTab("display");
+
+    // Equivalence: data/sound.json and the engine match the pre-extraction snapshot.
+    // Exact OfflineAudioContext hashes are not stable in Chrome (tiny float jitter),
+    // so renders are compared on length plus peak/RMS within an inaudible tolerance.
+    const golden = JSON.parse(fs.readFileSync(path.join("tests", "sound-golden.json"), "utf8"));
+    const close = (a, b) => {
+      const aa = Math.abs(a), bb = Math.abs(b);
+      return Math.abs(a - b) <= 1e-6 || Math.abs(a - b) <= 1e-4 * Math.max(aa, bb, 1e-9);
+    };
+    const equiv = await p.evaluate(async (golden) => {
+      const S = window.__pfTest.sound, B = window.__pfTest.play.beats;
+      const voices = S.defaults().ids.slice();
+      const profiles = ["full-range", "small-speaker"];
+      const notes = [36, 48, 60, 72, 84];
+      const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const out = {
+        version: (S.data() || {}).version,
+        fileVoices: Object.keys(((S.data() || {}).voices || {}).presets || {}),
+        defaults: S.defaults(),
+        voiceParams: {},
+        mixMatch: true,
+        voiceRenders: {},
+        beatRenders: {},
+        hitsMatch: true,
+        limits: B.limits(),
+        drums: { busGain: S.drums().busGain, levels: S.drums().levels, voices: S.drums().voices }
+      };
+      for (const id of voices) out.voiceParams[id] = S.voicePreset(id);
+      out.voicesSame = same(out.voiceParams, golden.voices);
+      out.profilesSame = same(S.profiles(), golden.profiles);
+      out.beatsSame = same(B.table(), golden.beats);
+      out.defaultsSame = same(out.defaults, golden.defaults);
+      out.drumsSame = out.drums.busGain === golden.drums.busGain && same(out.drums.levels, golden.drums.levels) && same(out.drums.voices, golden.drums.voices);
+      out.limitsSame = same(out.limits, golden.beatLimits);
+      for (const pid of profiles) {
+        for (const vid of voices) {
+          for (const n of notes) {
+            if (S.mixNorm(n, pid, vid) !== golden.mixes[pid][vid][n]) out.mixMatch = false;
+          }
+        }
+      }
+      const voiceCases = { C4: [[60], 100], C2: [[36], 100], C5: [[72], 127], chord: [[48, 52, 55, 60, 64, 67], 127] };
+      for (const pid of profiles) {
+        out.voiceRenders[pid] = {};
+        for (const vid of voices) {
+          for (const [k, [notes0, vel]] of Object.entries(voiceCases)) {
+            const got = await S.renderVoice(vid, pid, notes0, vel, 1.2);
+            const want = golden.voiceRenders[pid][vid][k];
+            out.voiceRenders[pid][vid + ":" + k] = { peak: got.peak, rms: got.rms, n: got.n, wantPeak: want.peak, wantRms: want.rms, wantN: want.n };
+          }
+        }
+        out.beatRenders[pid] = {};
+        for (const b of B.table()) {
+          const got = await B.render(b.id, 2, null, b.bpm, pid);
+          const want = golden.beatRenders[pid][b.id];
+          out.beatRenders[pid][b.id] = { peak: got.peak, rms: got.rms, n: got.n, wantPeak: want.peak, wantRms: want.rms, wantN: want.n };
+        }
+        const mix = await B.render("rock", 2, [60, 64, 67], 100, pid);
+        const wantMix = golden.beatRenders[pid].rockPlusChord;
+        out.beatRenders[pid].rockPlusChord = { peak: mix.peak, rms: mix.rms, n: mix.n, wantPeak: wantMix.peak, wantRms: wantMix.rms, wantN: wantMix.n };
+      }
+      for (const b of B.table()) {
+        const n = B.stepsPerBar(b.id);
+        const hits = Array.from({ length: n }, (_, i) => B.hits(b.id, i));
+        if (!same(hits, golden.beatHits[b.id])) out.hitsMatch = false;
+      }
+      return out;
+    }, golden);
+    const renderClose = (bag) => Object.values(bag).every((row) => Object.values(row).every((v) => v.n === v.wantN && close(v.peak, v.wantPeak) && close(v.rms, v.wantRms)));
+    check("play: sound.json is version 1 and loads the same voices, profiles, beats, drums, mix norms and step hits as before the extraction",
+      equiv.version === 1 && equiv.defaultsSame && equiv.voicesSame && equiv.profilesSame && equiv.beatsSame
+        && equiv.drumsSame && equiv.limitsSame && equiv.mixMatch && equiv.hitsMatch
+        && equiv.fileVoices.join(",") === "soft-piano,electric-piano,organ",
+      JSON.stringify({ version: equiv.version, defaults: equiv.defaultsSame, voices: equiv.voicesSame, profiles: equiv.profilesSame, beats: equiv.beatsSame, drums: equiv.drumsSame, limits: equiv.limitsSame, mix: equiv.mixMatch, hits: equiv.hitsMatch }));
+    check("play: OfflineAudioContext renders of each voice and beat match pre-extraction peak, RMS and length (no audible change)",
+      renderClose(equiv.voiceRenders) && renderClose(equiv.beatRenders),
+      JSON.stringify({ voice: equiv.voiceRenders, beat: equiv.beatRenders }));
+
     check("play: Restart is hidden (not focusable) before a song is under way",
       overlayOpen.restartShown === false && overlayOpen.start === "Play", JSON.stringify({ restartShown: overlayOpen.restartShown, start: overlayOpen.start }));
     check("play: Wait choice is labelled Wait for me!",

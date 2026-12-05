@@ -1,0 +1,411 @@
+{
+  "version": 1,
+  "voices": {
+    "default": "soft-piano",
+    "ids": [
+      "soft-piano",
+      "electric-piano",
+      "organ"
+    ],
+    "presets": {
+      "soft-piano": {
+        "label": "Soft Piano",
+        "oscs": [
+          {
+            "type": "triangle",
+            "detune": -7,
+            "level": 0.72,
+            "mul": 1
+          },
+          {
+            "type": "triangle",
+            "detune": 6,
+            "level": 0.58,
+            "mul": 1
+          }
+        ],
+        "useProfileHarmonics": true,
+        "filter": {
+          "base": 700,
+          "vel": 4800,
+          "sweep": 0.42,
+          "sweepTime": 0.4,
+          "minEnd": 400,
+          "q": 0.85
+        },
+        "env": {
+          "attack": 0.008,
+          "points": [
+            [
+              0.67,
+              0.06
+            ],
+            [
+              0.3,
+              1.6
+            ],
+            [
+              0,
+              7.5
+            ]
+          ]
+        },
+        "sustain": false,
+        "gainScale": 1,
+        "release": 0.18,
+        "stopPad": 0.04,
+        "disconnectMs": 280
+      },
+      "electric-piano": {
+        "label": "Electric Piano",
+        "oscs": [
+          {
+            "type": "sine",
+            "detune": -4,
+            "level": 0.7,
+            "mul": 1
+          },
+          {
+            "type": "sine",
+            "detune": 5,
+            "level": 0.52,
+            "mul": 1
+          },
+          {
+            "type": "triangle",
+            "detune": 0,
+            "level": 0.26,
+            "mul": 1
+          },
+          {
+            "type": "sine",
+            "detune": 0,
+            "level": 0.24,
+            "mul": 2
+          },
+          {
+            "type": "sine",
+            "detune": 0,
+            "level": 0.11,
+            "mul": 4.07
+          }
+        ],
+        "useProfileHarmonics": true,
+        "filter": {
+          "base": 1600,
+          "vel": 7200,
+          "sweep": 0.58,
+          "sweepTime": 0.35,
+          "minEnd": 900,
+          "q": 0.7
+        },
+        "env": {
+          "attack": 0.006,
+          "points": [
+            [
+              0.67,
+              0.06
+            ],
+            [
+              0.3,
+              1.6
+            ],
+            [
+              0,
+              7.5
+            ]
+          ]
+        },
+        "sustain": false,
+        "gainScale": 1,
+        "release": 0.18,
+        "stopPad": 0.04,
+        "disconnectMs": 280
+      },
+      "organ": {
+        "label": "Organ",
+        "oscs": [
+          {
+            "type": "sine",
+            "detune": 0,
+            "level": 0.62,
+            "mul": 1
+          },
+          {
+            "type": "sine",
+            "detune": 0,
+            "level": 0.38,
+            "mul": 2
+          },
+          {
+            "type": "sine",
+            "detune": 0,
+            "level": 0.22,
+            "mul": 3
+          },
+          {
+            "type": "sine",
+            "detune": 0,
+            "level": 0.16,
+            "mul": 4
+          },
+          {
+            "type": "sine",
+            "detune": 0,
+            "level": 0.1,
+            "mul": 6
+          }
+        ],
+        "useProfileHarmonics": false,
+        "filter": {
+          "base": 2600,
+          "vel": 3600,
+          "sweep": 1,
+          "sweepTime": 0,
+          "minEnd": 2600,
+          "q": 0.5
+        },
+        "env": {
+          "attack": 0.008,
+          "points": []
+        },
+        "sustain": true,
+        "gainScale": 0.82,
+        "release": 0.045,
+        "stopPad": 0.025,
+        "disconnectMs": 120
+      }
+    }
+  },
+  "profiles": {
+    "small-speaker": {
+      "label": "Small speaker",
+      "boostDb": 6,
+      "boostEnd": 72,
+      "shelfHz": 200,
+      "harmonics": [
+        0.3,
+        0.18,
+        0.1
+      ],
+      "highpassHz": 120,
+      "compressor": {
+        "threshold": -18,
+        "knee": 12,
+        "ratio": 2.4,
+        "attack": 0.004,
+        "release": 0.16
+      },
+      "peak": 0.12
+    },
+    "full-range": {
+      "label": "Full range",
+      "boostDb": 2,
+      "boostEnd": 84,
+      "shelfHz": 180,
+      "harmonics": [
+        0.16,
+        0,
+        0
+      ],
+      "highpassHz": 0,
+      "compressor": {
+        "threshold": -24,
+        "knee": 16,
+        "ratio": 1.8,
+        "attack": 0.008,
+        "release": 0.2
+      },
+      "peak": 0.15
+    }
+  },
+  "drums": {
+    "busGain": 0.16,
+    "voices": [
+      "kick",
+      "snare",
+      "hat",
+      "rim"
+    ],
+    "levels": {
+      "X": 1,
+      "x": 0.72,
+      "o": 0.38
+    },
+    "noiseSeed": 12345,
+    "env": {
+      "attack": 0.002,
+      "floor": 0.0001,
+      "stopPad": 0.03
+    },
+    "hits": {
+      "kick": {
+        "layers": [
+          {
+            "kind": "tone",
+            "type": "sine",
+            "f0": 170,
+            "f1": 48,
+            "f1ByProfile": {
+              "small-speaker": 90
+            },
+            "fSweep": 0.1,
+            "peak": 1,
+            "decay": 0.3
+          },
+          {
+            "kind": "noise",
+            "filter": "lowpass",
+            "freq": 1400,
+            "q": 0.7,
+            "peak": 0.18,
+            "decay": 0.02
+          }
+        ]
+      },
+      "snare": {
+        "layers": [
+          {
+            "kind": "noise",
+            "filter": "highpass",
+            "freq": 1600,
+            "q": 0.7,
+            "peak": 0.55,
+            "decay": 0.17
+          },
+          {
+            "kind": "tone",
+            "type": "triangle",
+            "f0": 190,
+            "f1": 150,
+            "fSweep": 0.08,
+            "peak": 0.32,
+            "decay": 0.1
+          }
+        ]
+      },
+      "hat": {
+        "layers": [
+          {
+            "kind": "noise",
+            "filter": "highpass",
+            "freq": 7000,
+            "q": 0.7,
+            "peak": 0.3,
+            "decay": 0.045,
+            "decayAccent": 0.09
+          }
+        ]
+      },
+      "rim": {
+        "layers": [
+          {
+            "kind": "tone",
+            "type": "triangle",
+            "f0": 1650,
+            "f0Accent": 2300,
+            "f1": 0,
+            "fSweep": 0,
+            "peak": 0.5,
+            "decay": 0.04
+          },
+          {
+            "kind": "noise",
+            "filter": "bandpass",
+            "freq": 3000,
+            "q": 2,
+            "peak": 0.22,
+            "decay": 0.025
+          }
+        ]
+      }
+    }
+  },
+  "beats": {
+    "defaultId": "rock",
+    "bpmMin": 40,
+    "bpmMax": 200,
+    "scheduler": {
+      "tickMs": 25,
+      "ahead": 0.1
+    },
+    "patterns": [
+      {
+        "id": "rock",
+        "name": "Rock",
+        "meter": "4/4",
+        "bpm": 100,
+        "bar": 4,
+        "sub": 4,
+        "pat": {
+          "kick": "X.......x.x.....",
+          "snare": "....X.......X...",
+          "hat": "x.o.x.o.x.o.x.o."
+        }
+      },
+      {
+        "id": "waltz",
+        "name": "Waltz",
+        "meter": "3/4",
+        "bpm": 90,
+        "bar": 3,
+        "sub": 2,
+        "pat": {
+          "kick": "X.....",
+          "snare": "..o.o.",
+          "hat": "x.x.x."
+        }
+      },
+      {
+        "id": "swing",
+        "name": "Swing",
+        "meter": "4/4 shuffle",
+        "bpm": 110,
+        "bar": 4,
+        "sub": 3,
+        "pat": {
+          "kick": "o..o..o..o..",
+          "rim": "...o.....o..",
+          "hat": "x..x.xx..x.x"
+        }
+      },
+      {
+        "id": "bossa",
+        "name": "Bossa Nova",
+        "meter": "4/4",
+        "bpm": 120,
+        "bar": 4,
+        "sub": 4,
+        "pat": {
+          "kick": "X.....x.x.....x.",
+          "rim": "x..x..x...x.x...",
+          "hat": "x.o.x.o.x.o.x.o."
+        }
+      },
+      {
+        "id": "hiphop",
+        "name": "Hip-Hop",
+        "meter": "4/4",
+        "bpm": 90,
+        "bar": 4,
+        "sub": 4,
+        "pat": {
+          "kick": "X......x..x.....",
+          "snare": "....X.......X...",
+          "hat": "x.o.x.o.x.o.x.o."
+        }
+      },
+      {
+        "id": "click",
+        "name": "Click",
+        "meter": "4/4",
+        "bpm": 100,
+        "bar": 4,
+        "sub": 1,
+        "pat": {
+          "rim": "Xxxx"
+        }
+      }
+    ]
+  }
+}

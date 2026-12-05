@@ -30,81 +30,16 @@
   var PANE_STORE_KEY = "aplus.pane.v1";
   var SOUND_STORE_KEY = "aplus.sound.v1";
   var DEFAULT_SOUND_VOLUME = 0.7;
-  var SOUND_PROFILES = {
-    "small-speaker": {
-      label: "Small speaker",
-      boostDb: 6, boostEnd: 72, shelfHz: 200,
-      harmonics: [0.3, 0.18, 0.1],
-      highpassHz: 120,
-      compressor: { threshold: -18, knee: 12, ratio: 2.4, attack: 0.004, release: 0.16 },
-      peak: 0.12
-    },
-    "full-range": {
-      label: "Full range",
-      boostDb: 2, boostEnd: 84, shelfHz: 180,
-      harmonics: [0.16, 0, 0],
-      highpassHz: 0,
-      compressor: { threshold: -24, knee: 16, ratio: 1.8, attack: 0.008, release: 0.2 },
-      peak: 0.15
-    }
-  };
+  // Sound definitions live in data/sound.json (voices, mix profiles, drums, beats).
+  // Empty until that file is applied; a failed load leaves them empty and is reported in Help.
+  var SOUND_PROFILES = {};
   var DEFAULT_VOICE = "soft-piano";
-  var VOICE_IDS = ["soft-piano", "electric-piano", "organ"];
-  // Soft Piano copies today's startVoiceOn / stopVoice numbers exactly.
-  // Electric Piano and Organ only change those parameters.
-  var VOICE_PRESETS = {
-    "soft-piano": {
-      label: "Soft Piano",
-      oscs: [
-        { type: "triangle", detune: -7, level: 0.72, mul: 1 },
-        { type: "triangle", detune: 6, level: 0.58, mul: 1 }
-      ],
-      useProfileHarmonics: true,
-      filter: { base: 700, vel: 4800, sweep: 0.42, sweepTime: 0.4, minEnd: 400, q: 0.85 },
-      env: { attack: 0.008, points: [[0.67, 0.06], [0.3, 1.6], [0, 7.5]] },
-      sustain: false,
-      gainScale: 1,
-      release: 0.18,
-      stopPad: 0.04,
-      disconnectMs: 280
-    },
-    "electric-piano": {
-      label: "Electric Piano",
-      oscs: [
-        { type: "sine", detune: -4, level: 0.7, mul: 1 },
-        { type: "sine", detune: 5, level: 0.52, mul: 1 },
-        { type: "triangle", detune: 0, level: 0.26, mul: 1 },
-        { type: "sine", detune: 0, level: 0.24, mul: 2 },
-        { type: "sine", detune: 0, level: 0.11, mul: 4.07 }
-      ],
-      useProfileHarmonics: true,
-      filter: { base: 1600, vel: 7200, sweep: 0.58, sweepTime: 0.35, minEnd: 900, q: 0.7 },
-      env: { attack: 0.006, points: [[0.67, 0.06], [0.3, 1.6], [0, 7.5]] },
-      sustain: false,
-      gainScale: 1,
-      release: 0.18,
-      stopPad: 0.04,
-      disconnectMs: 280
-    },
-    "organ": {
-      label: "Organ",
-      oscs: [
-        { type: "sine", detune: 0, level: 0.62, mul: 1 },
-        { type: "sine", detune: 0, level: 0.38, mul: 2 },
-        { type: "sine", detune: 0, level: 0.22, mul: 3 },
-        { type: "sine", detune: 0, level: 0.16, mul: 4 },
-        { type: "sine", detune: 0, level: 0.1, mul: 6 }
-      ],
-      useProfileHarmonics: false,
-      filter: { base: 2600, vel: 3600, sweep: 1, sweepTime: 0, minEnd: 2600, q: 0.5 },
-      env: { attack: 0.008, points: [] },
-      sustain: true,
-      gainScale: 0.82,
-      release: 0.045,
-      stopPad: 0.025,
-      disconnectMs: 120
-    }
-  };
+  var VOICE_IDS = [];
+  var VOICE_PRESETS = {};
+  var soundDataReady = false;
+  var soundLoadError = "";
+  var soundDataWait = window.__apSound || null;
+
   var PANE_IDS = ["stats", "log", "help"];
   var MAX_LOG = 50;
   var LATENCY_SAMPLES = 40;
@@ -3070,10 +3005,13 @@
   }
 
   function mixNorm(note, profile, voice) {
-    var ref = 0.72 * 0.72 + 0.58 * 0.58;
+    var refVoice = VOICE_PRESETS[DEFAULT_VOICE];
+    var refOscs = (refVoice && refVoice.oscs) || [];
+    var ref = 0, ri, ra;
+    for (ri = 0; ri < refOscs.length; ri++) { ra = refOscs[ri].level || 0; ref += ra * ra; }
     var power = 0;
     var fade = fadeLow(note, profile.boostEnd);
-    var oscs = (voice && voice.oscs) || [{ level: 0.72 }, { level: 0.58 }];
+    var oscs = (voice && voice.oscs) || refOscs;
     var i, a;
     for (i = 0; i < oscs.length; i++) {
       a = oscs[i].level || 0;
@@ -3130,6 +3068,7 @@
   }
 
   function ensureAudio() {
+    if (!soundDataReady) return null;
     if (!audio.supported) return null;
     applySoundProfile();
     var AC = window.AudioContext || window.webkitAudioContext;
@@ -3295,6 +3234,14 @@
 
   function startVoice(note, vel) {
     if (!audio.enabled) return;
+    if (!soundDataReady) {
+      if (!soundLoadError && soundDataWait && soundDataWait.then) {
+        soundDataWait.then(function () {
+          if (soundDataReady && (state.held[note] || state.sustained[note])) startVoice(note, vel);
+        });
+      }
+      return;
+    }
     var ctx = ensureAudio();
     if (!ctx || ctx.state === "closed") return;
     // A stored "on" preference still needs a user gesture to resume.
@@ -3362,8 +3309,14 @@
   function setSoundEnabled(on) {
     audio.enabled = !!on;
     if (audio.enabled) {
-      ensureAudio();
-      startHeldVoices();
+      if (!soundDataReady) {
+        if (!soundLoadError && soundDataWait && soundDataWait.then) {
+          soundDataWait.then(function () { if (audio.enabled) { ensureAudio(); startHeldVoices(); } });
+        }
+      } else {
+        ensureAudio();
+        startHeldVoices();
+      }
     } else {
       silenceAll(true);
     }
@@ -3697,37 +3650,17 @@
   /* ---------- Beats: built-in drum loops (Web Audio synth, no samples) ---------- */
 
   var BEAT_STORE_KEY = "aplus.beats.v1";
+  // Defaults below are overwritten from data/sound.json; they only keep the tempo
+  // slider in range if the file has not been applied yet.
   var BEAT_BPM_MIN = 40, BEAT_BPM_MAX = 200;
-  var BEAT_TICK_MS = 25, BEAT_AHEAD = 0.1;      // scheduler wakes every 25 ms and queues 100 ms of hits
-  var BEAT_BUS_GAIN = 0.16;                     // drum level into the master chain (piano voices peak near 0.12)
+  var BEAT_TICK_MS = 25, BEAT_AHEAD = 0.1;
+  var BEAT_BUS_GAIN = 0.16;
   var BEAT_VOICES = ["kick", "snare", "hat", "rim"];
-  var BEAT_LEVEL = { X: 1, x: 0.72, o: 0.38 }; // pattern letters: X accent, x normal, o soft, . rest
-  // One row per beat. bar = beats per bar, sub = steps per beat (4 = sixteenths, 3 = triplets,
-  // 2 = eighths, 1 = quarters). pat: a string per drum, bar * sub letters long. Edit freely.
-  var BEATS = [
-    { id: "rock", name: "Rock", meter: "4/4", bpm: 100, bar: 4, sub: 4, pat: {
-      kick:  "X.......x.x.....",
-      snare: "....X.......X...",
-      hat:   "x.o.x.o.x.o.x.o." } },
-    { id: "waltz", name: "Waltz", meter: "3/4", bpm: 90, bar: 3, sub: 2, pat: {
-      kick:  "X.....",
-      snare: "..o.o.",
-      hat:   "x.x.x." } },
-    { id: "swing", name: "Swing", meter: "4/4 shuffle", bpm: 110, bar: 4, sub: 3, pat: {
-      kick:  "o..o..o..o..",
-      rim:   "...o.....o..",
-      hat:   "x..x.xx..x.x" } },
-    { id: "bossa", name: "Bossa Nova", meter: "4/4", bpm: 120, bar: 4, sub: 4, pat: {
-      kick:  "X.....x.x.....x.",
-      rim:   "x..x..x...x.x...",
-      hat:   "x.o.x.o.x.o.x.o." } },
-    { id: "hiphop", name: "Hip-Hop", meter: "4/4", bpm: 90, bar: 4, sub: 4, pat: {
-      kick:  "X......x..x.....",
-      snare: "....X.......X...",
-      hat:   "x.o.x.o.x.o.x.o." } },
-    { id: "click", name: "Click", meter: "4/4", bpm: 100, bar: 4, sub: 1, pat: {
-      rim:   "Xxxx" } }
-  ];
+  var BEAT_LEVEL = { X: 1, x: 0.72, o: 0.38 };
+  var BEATS = [];
+  var DRUM_HITS = {};
+  var DRUM_ENV = { attack: 0.002, floor: 0.0001, stopPad: 0.03 };
+  var DRUM_NOISE_SEED = 12345;
   var beats = { mode: "songs", id: "rock", bpm: {}, playing: false, timer: 0, st: null, bus: null };
   var beatNoise = null;
 
@@ -3769,15 +3702,18 @@
 
   function beatNoiseBuf(ctx) {
     if (beatNoise && beatNoise.ctx === ctx) return beatNoise.buf;
-    var buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = buf.getChannelData(0), seed = 12345, i;
+    var buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), d = buf.getChannelData(0), seed, i;
+    seed = DRUM_NOISE_SEED || 12345;
     for (i = 0; i < d.length; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; d[i] = seed / 2147483648 - 1; }
     beatNoise = { ctx: ctx, buf: buf };
     return buf;
   }
   function beatEnv(g, t, peak, decay) {
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(Math.max(0.0002, peak), t + 0.002);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+    var floor = (DRUM_ENV && DRUM_ENV.floor) || 0.0001;
+    var attack = (DRUM_ENV && DRUM_ENV.attack) || 0.002;
+    g.gain.setValueAtTime(floor, t);
+    g.gain.linearRampToValueAtTime(Math.max(floor * 2, peak), t + attack);
+    g.gain.exponentialRampToValueAtTime(floor, t + decay);
   }
   function beatNoiseHit(ctx, dest, t, type, freq, q, peak, decay) {
     var src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
@@ -3785,7 +3721,7 @@
     f.type = type; f.frequency.value = freq; f.Q.value = q;
     beatEnv(g, t, peak, decay);
     src.connect(f); f.connect(g); g.connect(dest);
-    src.start(t); src.stop(t + decay + 0.03);
+    src.start(t); src.stop(t + decay + ((DRUM_ENV && DRUM_ENV.stopPad) || 0.03));
   }
   function beatToneHit(ctx, dest, t, type, f0, f1, fSweep, peak, decay) {
     var o = ctx.createOscillator(), g = ctx.createGain();
@@ -3794,26 +3730,40 @@
     if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + fSweep);
     beatEnv(g, t, peak, decay);
     o.connect(g); g.connect(dest);
-    o.start(t); o.stop(t + decay + 0.03);
+    o.start(t); o.stop(t + decay + ((DRUM_ENV && DRUM_ENV.stopPad) || 0.03));
   }
-  // One drum hit at audio time t. kick/snare/hat/rim are all built from oscillators and filtered noise.
-  function drumHit(ctx, dest, voice, level, accent, t, profile) {
-    var smallSpeaker = !!(profile && profile.highpassHz >= 100);
-    if (voice === "kick") {
-      beatToneHit(ctx, dest, t, "sine", 170, smallSpeaker ? 90 : 48, 0.1, 1 * level, 0.3);
-      beatNoiseHit(ctx, dest, t, "lowpass", 1400, 0.7, 0.18 * level, 0.02);
-    } else if (voice === "snare") {
-      beatNoiseHit(ctx, dest, t, "highpass", 1600, 0.7, 0.55 * level, 0.17);
-      beatToneHit(ctx, dest, t, "triangle", 190, 150, 0.08, 0.32 * level, 0.1);
-    } else if (voice === "hat") {
-      beatNoiseHit(ctx, dest, t, "highpass", 7000, 0.7, 0.3 * level, accent ? 0.09 : 0.045);
-    } else if (voice === "rim") {
-      beatToneHit(ctx, dest, t, "triangle", accent ? 2300 : 1650, 0, 0, 0.5 * level, 0.04);
-      beatNoiseHit(ctx, dest, t, "bandpass", 3000, 2, 0.22 * level, 0.025);
+  // Resolve a drum-layer number: optional Accent suffix, then optional ByProfile override.
+  function drumLayerNum(layer, key, accent, profileId) {
+    var v = layer[key];
+    if (accent && layer[key + "Accent"] != null) v = layer[key + "Accent"];
+    if (profileId && layer[key + "ByProfile"] && layer[key + "ByProfile"][profileId] != null) {
+      v = layer[key + "ByProfile"][profileId];
     }
+    return v;
   }
-  function beatPlayStep(ctx, dest, b, step, t, profile) {
-    beatHits(b, step).forEach(function (h) { drumHit(ctx, dest, h.voice, h.level, h.accent, t, profile); });
+  // One drum hit at audio time t. Layers come from data/sound.json (tone and filtered noise).
+  function drumHit(ctx, dest, voice, level, accent, t, profileId) {
+    var def = DRUM_HITS[voice];
+    if (!def) return;
+    (def.layers || []).forEach(function (layer) {
+      var peak = (drumLayerNum(layer, "peak", accent, profileId) || 0) * level;
+      var decay = drumLayerNum(layer, "decay", accent, profileId);
+      if (layer.kind === "tone") {
+        beatToneHit(ctx, dest, t, layer.type,
+          drumLayerNum(layer, "f0", accent, profileId),
+          drumLayerNum(layer, "f1", accent, profileId),
+          drumLayerNum(layer, "fSweep", accent, profileId) || 0,
+          peak, decay);
+      } else if (layer.kind === "noise") {
+        beatNoiseHit(ctx, dest, t, layer.filter,
+          drumLayerNum(layer, "freq", accent, profileId),
+          drumLayerNum(layer, "q", accent, profileId),
+          peak, decay);
+      }
+    });
+  }
+  function beatPlayStep(ctx, dest, b, step, t, profileId) {
+    beatHits(b, step).forEach(function (h) { drumHit(ctx, dest, h.voice, h.level, h.accent, t, profileId); });
   }
 
   function beatMakeBus(ctx) {
@@ -3833,9 +3783,9 @@
         if (!beats.bus || beats.bus.ctx !== ctx) beatMakeBus(ctx);
         // First tick, sound just switched on, or the timer stalled: restart the timeline from now.
         if (!beats.st.ready || beats.st.time < now - 0.05) { beats.st.time = now + 0.05; beats.st.ready = true; }
-        var bus = beats.bus.gain, prof = soundProfile();
+        var bus = beats.bus.gain, profId = audio.profile;
         beatAdvance(beats.st, now + BEAT_AHEAD, b, beatBpmFor(b.id), function (step, t) {
-          beatPlayStep(ctx, bus, b, step, t, prof);
+          beatPlayStep(ctx, bus, b, step, t, profId);
         });
       }
     }
@@ -3843,6 +3793,13 @@
   }
   function beatStart() {
     if (beats.playing) return;
+    if (!soundDataReady) {
+      if (soundLoadError) return;
+      if (soundDataWait && soundDataWait.then) {
+        soundDataWait.then(function () { if (beatsActive() && !beats.playing) beatStart(); });
+      }
+      return;
+    }
     beats.playing = true;
     beats.st = { step: 0, time: 0, ready: false };
     beatTick();
@@ -5222,7 +5179,29 @@
       supported: function () { return audio.supported; },
       setEnabled: function (on) { setSoundEnabled(!!on); },
       setVolume: function (v) { setSoundVolume(v); },
-      analyze: function (id) { return analyzeSoundProfile(id); }
+      analyze: function (id) { return analyzeSoundProfile(id); },
+      ready: function () {
+        if (soundDataReady) return Promise.resolve();
+        return (soundDataWait || Promise.reject(new Error(soundLoadError || "sound.json not requested"))).then(function () {
+          if (!soundDataReady) throw new Error(soundLoadError || "sound.json failed");
+        });
+      },
+      loaded: function () { return soundDataReady; },
+      loadError: function () { return soundLoadError; },
+      data: function () { return window.__apSoundData || null; },
+      profiles: function () { return JSON.parse(JSON.stringify(SOUND_PROFILES)); },
+      drums: function () {
+        return { busGain: BEAT_BUS_GAIN, levels: JSON.parse(JSON.stringify(BEAT_LEVEL)), voices: BEAT_VOICES.slice(), hits: JSON.parse(JSON.stringify(DRUM_HITS)), env: JSON.parse(JSON.stringify(DRUM_ENV)), noiseSeed: DRUM_NOISE_SEED };
+      },
+      renderVoice: function (voiceId, profileId, notes, vel, dur) {
+        if (!soundDataReady) return Promise.reject(new Error(soundLoadError || "sound.json not loaded"));
+        var prof = soundProfile(profileId), sr = 44100;
+        dur = dur || 1.2; notes = notes || [60]; vel = vel == null ? 100 : vel;
+        var ctx = new OfflineAudioContext(1, Math.ceil(sr * dur), sr);
+        var chain = buildMasterChain(ctx, prof, ctx.destination, audio.volume);
+        notes.forEach(function (n) { startVoiceOn(ctx, chain.input, n, vel, 0.02, prof, false, voiceId); });
+        return ctx.startRendering().then(hashAudioBuffer);
+      }
     },
     play: {
       state: function () {
@@ -5269,13 +5248,9 @@
           var chain = buildMasterChain(ctx, prof, ctx.destination, audio.volume);
           var bus = ctx.createGain(); bus.gain.value = BEAT_BUS_GAIN; bus.connect(chain.input);
           var drums = !!(bars > 0), st = { step: 0, time: 0.05 };
-          if (drums) beatAdvance(st, 0.05 + secs, b, bpm || b.bpm, function (step, t) { beatPlayStep(ctx, bus, b, step, t, prof); });
+          if (drums) beatAdvance(st, 0.05 + secs, b, bpm || b.bpm, function (step, t) { beatPlayStep(ctx, bus, b, step, t, profileId); });
           (chord || []).forEach(function (n) { startVoiceOn(ctx, chain.input, n, 90, 0.05, prof, false); });
-          return ctx.startRendering().then(function (buf) {
-            var d = buf.getChannelData(0), peak = 0, sum = 0, i;
-            for (i = 0; i < d.length; i++) { var a = Math.abs(d[i]); if (a > peak) peak = a; sum += d[i] * d[i]; }
-            return { peak: peak, rms: Math.sqrt(sum / d.length) };
-          });
+          return ctx.startRendering().then(hashAudioBuffer);
         }
       },
       parse: function (buf) { return parseMidi(buf); },
@@ -5740,7 +5715,9 @@
   function renderDebug() {
     if (!debugState.open) return;
     var snap = debugSnapshot();
-    if (els.debugSummary) els.debugSummary.textContent = debugVerdict(snap);
+    if (els.debugSummary) {
+      els.debugSummary.textContent = soundLoadError ? soundLoadError : debugVerdict(snap);
+    }
     if (!els.debugBody) return;
     var ev = snap.events.slice().reverse().map(function (e) {
       return "<li><span class=\"t\">" + escapeHtml(fmtDebugTime(e.t)) + "</span>" +
@@ -5760,7 +5737,8 @@
       gridRow("Secure context", snap.secure ? "Yes" : "No") +
       gridRow("Page", describePage(snap)) +
       gridRow("Browser", snap.browser) +
-      gridRow("Sound profile", soundProfile(snap.soundProfile).label) +
+      gridRow("Sound data", soundLoadError ? soundLoadError : (soundDataReady ? "Loaded" : "Loading")) +
+      gridRow("Sound profile", (soundDataReady && soundProfile(snap.soundProfile)) ? soundProfile(snap.soundProfile).label : "—") +
       gridRow("User agent", snap.userAgent || "—", "debug-ua") +
       "</div>";
     var nrows = nativeDiagRows();
@@ -5923,8 +5901,99 @@
     return text;
   }
 
+
+  function hashAudioBuffer(buf) {
+    var d = buf.getChannelData(0), peak = 0, sum = 0, h = 2166136261, i, a, q;
+    for (i = 0; i < d.length; i++) {
+      a = d[i] < 0 ? -d[i] : d[i];
+      if (a > peak) peak = a;
+      sum += d[i] * d[i];
+      q = Math.round(d[i] * 32767);
+      if (q < -32768) q = -32768;
+      if (q > 32767) q = 32767;
+      h ^= (q + 32768) & 255; h = Math.imul(h, 16777619);
+      h ^= ((q + 32768) >> 8) & 255; h = Math.imul(h, 16777619);
+    }
+    return { peak: peak, rms: Math.sqrt(sum / d.length), n: d.length, hash: (h >>> 0).toString(16) };
+  }
+
+  function failSoundData(err) {
+    var msg = (err && err.message) ? err.message : String(err || "unknown error");
+    soundLoadError = "Sound data failed to load, so the piano and beats are silent. " + msg;
+    soundDataReady = false;
+    try { logEvent(soundLoadError); } catch (e) {}
+    if (debugState && debugState.open) renderDebug();
+  }
+
+  function applySoundData(data) {
+    if (!data || data.version !== 1) throw new Error("sound.json: unsupported version");
+    var voices = data.voices, profiles = data.profiles, drums = data.drums, beatsData = data.beats;
+    if (!voices || !voices.presets || !voices.default || !voices.presets[voices.default]) {
+      throw new Error("sound.json: missing voices");
+    }
+    if (!profiles || !profiles["full-range"] || !profiles["small-speaker"]) {
+      throw new Error("sound.json: missing profiles");
+    }
+    if (!drums || !drums.hits || typeof drums.busGain !== "number") {
+      throw new Error("sound.json: missing drums");
+    }
+    if (!beatsData || !Array.isArray(beatsData.patterns) || !beatsData.patterns.length) {
+      throw new Error("sound.json: missing beats");
+    }
+    SOUND_PROFILES = profiles;
+    DEFAULT_VOICE = voices.default;
+    VOICE_IDS = (voices.ids && voices.ids.length) ? voices.ids.slice() : Object.keys(voices.presets);
+    VOICE_PRESETS = voices.presets;
+    BEAT_BUS_GAIN = drums.busGain;
+    if (Array.isArray(drums.voices) && drums.voices.length) BEAT_VOICES = drums.voices.slice();
+    if (drums.levels) BEAT_LEVEL = drums.levels;
+    if (drums.hits) DRUM_HITS = drums.hits;
+    if (drums.env) DRUM_ENV = drums.env;
+    if (typeof drums.noiseSeed === "number") DRUM_NOISE_SEED = drums.noiseSeed;
+    if (typeof beatsData.bpmMin === "number") BEAT_BPM_MIN = beatsData.bpmMin;
+    if (typeof beatsData.bpmMax === "number") BEAT_BPM_MAX = beatsData.bpmMax;
+    if (beatsData.scheduler) {
+      if (typeof beatsData.scheduler.tickMs === "number") BEAT_TICK_MS = beatsData.scheduler.tickMs;
+      if (typeof beatsData.scheduler.ahead === "number") BEAT_AHEAD = beatsData.scheduler.ahead;
+    }
+    BEATS = beatsData.patterns;
+    if (beatsData.defaultId && beatById(beatsData.defaultId).id === beatsData.defaultId) beats.id = beatsData.defaultId;
+    loadSoundPref();
+    fillBeatList();
+    loadBeatPrefs();
+    syncVoiceUI();
+    if (typeof syncLibUI === "function") syncLibUI(true);
+    soundDataReady = true;
+    soundLoadError = "";
+  }
+
+  function adoptSoundData() {
+    if (soundDataReady) return Promise.resolve();
+    if (window.__apSoundData) {
+      applySoundData(window.__apSoundData);
+      soundDataReady = true;
+      return Promise.resolve();
+    }
+    var src = soundDataWait || window.__apSound;
+    if (!src || !src.then) {
+      src = window.fetch
+        ? fetch("data/sound.json?v=" + ASSET_VERSION).then(function (r) {
+            if (!r.ok) throw new Error("sound.json " + r.status);
+            return r.json();
+          })
+        : Promise.reject(new Error("sound.json: no fetch"));
+    }
+    soundDataWait = src.then(function (data) {
+      window.__apSoundData = data;
+      if (!soundDataReady) applySoundData(data);
+      return data;
+    }).catch(function (err) { failSoundData(err); });
+    return soundDataWait;
+  }
+
   /* ---------- boot ---------- */
 
+  adoptSoundData();
   buildKeyboard();
   requestAnimationFrame(rebuildKeyboard);
   fitSlots();
