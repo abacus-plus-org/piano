@@ -49,6 +49,7 @@ private const val THEME_PREFS = "aplus.theme"
 private const val THEME_BG_KEY = "bg"
 private const val THEME_BG_DEFAULT = "#14110e"
 private const val NOTIFY_ASKED_KEY = "notifyAsked"
+private const val NOTIFY_REQ = 1
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -135,6 +136,7 @@ class MainActivity : Activity() {
         }
         NativeSound.init(this)
         NativeSound.onStopped = ::onNativeStopped
+        NativeSound.onPlaying = ::askNotificationsOnce
         if (packageManager.hasSystemFeature(PackageManager.FEATURE_MIDI)) {
             midi = getSystemService(MidiManager::class.java)
         }
@@ -149,6 +151,8 @@ class MainActivity : Activity() {
         super.onResume()
         visible = true
         web.onResume()
+        // If the user granted notifications in Settings while we were backgrounded, show the notice.
+        if (PlaybackService.running && notificationsAllowed()) PlaybackService.refresh(this)
         val m = midi ?: return
         if (!callbackRegistered) { m.registerDeviceCallback(deviceCallback, main); callbackRegistered = true }
         scan()
@@ -184,19 +188,33 @@ class MainActivity : Activity() {
         if (::web.isInitialized) web.evaluateJavascript("window.aplusNativeStopped && aplusNativeStopped()", null)
     }
 
-    // Asked once, at first native playback, on Android 13+. If denied, playback still works; the
-    // ongoing notice is then only listed in the system's active-apps (Task Manager) panel.
-    private fun askNotificationsOnce() = main.post {
-        if (Build.VERSION.SDK_INT < 33 || isFinishing) return@post
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return@post
-        val prefs = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
-        if (prefs.getBoolean(NOTIFY_ASKED_KEY, false)) return@post
-        prefs.edit().putBoolean(NOTIFY_ASKED_KEY, true).apply()
-        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    // Asked once, at first native playback (MIDI, on-screen note, or Play), on Android 13+.
+    // If denied, playback still works; the ongoing notice is then only listed in the system's
+    // active-apps (Task Manager) panel. A notice posted before the grant is dropped, so we
+    // re-post in onRequestPermissionsResult after the user allows it.
+    private fun notificationsAllowed(): Boolean =
+        Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun askNotificationsOnce() {
+        main.post {
+            if (Build.VERSION.SDK_INT < 33 || isFinishing || notificationsAllowed()) return@post
+            val prefs = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
+            if (prefs.getBoolean(NOTIFY_ASKED_KEY, false)) return@post
+            prefs.edit().putBoolean(NOTIFY_ASKED_KEY, true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY_REQ)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode != NOTIFY_REQ) return
+        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            PlaybackService.refresh(this)
+        }
     }
 
     override fun onDestroy() {
         NativeSound.onStopped = null
+        NativeSound.onPlaying = null
         PlaybackService.stop(this)
         releaseBackground()
         unregisterReceiver(usbReceiver)

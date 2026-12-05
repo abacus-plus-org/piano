@@ -6,6 +6,8 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -39,6 +41,8 @@ object NativeSound {
 
     /** Set by the activity: the service stopped (Stop, idle, or task removed). Called on the main thread. */
     @Volatile var onStopped: (() -> Unit)? = null
+    /** Set by the activity: first native note or Play, so it can ask for notification permission. Main thread. */
+    @Volatile var onPlaying: (() -> Unit)? = null
 
     /** MIDI bytes from a keyboard (one whole message), on the port's thread. Mirrors the web's handling. */
     fun midi(msg: IntArray) {
@@ -127,6 +131,7 @@ object NativeSound {
     @Synchronized fun ensure() {
         if (!running && data != null) startEngine()
         PlaybackService.start(app)
+        onPlaying?.let { Handler(Looper.getMainLooper()).post(it) }
     }
 
     @Synchronized private fun startEngine() {

@@ -62,11 +62,18 @@ class PlaybackService : Service() {
 
     private fun notification(): Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Sound playing", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shown while A+Piano keeps playing with the screen off"
-                setShowBadge(false)
-            })
+        if (Build.VERSION.SDK_INT >= 26) {
+            // v8 used CHANNEL_LEGACY at IMPORTANCE_LOW (no status-bar icon, Silent section).
+            // Importance can't be changed on an existing channel, so a new id is required.
+            nm.deleteNotificationChannel(CHANNEL_LEGACY)
+            if (nm.getNotificationChannel(CHANNEL) == null) {
+                nm.createNotificationChannel(NotificationChannel(CHANNEL, "Sound playing", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "Shown while A+Piano keeps playing with the screen off"
+                    setSound(null, null)
+                    enableVibration(false)
+                    setShowBadge(false)
+                })
+            }
         }
         val open = PendingIntent.getActivity(this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -76,19 +83,25 @@ class PlaybackService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         @Suppress("DEPRECATION")
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
-        return b.setSmallIcon(android.R.drawable.ic_media_play)
+        b.setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("A+Piano")
-            .setContentText("Sound stays on with the screen off")
+            .setContentText("Playing · tap Stop to end")
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
-            .build()
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_pause, "Stop", stop).build())
+            .setStyle(Notification.MediaStyle().setShowActionsInCompactView(0))
+        if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        return b.build()
     }
 
     companion object {
         private const val TAG = "AplusSound"
         const val ACTION_STOP = "org.abacusplus.piano.STOP"
-        private const val CHANNEL = "playback"
+        private const val CHANNEL_LEGACY = "playback"
+        private const val CHANNEL = "playing"
         private const val NOTE_ID = 1
         const val IDLE_MS = 3 * 60 * 1000L
         private const val CHECK_MS = 30 * 1000L
@@ -109,6 +122,13 @@ class PlaybackService : Service() {
                 requested = false
                 Log.w(TAG, "could not start playback service", e)
             }
+        }
+
+        /** Re-post the ongoing notice. Needed after POST_NOTIFICATIONS is granted: a notice
+         *  posted before the grant is dropped and does not appear when the user later allows it. */
+        fun refresh(ctx: Context) {
+            if (!running) return
+            ctx.startService(Intent(ctx, PlaybackService::class.java))
         }
 
         fun stop(ctx: Context) { ctx.stopService(Intent(ctx, PlaybackService::class.java)) }
