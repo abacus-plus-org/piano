@@ -1204,6 +1204,79 @@ try {
   check("a reload with Beats mode saved still boots and shows the beat's BPM",
     ns.reload.hooks === true && ns.reload.mode === "beats" && /^1\d\d BPM$/.test(ns.reload.tempo), JSON.stringify(ns.reload));
 
+  // Android app 1.9: the app reports every voice and beat from sound.json, so the page defers all of them.
+  async function loadNativeAll() {
+    const p = await browser.newPage();
+    p.on("pageerror", (err) => jsErrors.push(String(err)));
+    await p.evaluateOnNewDocument(() => {
+      try { localStorage.removeItem("aplus.sound.v1"); localStorage.removeItem("aplus.beats.v1"); } catch (e) {}
+      const calls = window.__nativeCalls = [];
+      const rec = (name) => (...a) => { calls.push([name].concat(a)); return name === "beatStart" ? true : undefined; };
+      window.AplusNative = {
+        inputs: () => "[]", diag: () => "{}",
+        // What NativeSound.capsJson() returns for the bundled sound.json.
+        nativeSound: () => JSON.stringify({ version: 1, ok: true,
+          voices: ["soft-piano", "electric-piano", "organ"], beats: ["rock", "waltz", "swing", "bossa", "hiphop", "click"] }),
+        soundConfig: rec("soundConfig"), noteOn: rec("noteOn"), noteOff: rec("noteOff"), allNotesOff: rec("allNotesOff"),
+        beatStart: rec("beatStart"), beatStop: rec("beatStop"), beatBpm: rec("beatBpm")
+      };
+    });
+    await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+    await p.evaluate(() => window.__pfTest.sound.ready());
+    return await p.evaluate(() => {
+      const T = window.__pfTest, S = T.sound, B = T.play.beats, calls = window.__nativeCalls;
+      const since = (i) => calls.slice(i).map((c) => c[0] + (c.length > 1 ? ":" + c.slice(1).join(",") : "")).filter((c) => c.indexOf("soundConfig") !== 0);
+      const tap = (note, type) => document.querySelector('#keyboard [data-note="' + note + '"]')
+        .dispatchEvent(new PointerEvent(type, { button: 0, pointerId: 5, bubbles: true }));
+      const out = { voices: {}, beats: {} };
+      S.setEnabled(true);
+      for (const id of S.defaults().ids) {
+        S.setVoice(id);
+        const i = calls.length;
+        tap(62, "pointerdown"); tap(62, "pointerup");
+        window.aplusMidiMessage; // MIDI notes are played by the app itself before they reach the page
+        out.voices[id] = { piano: S.native().piano, calls: since(i), web: S.voices(), voice: S.voice() };
+      }
+      // A voice change sends the new voice to the app while a tap is held (the app re-strikes it).
+      S.setVoice("soft-piano");
+      tap(65, "pointerdown");
+      const cfgBefore = calls.filter((c) => c[0] === "soundConfig").length;
+      S.setVoice("organ");
+      out.heldVoiceChange = { cfg: calls.filter((c) => c[0] === "soundConfig").slice(cfgBefore).map((c) => JSON.parse(c[1]).voice), taps: S.native().taps };
+      tap(65, "pointerup");
+      out.heldRelease = since(calls.length - 1);
+      B.setMode("beats");
+      const ids = B.table().map((b) => b.id);
+      out.beatIds = ids;
+      for (const id of ids) {
+        const i = calls.length;
+        B.select(id); // while a beat plays, selecting restarts the loop on the new one
+        if (!B.state().playing) B.start();
+        out.beats[id] = { native: S.native().beat, calls: since(i), bpm: B.state().bpm };
+      }
+      const i = calls.length;
+      B.stop();
+      out.stop = { calls: since(i), native: S.native().beat, playing: B.state().playing };
+      try { localStorage.removeItem("aplus.beats.v1"); localStorage.removeItem("aplus.sound.v1"); } catch (e) {} // later tests share this origin
+      return out;
+    }).finally(() => p.close());
+  }
+  const na = await loadNativeAll();
+  check("Android 1.9: every voice plays natively (taps reach the app, nothing on Web Audio)",
+    Object.keys(na.voices).length === 3 && Object.entries(na.voices).every(([id, v]) =>
+      v.piano === true && v.voice === id && v.web === 0 && JSON.stringify(v.calls) === JSON.stringify(["noteOn:62,80", "noteOff:62"])),
+    JSON.stringify(na.voices));
+  check("Android 1.9: a voice change while a key is held reaches the app, and the held key's release still does",
+    JSON.stringify(na.heldVoiceChange.cfg) === JSON.stringify(["organ"]) && JSON.stringify(na.heldVoiceChange.taps) === "[65]" &&
+      JSON.stringify(na.heldRelease) === JSON.stringify(["noteOff:65"]),
+    JSON.stringify({ c: na.heldVoiceChange, r: na.heldRelease }));
+  check("Android 1.9: every beat starts natively with its own BPM; switching restarts it there; Stop stops it",
+    na.beatIds.length === 6 && na.beatIds.every((id, k) => {
+      const b = na.beats[id], want = k === 0 ? ["beatStart:" + id + "," + b.bpm] : ["beatStop", "beatStart:" + id + "," + b.bpm];
+      return b.native === true && JSON.stringify(b.calls) === JSON.stringify(want);
+    }) && JSON.stringify(na.stop.calls) === JSON.stringify(["beatStop"]) && na.stop.native === false && na.stop.playing === false,
+    JSON.stringify({ beats: na.beats, stop: na.stop }));
+
   const hotplug = await loadHotplug();
   console.log("HOTPLUG", JSON.stringify(hotplug));
   check("no-keyboard status is a one-line Connect a MIDI keyboard prompt",

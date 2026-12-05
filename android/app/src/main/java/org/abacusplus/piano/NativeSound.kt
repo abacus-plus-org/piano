@@ -21,8 +21,6 @@ import java.util.concurrent.ConcurrentLinkedQueue
  */
 object NativeSound {
     private const val TAG = "AplusSound"
-    const val VOICE = "soft-piano"
-    val BEATS = setOf("rock")
 
     private val queue = ConcurrentLinkedQueue<(Synth) -> Unit>()
     @Volatile private var thread: Thread? = null
@@ -57,15 +55,36 @@ object NativeSound {
     @Volatile var lastBpm = 100.0
         private set
 
-    /** MIDI bytes from a keyboard (one whole message), on the port's thread. Mirrors the web's handling. */
-    fun midi(msg: IntArray) {
+    // Notes each keyboard is holding, so an unplug can release them (its note-offs never arrive).
+    private val midiHeld = HashMap<Int, HashSet<Int>>()
+
+    /** MIDI bytes from keyboard [dev] (one whole message), on the port's thread. Mirrors the web's handling. */
+    fun midi(dev: Int, msg: IntArray) {
         if (!pianoNative || outputPaused || msg.size < 3) return
         val type = msg[0] and 0xF0
         when {
-            type == 0x90 && msg[2] > 0 -> noteOn(msg[1], msg[2])
-            type == 0x90 || type == 0x80 -> noteOff(msg[1], true)
+            type == 0x90 && msg[2] > 0 -> {
+                synchronized(midiHeld) { midiHeld.getOrPut(dev) { HashSet() }.add(msg[1]) }
+                noteOn(msg[1], msg[2])
+            }
+            type == 0x90 || type == 0x80 -> {
+                synchronized(midiHeld) { midiHeld[dev]?.remove(msg[1]) }
+                noteOff(msg[1], true)
+            }
             type == 0xB0 && msg[1] == 64 -> sustain(msg[2] >= 64)
+            // All sound off / all notes off: a keyboard's panic button.
+            type == 0xB0 && (msg[1] == 120 || msg[1] == 123) -> {
+                synchronized(midiHeld) { midiHeld[dev]?.clear() }
+                allNotesOff()
+            }
         }
+    }
+
+    /** Keyboard [dev] went away (unplug, or the app closed its ports): release what it was holding. */
+    fun deviceGone(dev: Int, lastDevice: Boolean) {
+        val notes = synchronized(midiHeld) { midiHeld.remove(dev)?.toList().orEmpty() }
+        for (n in notes) noteOff(n, false) // not held by the pedal: the pedal went with the keyboard
+        if (lastDevice) sustain(false)
     }
 
     @Volatile var sampleRate = 0; private set
@@ -74,6 +93,8 @@ object NativeSound {
     @Volatile var underruns = 0; private set
     @Volatile var error: String? = null; private set
 
+    /** Voice for an engine that starts later (the first note after an idle stop). */
+    private var lastVoice: String? = null
     private var enabled = true
     private var volume = 0.7
     private var profile = "small-speaker"
@@ -91,20 +112,23 @@ object NativeSound {
 
     val available get() = data != null
 
+    /** What the page may hand to the app: every voice and beat in the bundled sound.json. */
     fun capsJson(): String = JSONObject()
         .put("version", 1)
-        .put("voices", org.json.JSONArray().put(VOICE))
-        .put("beats", org.json.JSONArray(BEATS.toList()))
+        .put("voices", org.json.JSONArray(data?.voices?.keys?.toList().orEmpty()))
+        .put("beats", org.json.JSONArray(data?.beats?.map { it.id }.orEmpty()))
         .put("ok", available)
         .toString()
 
-    /** Web settings. Native piano is used only when sound is on and Soft Piano is the voice. */
+    /** Web settings. Native piano is used whenever sound is on and the voice is one in sound.json. */
     fun config(enabledIn: Boolean, volumeIn: Double, profileIn: String, voice: String) {
         enabled = enabledIn; volume = volumeIn.coerceIn(0.0, 1.0); profile = profileIn
-        val nowNative = available && enabledIn && voice == VOICE
+        val known = data?.voices?.containsKey(voice) == true
+        val nowNative = enabledIn && known
         if (pianoNative && !nowNative) post { it.allNotesOff() }
         pianoNative = nowNative
-        post { s -> s.enabled = enabled; s.volume = volume; s.setProfile(profile) }
+        post { s -> s.enabled = enabled; s.volume = volume; s.setProfile(profile); if (known) s.setVoice(voice) }
+        if (known) lastVoice = voice
     }
 
     private fun touch() { lastActivity = SystemClock.uptimeMillis() }
@@ -132,9 +156,9 @@ object NativeSound {
     fun allNotesOff() { post { it.allNotesOff() } }
 
     fun beatStart(id: String, bpm: Double): Boolean {
-        if (!available || id !in BEATS) return false
+        val b = data?.beat(id) ?: return false
         lastBeatId = id
-        lastBpm = data!!.clampBpm(bpm, 100).toDouble()
+        lastBpm = data!!.clampBpm(bpm, b.bpm).toDouble()
         outputPaused = false
         resumeBeat = false
         saveResume()
@@ -148,8 +172,7 @@ object NativeSound {
     fun beatStop() { touch(); beatPlaying = false; resumeBeat = false; saveResume(); post { it.beatStop() } }
     fun beatBpm(bpm: Double) {
         val d = data ?: return
-        val v = d.clampBpm(bpm, 100).toDouble()
-        lastBpm = v.toDouble()
+        lastBpm = d.clampBpm(bpm, d.beat(lastBeatId ?: "")?.bpm ?: 100).toDouble()
         post { it.bpm = lastBpm }
     }
 
@@ -169,7 +192,7 @@ object NativeSound {
         if (!running && data != null) startEngine()
         if (resumeBeat) {
             val id = lastBeatId
-            if (id != null && id in BEATS) {
+            if (id != null && data?.beat(id) != null) {
                 beatPlaying = true
                 post { it.beatStart(id, lastBpm) }
             }
@@ -232,7 +255,10 @@ object NativeSound {
         bufferFrames = if (Build.VERSION.SDK_INT >= 24) track.setBufferSizeInFrames(minOf(cap, burst * 2)) else cap
         sampleRate = rate; burstFrames = burst; error = null
         queue.clear()
-        val synth = Synth(d, rate.toDouble()).also { it.enabled = enabled; it.volume = volume; it.setProfile(profile) }
+        val synth = Synth(d, rate.toDouble()).also {
+            it.enabled = enabled; it.volume = volume; it.setProfile(profile)
+            lastVoice?.let { v -> it.setVoice(v) }
+        }
         running = true
         thread = Thread({ loop(track, synth, burst, cap) }, "AplusSound").also { it.start() }
     }

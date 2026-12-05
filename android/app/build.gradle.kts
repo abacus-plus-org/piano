@@ -24,8 +24,8 @@ android {
         applicationId = "org.abacusplus.piano"
         minSdk = 26
         targetSdk = 34
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 10
+        versionName = "1.9"
     }
     signingConfigs {
         if (signingProps != null) create("release") {

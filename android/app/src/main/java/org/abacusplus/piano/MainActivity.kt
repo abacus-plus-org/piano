@@ -365,7 +365,7 @@ class MainActivity : Activity() {
                 val ports = (0 until info.outputPortCount).mapNotNull { i ->
                     device.openOutputPort(i)?.also { port ->
                         // Native sound first (works with the screen off); the page only while it is visible.
-                        val splitter = MidiSplitter { msg -> NativeSound.midi(msg); if (visible) send(id, msg) }
+                        val splitter = MidiSplitter { msg -> NativeSound.midi(id, msg); if (visible) send(id, msg) }
                         port.connect(object : MidiReceiver() {
                             override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) =
                                 splitter.feed(data, offset, count)
@@ -387,6 +387,7 @@ class MainActivity : Activity() {
 
     private fun closeDevice(id: Int) {
         val (device, ports) = open.remove(id) ?: return
+        NativeSound.deviceGone(id, open.isEmpty())
         openResults.remove(id)
         names.remove(id)
         ports.forEach { it.close() }

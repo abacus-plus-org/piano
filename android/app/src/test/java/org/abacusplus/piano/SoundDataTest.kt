@@ -35,22 +35,63 @@ class SoundDataTest {
     }
 
     @Test
-    fun beatHitsMatchTheWebTable() {
-        // golden.beatHits.rock is what the web beatHits() returned for each step.
-        val want = golden.getJSONObject("beatHits").getJSONArray("rock")
-        val rock = data.beat("rock")!!
-        for (i in 0 until rock.stepsPerBar) {
-            val w = want.getJSONArray(i)
-            val got = data.hits(rock, i)
-            assertEquals("step $i", w.length(), got.size)
-            for (j in got.indices) {
-                val o = w.getJSONObject(j)
-                assertEquals(o.getString("voice"), got[j].voice)
-                assertEquals(o.getDouble("level"), got[j].level, 0.0)
-                assertEquals(o.getBoolean("accent"), got[j].accent)
+    fun parsesEveryVoiceAndBeatInTheFile() {
+        val raw = JSONObject(repoFile("data/sound.json").readText())
+        val ids = raw.getJSONObject("voices").getJSONArray("ids")
+        assertEquals((0 until ids.length()).map { ids.getString(it) }.toSet(), data.voices.keys)
+        val pats = raw.getJSONObject("beats").getJSONArray("patterns")
+        assertEquals((0 until pats.length()).map { pats.getJSONObject(it).getString("id") }, data.beats.map { it.id })
+        val organ = data.voices.getValue("organ")
+        assertTrue(organ.sustain)
+        assertEquals(0.82, organ.gainScale, 0.0)
+        assertEquals(0.045, organ.release, 0.0)
+        assertEquals(5, organ.oscs.size)
+        assertEquals(false, organ.useProfileHarmonics)
+        val ep = data.voices.getValue("electric-piano")
+        assertEquals(4.07, ep.oscs[4].mul, 0.0)
+        assertEquals(5, ep.oscs.size)
+        assertEquals(6, data.beat("waltz")!!.stepsPerBar)
+        assertEquals(12, data.beat("swing")!!.stepsPerBar)
+        assertEquals(4, data.beat("click")!!.stepsPerBar)
+        assertEquals(setOf("rim"), data.beat("click")!!.pat.keys)
+    }
+
+    @Test
+    fun beatHitsMatchTheWebTableForEveryBeat() {
+        // golden.beatHits[id] is what the web beatHits() returned for each step of that beat.
+        val all = golden.getJSONObject("beatHits")
+        for (b in data.beats) {
+            val want = all.getJSONArray(b.id)
+            assertEquals(b.id, want.length(), b.stepsPerBar)
+            for (i in 0 until b.stepsPerBar) {
+                val w = want.getJSONArray(i)
+                val got = data.hits(b, i)
+                assertEquals("${b.id} step $i", w.length(), got.size)
+                for (j in got.indices) {
+                    val o = w.getJSONObject(j)
+                    assertEquals(o.getString("voice"), got[j].voice)
+                    assertEquals(o.getDouble("level"), got[j].level, 0.0)
+                    assertEquals(o.getBoolean("accent"), got[j].accent)
+                }
             }
+            // The pattern repeats every bar.
+            assertEquals(data.hits(b, 0).map { it.voice }, data.hits(b, b.stepsPerBar).map { it.voice })
         }
-        assertEquals(data.hits(rock, 0).map { it.voice }, data.hits(rock, 16).map { it.voice })
+    }
+
+    @Test
+    fun stepLengthsForWaltzAndSwing() {
+        val waltz = data.beat("waltz")!!   // 3/4, eighth-note steps: 6 steps = 3 beats
+        val swing = data.beat("swing")!!   // 4/4 shuffle: triplet steps, 12 per bar
+        val click = data.beat("click")!!   // one step per beat
+        assertEquals(60.0 / 90 / 2, data.stepSeconds(waltz, 90.0), 1e-12)
+        assertEquals(3.0 * 60 / 90, waltz.stepsPerBar * data.stepSeconds(waltz, 90.0), 1e-12) // a bar is 3 beats
+        assertEquals(60.0 / 110 / 3, data.stepSeconds(swing, 110.0), 1e-12)
+        assertEquals(4.0 * 60 / 110, swing.stepsPerBar * data.stepSeconds(swing, 110.0), 1e-12) // a bar is 4 beats
+        assertEquals(60.0 / 100, data.stepSeconds(click, 100.0), 1e-12)
+        // Swing: the shuffle is in the pattern, not in uneven step times (equal spacing, like the web).
+        val kick = swing.pat.getValue("kick")
+        assertEquals(listOf(0, 3, 6, 9), kick.indices.filter { kick[it] != '.' })
     }
 
     @Test
@@ -71,9 +112,9 @@ class SynthTest {
     private fun db(x: Double) = 20 * log10(x)
 
     /** Same schedule as the web renderVoice(): note at 0.02 s, 1.2 s at 44.1 kHz, volume 0.7. */
-    private fun renderVoice(profile: String, notes: IntArray, vel: Int): FloatArray {
+    private fun renderVoice(voice: String, profile: String, notes: IntArray, vel: Int): FloatArray {
         val sr = 44100.0
-        val s = Synth(data, sr).also { it.setProfile(profile) }
+        val s = Synth(data, sr).also { it.setProfile(profile); it.setVoice(voice) }
         val out = FloatArray(Math.ceil(sr * 1.2).toInt())
         val lead = Math.round(0.02 * sr).toInt()
         val a = FloatArray(lead); s.render(a, lead); System.arraycopy(a, 0, out, 0, lead)
@@ -84,18 +125,19 @@ class SynthTest {
         return out
     }
 
-    /** Same schedule as the web beats.render(id, 2 bars): steps from 0.05 s, 0.5 s tail. */
-    private fun renderBeat(profile: String, chord: IntArray?): FloatArray {
+    /** Same schedule as the web beats.render(id, 2 bars, chord, bpm): steps from 0.05 s, 0.5 s tail. */
+    private fun renderBeat(id: String, profile: String, chord: IntArray?, bpm: Int = data.beat(id)!!.bpm,
+                           chordVoice: String = "soft-piano", chordVel: Int = 90): FloatArray {
         val sr = 44100.0
-        val rock = data.beat("rock")!!
-        val secs = 2 * rock.bar * 60.0 / rock.bpm
+        val b = data.beat(id)!!
+        val secs = 2 * b.bar * 60.0 / bpm
         val total = Math.ceil(sr * (secs + 0.5)).toInt()
-        val s = Synth(data, sr).also { it.setProfile(profile) }
-        s.beatStart("rock", rock.bpm.toDouble(), 0.05)
+        val s = Synth(data, sr).also { it.setProfile(profile); it.setVoice(chordVoice) }
+        s.beatStart(id, bpm.toDouble(), 0.05)
         val out = FloatArray(total)
         var pos = 0
-        fun run(n: Int) { val b = FloatArray(n); s.render(b, n); System.arraycopy(b, 0, out, pos, n); pos += n }
-        if (chord != null) { run(Math.round(0.05 * sr).toInt()); chord.forEach { s.noteOn(it, 90) } }
+        fun run(n: Int) { if (n <= 0) return; val bf = FloatArray(n); s.render(bf, n); System.arraycopy(bf, 0, out, pos, n); pos += n }
+        if (chord != null) { run(Math.round(0.05 * sr).toInt()); chord.forEach { s.noteOn(it, chordVel) } }
         run(Math.ceil((0.05 + secs) * sr).toInt() - pos)
         s.beatStop()
         run(total - pos)
@@ -111,24 +153,99 @@ class SynthTest {
     }
 
     @Test
-    fun softPianoMatchesWebRenders() {
+    fun everyVoiceMatchesWebRenders() {
         val cases = mapOf("C4" to (intArrayOf(60) to 100), "C2" to (intArrayOf(36) to 100),
             "C5" to (intArrayOf(72) to 127), "chord" to (intArrayOf(48, 52, 55, 60, 64, 67) to 127))
-        for (p in listOf("small-speaker", "full-range")) {
-            val g = golden.getJSONObject("voiceRenders").getJSONObject(p).getJSONObject("soft-piano")
-            for ((k, c) in cases) check("soft-piano $p $k", renderVoice(p, c.first, c.second), g.getJSONObject(k), 0.5, 1.0)
+        for (p in listOf("small-speaker", "full-range")) for (vid in data.voices.keys) {
+            val g = golden.getJSONObject("voiceRenders").getJSONObject(p).getJSONObject(vid)
+            for ((k, c) in cases) check("$vid $p $k", renderVoice(vid, p, c.first, c.second), g.getJSONObject(k), 0.5, 1.0)
         }
     }
 
     @Test
-    fun rockMatchesWebRenders() {
+    fun everyBeatMatchesWebRenders() {
+        for (p in listOf("small-speaker", "full-range")) for (b in data.beats) {
+            val g = golden.getJSONObject("beatRenders").getJSONObject(p)
+            // Swing's RMS reads about -0.4 dB: the web's offline render adds one extra kick at its very end
+            // (its float-accumulated clock lands just under the end), which the native step count does not.
+            // Peaks get 2 dB: Chromium runs an oscillator's first partial 128-frame render quantum at the
+            // param's default frequency (440 Hz), which shifts each tone hit's onset phase. Native starts clean.
+            check("${b.id} $p", renderBeat(b.id, p, null), g.getJSONObject(b.id), 0.5, 2.0)
+        }
         for (p in listOf("small-speaker", "full-range")) {
             val g = golden.getJSONObject("beatRenders").getJSONObject(p)
-            // Peaks get 2 dB: Chromium runs an oscillator's first partial 128-frame render quantum at the
-            // param's default frequency (440 Hz), which shifts each kick's onset phase. Native starts clean.
-            check("rock $p", renderBeat(p, null), g.getJSONObject("rock"), 0.5, 2.0)
-            check("rock+chord $p", renderBeat(p, intArrayOf(60, 64, 67)), g.getJSONObject("rockPlusChord"), 0.5, 2.0)
+            check("rock+chord $p", renderBeat("rock", p, intArrayOf(60, 64, 67), 100), g.getJSONObject("rockPlusChord"), 0.5, 2.0)
         }
+    }
+
+    @Test
+    fun loudChordPlusAnyBeatDoesNotClip() {
+        val chord = intArrayOf(36, 48, 52, 55, 60, 64, 67, 72)
+        for (p in listOf("small-speaker", "full-range")) for (v in data.voices.keys) for (b in data.beats) {
+            val pk = peak(renderBeat(b.id, p, chord, b.bpm, v, 127))
+            println("HEADROOM %-14s %-13s %-6s peak %.3f".format(p, v, b.id, pk))
+            assertTrue("$p $v ${b.id} peak $pk", pk < 0.98)
+        }
+    }
+
+    @Test
+    fun waltzAndSwingStepsLandOnTheWebTimes() {
+        // Native step frames vs the web scheduler (beatAdvance): time_i = start + sum of step lengths.
+        for (id in listOf("waltz", "swing", "click", "bossa")) {
+            val sr = 48000.0
+            val b = data.beat(id)!!
+            val s = Synth(data, sr)
+            val log = ArrayList<Pair<Int, Long>>()
+            s.onStep = { step, frame -> log.add(step to frame) }
+            s.beatStart(id, b.bpm.toDouble(), 0.05)
+            val buf = FloatArray(512)
+            repeat(((2.2 * b.bar * 60 / b.bpm * sr) / 512).toInt() + 1) { s.render(buf, buf.size) }
+            val stepLen = data.stepSeconds(b, b.bpm.toDouble()) * sr
+            assertTrue("$id logged steps", log.size > b.stepsPerBar)
+            log.forEachIndexed { i, (step, frame) ->
+                assertEquals("$id step index", i % b.stepsPerBar, step)
+                // A step starts on the first whole frame at or after its exact time.
+                val exact = 0.05 * sr + i * stepLen
+                assertTrue("$id #$i frame $frame vs $exact", frame >= exact - 1e-6 && frame < exact + 1.0 + 1e-6)
+            }
+        }
+    }
+
+    @Test
+    fun organSustainsWhileHeldAndReleasesQuicklyOnNoteOff() {
+        val sr = 48000.0
+        val s = Synth(data, sr).also { it.setVoice("organ") }
+        val buf = FloatArray(4800)
+        s.noteOn(60, 100)
+        repeat(30) { s.render(buf, buf.size) } // 3 s held
+        val held = rms(buf)
+        assertTrue("organ still sounding after 3 s", held > 1e-3)
+        s.noteOff(60, false)
+        s.render(buf, buf.size) // 100 ms: the 45 ms release plus pad is over
+        s.render(buf, buf.size)
+        assertTrue("organ silent after release", rms(buf) < 1e-5)
+        // The piano, by contrast, decays on its own while held.
+        val p = Synth(data, sr)
+        p.noteOn(60, 100)
+        repeat(100) { p.render(buf, buf.size) } // 10 s
+        assertTrue("piano has decayed", rms(buf) < held * 0.2)
+    }
+
+    @Test
+    fun changingVoiceRestrikesHeldNotesAndAllNotesOffClearsEverything() {
+        val sr = 48000.0
+        val s = Synth(data, sr)
+        val buf = FloatArray(4800)
+        s.noteOn(60, 100); s.noteOn(64, 100)
+        s.render(buf, buf.size)
+        s.setVoice("organ")
+        repeat(30) { s.render(buf, buf.size) }
+        assertTrue("held notes sound as the organ (sustained)", rms(buf) > 1e-3)
+        s.allNotesOff()
+        repeat(3) { s.render(buf, buf.size) }
+        assertTrue("no stuck notes after allNotesOff", rms(buf) < 1e-5)
+        s.setVoice("nope") // unknown ids are ignored
+        assertEquals("organ", s.voiceId)
     }
 
     @Test

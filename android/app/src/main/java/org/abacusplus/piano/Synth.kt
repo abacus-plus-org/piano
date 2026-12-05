@@ -23,7 +23,8 @@ class Synth(private val data: SoundData, val sampleRate: Double) {
     private var profile = data.profiles[profileId] ?: data.profiles.values.first()
     var volume = 0.7
     var enabled = true
-    var voiceId = "soft-piano"
+    var voiceId = data.defaultVoice
+        private set
 
     private val voices = HashMap<Int, PianoVoice>()
     private val releasing = ArrayList<PianoVoice>()
@@ -61,6 +62,14 @@ class Synth(private val data: SoundData, val sampleRate: Double) {
         profile = p
         highpass.highpass(if (p.highpassHz > 0) p.highpassHz else 20.0, 0.7, sr)
         comp.configure(p.compressor)
+    }
+
+    /** Voice for new notes. Notes already sounding are re-struck with it, like the web setVoice(). */
+    fun setVoice(id: String) {
+        val def = data.voices[id] ?: return
+        if (id == voiceId) return
+        voiceId = id
+        for (e in voices.entries) e.setValue(PianoVoice(e.key, e.value.vel, def))
     }
 
     fun noteOn(note: Int, vel: Int) {
@@ -259,7 +268,7 @@ class Synth(private val data: SoundData, val sampleRate: Double) {
         return sqrt(ref / max(power, 1e-6))
     }
 
-    private inner class PianoVoice(note: Int, vel: Int, private val def: SoundData.Voice) {
+    private inner class PianoVoice(note: Int, val vel: Int, private val def: SoundData.Voice) {
         private val types = ArrayList<String>()
         private val levels = ArrayList<Double>()
         private val incs = ArrayList<Double>()
