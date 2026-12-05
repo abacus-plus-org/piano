@@ -22,6 +22,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
+import android.Manifest
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
 import android.webkit.WebResourceError
@@ -47,6 +48,7 @@ private const val LOCAL_URL = "https://$ASSET_HOST/index.html"
 private const val THEME_PREFS = "aplus.theme"
 private const val THEME_BG_KEY = "bg"
 private const val THEME_BG_DEFAULT = "#14110e"
+private const val NOTIFY_ASKED_KEY = "notifyAsked"
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -60,6 +62,8 @@ class MainActivity : Activity() {
     private val openResults = ConcurrentHashMap<Int, String>()
     private val events = Collections.synchronizedList(mutableListOf<String>())
     private val THEME_COLOR_HEX = Regex("^#[0-9a-fA-F]{6}$")
+    @Volatile private var visible = false
+    private var callbackRegistered = false
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -93,6 +97,20 @@ class MainActivity : Activity() {
                 val color = Color.parseColor(hex)
                 main.post { applyThemeColor(color) }
             }
+            // Native sound (phase 1: Soft Piano and Rock). The page checks nativeSound() before using these.
+            @JavascriptInterface fun nativeSound(): String = NativeSound.capsJson()
+            @JavascriptInterface fun soundConfig(json: String) {
+                val o = try { JSONObject(json) } catch (e: Exception) { return }
+                NativeSound.config(o.optBoolean("enabled", true), o.optDouble("volume", 0.7),
+                    o.optString("profile", "small-speaker"), o.optString("voice", ""))
+            }
+            @JavascriptInterface fun noteOn(note: Int, vel: Int) { NativeSound.noteOn(note, vel); askNotificationsOnce() }
+            @JavascriptInterface fun noteOff(note: Int) = NativeSound.noteOff(note, false)
+            @JavascriptInterface fun allNotesOff() = NativeSound.allNotesOff()
+            @JavascriptInterface fun beatStart(id: String, bpm: Double): Boolean =
+                NativeSound.beatStart(id, bpm).also { if (it) askNotificationsOnce() }
+            @JavascriptInterface fun beatStop() = NativeSound.beatStop()
+            @JavascriptInterface fun beatBpm(bpm: Double) = NativeSound.beatBpm(bpm)
         }, "AplusNative")
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
@@ -115,6 +133,8 @@ class MainActivity : Activity() {
                 if (req.isForMainFrame && req.url.host != ASSET_HOST) view.loadUrl(LOCAL_URL)
             }
         }
+        NativeSound.init(this)
+        NativeSound.onStopped = ::onNativeStopped
         if (packageManager.hasSystemFeature(PackageManager.FEATURE_MIDI)) {
             midi = getSystemService(MidiManager::class.java)
         }
@@ -127,9 +147,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        visible = true
         web.onResume()
         val m = midi ?: return
-        m.registerDeviceCallback(deviceCallback, main)
+        if (!callbackRegistered) { m.registerDeviceCallback(deviceCallback, main); callbackRegistered = true }
         scan()
     }
 
@@ -139,14 +160,45 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        // Close on pause and reopen on resume so a stale connection never survives a background.
-        midi?.unregisterDeviceCallback(deviceCallback)
-        open.keys.toList().forEach(::closeDevice)
+        visible = false
+        // While native sound keeps playing (service running), keyboards stay open and drive it directly.
+        // Otherwise close on pause and reopen on resume so a stale connection never survives a background.
+        if (!PlaybackService.active) {
+            val beatWasOn = NativeSound.beatPlaying // only if the service could not start
+            releaseBackground()
+            if (beatWasOn) web.evaluateJavascript("window.aplusNativeStopped && aplusNativeStopped()", null)
+        }
         web.onPause()
         super.onPause()
     }
 
+    private fun releaseBackground() {
+        if (callbackRegistered) { midi?.unregisterDeviceCallback(deviceCallback); callbackRegistered = false }
+        open.keys.toList().forEach(::closeDevice)
+        NativeSound.shutdown()
+    }
+
+    // The service stopped (notification Stop, idle timeout, or task removed).
+    private fun onNativeStopped() {
+        if (!visible) releaseBackground()
+        if (::web.isInitialized) web.evaluateJavascript("window.aplusNativeStopped && aplusNativeStopped()", null)
+    }
+
+    // Asked once, at first native playback, on Android 13+. If denied, playback still works; the
+    // ongoing notice is then only listed in the system's active-apps (Task Manager) panel.
+    private fun askNotificationsOnce() = main.post {
+        if (Build.VERSION.SDK_INT < 33 || isFinishing) return@post
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return@post
+        val prefs = getSharedPreferences(THEME_PREFS, MODE_PRIVATE)
+        if (prefs.getBoolean(NOTIFY_ASKED_KEY, false)) return@post
+        prefs.edit().putBoolean(NOTIFY_ASKED_KEY, true).apply()
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    }
+
     override fun onDestroy() {
+        NativeSound.onStopped = null
+        PlaybackService.stop(this)
+        releaseBackground()
         unregisterReceiver(usbReceiver)
         web.destroy()
         super.onDestroy()
@@ -264,7 +316,8 @@ class MainActivity : Activity() {
                 if (open.containsKey(id) || isFinishing) { device.close(); return@openDevice }
                 val ports = (0 until info.outputPortCount).mapNotNull { i ->
                     device.openOutputPort(i)?.also { port ->
-                        val splitter = MidiSplitter { msg -> send(id, msg) }
+                        // Native sound first (works with the screen off); the page only while it is visible.
+                        val splitter = MidiSplitter { msg -> NativeSound.midi(msg); if (visible) send(id, msg) }
                         port.connect(object : MidiReceiver() {
                             override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) =
                                 splitter.feed(data, offset, count)
@@ -338,6 +391,7 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) { a.put(JSONObject().put("name", "error: $e")) }
         })
+        o.put("sound", NativeSound.diagJson())
         o.put("events", JSONArray(synchronized(events) { events.toList() }))
         return o.toString()
     }

@@ -69,8 +69,8 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1796433009">
-  <link rel="preload" href="data/sound.json?v=1796433009" as="fetch">
+  <link rel="stylesheet" href="css/style.css?v=1796435318">
+  <link rel="preload" href="data/sound.json?v=1796435318" as="fetch">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -263,12 +263,12 @@
 
   <script>
   /* Start loading shared sound data (voices, beats, drums) before app.js runs. */
-  window.__apSound = fetch("data/sound.json?v=1796433009").then(function (r) {
+  window.__apSound = fetch("data/sound.json?v=1796435318").then(function (r) {
     if (!r.ok) throw new Error("sound.json " + r.status);
     return r.json();
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1796433009" defer></script>
+  <script src="js/app.js?v=1796435318" defer></script>
 </body>
 </html>

@@ -1937,7 +1937,7 @@
     setKeyVisual(note);
     scrollNoteIntoView(note);
     updateReadout();
-    soundNoteOn(note, vel);
+    soundNoteOn(note, vel, source);
     playKey(note);
   }
 
@@ -3057,6 +3057,8 @@
   function applySoundProfile(id) {
     audio.profile = SOUND_PROFILES[id] ? id : detectSoundProfileId();
     setChainParams(audio.chain, soundProfile(), audio.volume);
+    nativeProfileSet = true;
+    syncNativeSound();
     return audio.profile;
   }
 
@@ -3151,6 +3153,7 @@
   }
 
   function silenceAll(suspend) {
+    releaseNativeTaps();
     Object.keys(audio.voices).forEach(function (n) { stopVoice(parseInt(n, 10), true); });
     audio.voices = {};
     if (suspend && audio.ctx && audio.ctx.state === "running") {
@@ -3251,16 +3254,55 @@
     startVoiceOn(ctx, audio.chain.input, note, vel, ctx.currentTime, soundProfile(), true);
   }
 
-  function soundNoteOn(note, vel) {
+  // A+Piano Android app 1.6+ can play Soft Piano and the Rock beat natively, so they keep sounding
+  // with the screen off. Only keyboard and on-screen notes use it; everything else stays on Web Audio.
+  // Browsers have no AplusNative.nativeSound, so nothing here runs for them.
+  var nativeCaps = (function () {
+    try {
+      if (!window.AplusNative || typeof window.AplusNative.nativeSound !== "function") return null;
+      var c = JSON.parse(window.AplusNative.nativeSound());
+      return c && c.version === 1 && c.ok !== false && Array.isArray(c.voices) && Array.isArray(c.beats) ? c : null;
+    } catch (e) { return null; }
+  })();
+  var nativeTaps = {}, nativeProfileSet = false;
+  function nativePiano() {
+    return !!(nativeCaps && audio.enabled && soundDataReady && nativeCaps.voices.indexOf(audio.voice) >= 0);
+  }
+  function nativeBeat(id) { return !!(nativeCaps && soundDataReady && nativeCaps.beats.indexOf(id) >= 0); }
+  function nativeCall(name) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    try { return window.AplusNative[name].apply(window.AplusNative, args); } catch (e) { return null; }
+  }
+  function releaseNativeTaps() {
+    Object.keys(nativeTaps).forEach(function (n) { nativeCall("noteOff", parseInt(n, 10)); });
+    nativeTaps = {};
+  }
+  // The app plays MIDI natively only while the page says: sound on and a native voice selected.
+  function syncNativeSound() {
+    if (!nativeCaps || !soundDataReady) return;
+    nativeCall("soundConfig", JSON.stringify({ enabled: audio.enabled, volume: audio.volume,
+      // Before Web Audio starts (native notes don't need it) the profile is still the boot default.
+      profile: nativeProfileSet ? audio.profile : detectSoundProfileId(), voice: audio.voice }));
+    if (!nativePiano()) releaseNativeTaps();
+  }
+
+  function soundNoteOn(note, vel, source) {
+    if ((source === "midi" || source === "touch") && nativePiano()) {
+      stopVoice(note, true);
+      // Keyboard notes were already played by the app before they reached the page.
+      if (source === "touch") { nativeTaps[note] = true; nativeCall("noteOn", note, vel); }
+      return;
+    }
     startVoice(note, vel);
   }
 
   function soundNoteOff(note) {
+    if (nativeTaps[note]) { delete nativeTaps[note]; nativeCall("noteOff", note); }
     stopVoice(note, false);
   }
 
   function startHeldVoices() {
-    if (!audio.enabled) return;
+    if (!audio.enabled || nativePiano()) return;
     Object.keys(state.held).forEach(function (n) {
       var e = state.held[n];
       startVoice(parseInt(n, 10), e && e.vel != null ? e.vel : 100);
@@ -3286,6 +3328,7 @@
     audio.voice = VOICE_PRESETS[id] ? id : DEFAULT_VOICE;
     syncVoiceUI();
     saveSoundPref();
+    syncNativeSound();
     if (audio.enabled && audio.ctx && audio.ctx.state === "running") startHeldVoices();
     return audio.voice;
   }
@@ -3320,6 +3363,7 @@
     } else {
       silenceAll(true);
     }
+    syncNativeSound();
     syncSoundUI();
     saveSoundPref();
   }
@@ -3330,6 +3374,7 @@
       try { audio.master.gain.setTargetAtTime(audio.volume, audio.ctx.currentTime, 0.02); }
       catch (e) { audio.master.gain.value = audio.volume; }
     }
+    syncNativeSound();
     syncSoundUI();
     saveSoundPref();
   }
@@ -3661,7 +3706,7 @@
   var DRUM_HITS = {};
   var DRUM_ENV = { attack: 0.002, floor: 0.0001, stopPad: 0.03 };
   var DRUM_NOISE_SEED = 12345;
-  var beats = { mode: "songs", id: "rock", bpm: {}, playing: false, timer: 0, st: null, bus: null };
+  var beats = { mode: "songs", id: "rock", bpm: {}, playing: false, timer: 0, st: null, bus: null, native: false };
   var beatNoise = null;
 
   function beatById(id) {
@@ -3802,12 +3847,15 @@
     }
     beats.playing = true;
     beats.st = { step: 0, time: 0, ready: false };
-    beatTick();
+    // Native beats are scheduled sample-accurately by the app and keep going with the screen off.
+    beats.native = nativeBeat(beats.id) && nativeCall("beatStart", beats.id, beatBpmFor(beats.id)) === true;
+    if (!beats.native) beatTick();
     updatePlayChrome();
   }
   function beatStop() {
     if (!beats.playing) return;
     beats.playing = false;
+    if (beats.native) { beats.native = false; nativeCall("beatStop"); }
     if (beats.timer) { clearTimeout(beats.timer); beats.timer = 0; }
     var bus = beats.bus;
     beats.bus = null;
@@ -3824,8 +3872,13 @@
     updatePlayChrome();
   }
   function beatsActive() { return beats.mode === "beats"; }
-  document.addEventListener("visibilitychange", function () { if (document.hidden) beatStop(); });
+  document.addEventListener("visibilitychange", function () { if (document.hidden && !beats.native) beatStop(); });
   window.addEventListener("pagehide", beatStop);
+  // The app stopped native sound (notification Stop, idle timeout): show the beat as stopped.
+  window.aplusNativeStopped = function () {
+    nativeTaps = {};
+    if (beats.native) { beats.native = false; beatStop(); }
+  };
 
   // Standard MIDI file -> { ppq, bpm, beatsPerBar, notes: [{ note, start, end }] } with times in beats.
   function parseMidi(buf) {
@@ -4588,6 +4641,7 @@
   function syncTempoUI() {
     if (!pe.tempo) return;
     if (beatsActive()) {
+      if (!BEATS.length) return; // saved Beats mode at boot: sound.json fills BEATS, then syncs again
       var bpm = beatBpmFor(beats.id);
       pe.tempo.min = BEAT_BPM_MIN; pe.tempo.max = BEAT_BPM_MAX; pe.tempo.step = 1;
       pe.tempo.value = bpm;
@@ -4635,6 +4689,8 @@
     setBeatSelection(b.id);
     // Playing: the new pattern starts from its first step on the next tick; tempo follows the beat's own BPM.
     if (changed && beats.st) beats.st.step = 0;
+    // Switching between a native and a web beat (or to another native one) restarts the loop there.
+    if (changed && beats.playing && (beats.native || nativeBeat(b.id))) { beatStop(); beatStart(); }
     syncTempoUI();
     saveBeatPrefs();
   }
@@ -4642,6 +4698,7 @@
   function setBeatBpm(v, save) {
     var b = beatById(beats.id);
     beats.bpm[b.id] = beatClampBpm(v, b.bpm);
+    if (beats.native && beats.playing) nativeCall("beatBpm", beats.bpm[b.id]);
     syncTempoUI();
     if (save !== false) saveBeatPrefs();
   }
@@ -5193,6 +5250,7 @@
       drums: function () {
         return { busGain: BEAT_BUS_GAIN, levels: JSON.parse(JSON.stringify(BEAT_LEVEL)), voices: BEAT_VOICES.slice(), hits: JSON.parse(JSON.stringify(DRUM_HITS)), env: JSON.parse(JSON.stringify(DRUM_ENV)), noiseSeed: DRUM_NOISE_SEED };
       },
+      native: function () { return { caps: nativeCaps, piano: nativePiano(), beat: beats.native, taps: Object.keys(nativeTaps).map(Number) }; },
       renderVoice: function (voiceId, profileId, notes, vel, dur) {
         if (!soundDataReady) return Promise.reject(new Error(soundLoadError || "sound.json not loaded"));
         var prof = soundProfile(profileId), sr = 44100;
@@ -5637,6 +5695,14 @@
         " · permission " + (u.permission ? "yes" : "no") + " · interfaces " +
         (u.interfaces || []).map(function (i) { return i[0] + "/" + i[1] + (i[0] === 1 && i[1] === 3 ? " (MIDI)" : ""); }).join(", ")]);
     });
+    if (d.sound) {
+      var so = d.sound;
+      rows.push(["Native sound", !so.available ? "Unavailable" + (so.error ? ": " + so.error : "") :
+        (so.running ? "Running · " + so.rate + " Hz · burst " + so.burst + " · buffer " + so.bufferFrames +
+          " frames (" + so.bufferMs + " ms) · underruns " + so.underruns : "Idle") +
+        " · piano " + (so.pianoNative ? "native" : "web") + " · service " + (so.service ? "on" : "off") +
+        (so.error ? " · " + so.error : "")]);
+    }
     (d.events || []).slice().reverse().forEach(function (e) { rows.push(["App event", e]); });
     return rows;
   }
@@ -5965,6 +6031,7 @@
     if (typeof syncLibUI === "function") syncLibUI(true);
     soundDataReady = true;
     soundLoadError = "";
+    syncNativeSound();
   }
 
   function adoptSoundData() {

@@ -24,8 +24,8 @@ android {
         applicationId = "org.abacusplus.piano"
         minSdk = 26
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 7
+        versionName = "1.6"
     }
     signingConfigs {
         if (signingProps != null) create("release") {
@@ -50,4 +50,5 @@ tasks.named("preBuild") { dependsOn(copyWeb) }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // org.json is stubbed in plain JVM unit tests
 }

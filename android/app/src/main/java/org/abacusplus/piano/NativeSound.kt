@@ -1,0 +1,214 @@
+package org.abacusplus.piano
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.os.Build
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentLinkedQueue
+
+/**
+ * Phase 1 native sound: Soft Piano notes and the Rock beat, rendered by [Synth] into a low-latency
+ * AudioTrack on its own thread. Callers (bridge, MIDI thread) only enqueue commands; the audio thread
+ * drains the queue at the start of each burst, so beat steps stay sample-accurate inside [Synth].
+ */
+object NativeSound {
+    private const val TAG = "AplusSound"
+    const val VOICE = "soft-piano"
+    val BEATS = setOf("rock")
+
+    private val queue = ConcurrentLinkedQueue<(Synth) -> Unit>()
+    @Volatile private var thread: Thread? = null
+    @Volatile private var running = false
+    private var data: SoundData? = null
+    private lateinit var app: Context
+
+    /** True while the web says: sound on and Soft Piano selected. MIDI then plays natively. */
+    @Volatile var pianoNative = false
+        private set
+    @Volatile var beatPlaying = false
+        private set
+    /** Uptime of the last note or beat change; the service's idle timeout reads it. */
+    @Volatile var lastActivity = 0L
+        private set
+
+    /** Set by the activity: the service stopped (Stop, idle, or task removed). Called on the main thread. */
+    @Volatile var onStopped: (() -> Unit)? = null
+
+    /** MIDI bytes from a keyboard (one whole message), on the port's thread. Mirrors the web's handling. */
+    fun midi(msg: IntArray) {
+        if (!pianoNative || msg.size < 3) return
+        val type = msg[0] and 0xF0
+        when {
+            type == 0x90 && msg[2] > 0 -> noteOn(msg[1], msg[2])
+            type == 0x90 || type == 0x80 -> noteOff(msg[1], true)
+            type == 0xB0 && msg[1] == 64 -> sustain(msg[2] >= 64)
+        }
+    }
+
+    @Volatile var sampleRate = 0; private set
+    @Volatile var burstFrames = 0; private set
+    @Volatile var bufferFrames = 0; private set
+    @Volatile var underruns = 0; private set
+    @Volatile var error: String? = null; private set
+
+    private var enabled = true
+    private var volume = 0.7
+    private var profile = "small-speaker"
+
+    fun init(ctx: Context) {
+        if (::app.isInitialized) return
+        app = ctx.applicationContext
+        data = try {
+            SoundData.parse(app.assets.open("data/sound.json").bufferedReader().use { it.readText() })
+        } catch (e: Exception) {
+            error = "sound.json: ${e.message}"; Log.w(TAG, "sound.json", e); null
+        }
+    }
+
+    val available get() = data != null
+
+    fun capsJson(): String = JSONObject()
+        .put("version", 1)
+        .put("voices", org.json.JSONArray().put(VOICE))
+        .put("beats", org.json.JSONArray(BEATS.toList()))
+        .put("ok", available)
+        .toString()
+
+    /** Web settings. Native piano is used only when sound is on and Soft Piano is the voice. */
+    fun config(enabledIn: Boolean, volumeIn: Double, profileIn: String, voice: String) {
+        enabled = enabledIn; volume = volumeIn.coerceIn(0.0, 1.0); profile = profileIn
+        val nowNative = available && enabledIn && voice == VOICE
+        if (pianoNative && !nowNative) post { it.allNotesOff() }
+        pianoNative = nowNative
+        post { s -> s.enabled = enabled; s.volume = volume; s.setProfile(profile) }
+    }
+
+    private fun touch() { lastActivity = SystemClock.uptimeMillis() }
+
+    fun noteOn(note: Int, vel: Int) {
+        if (!pianoNative) return
+        touch()
+        ensure(); post { it.noteOn(note, vel) }
+    }
+
+    fun noteOff(note: Int, fromMidi: Boolean) {
+        touch(); post { it.noteOff(note, fromMidi) }
+    }
+
+    fun sustain(on: Boolean) { touch(); post { it.sustain(on) } }
+    fun allNotesOff() { post { it.allNotesOff() } }
+
+    fun beatStart(id: String, bpm: Double): Boolean {
+        if (!available || id !in BEATS) return false
+        touch(); beatPlaying = true
+        ensure(); post { it.beatStart(id, bpm) }
+        return true
+    }
+
+    fun beatStop() { touch(); beatPlaying = false; post { it.beatStop() } }
+    fun beatBpm(bpm: Double) {
+        val d = data ?: return
+        val v = d.clampBpm(bpm, 100).toDouble()
+        post { it.bpm = v }
+    }
+
+    /** No beat running: the service may time out after a quiet spell (notes decay within seconds). */
+    val idle get() = !beatPlaying
+
+    private fun post(cmd: (Synth) -> Unit) { if (running) queue.add(cmd) }
+
+    /** Starts the audio thread (if needed) and the keep-alive service. */
+    @Synchronized fun ensure() {
+        if (!running && data != null) startEngine()
+        PlaybackService.start(app)
+    }
+
+    @Synchronized private fun startEngine() {
+        val d = data ?: return
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val rate = am.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 48000
+        val burst = (am.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: 192).coerceIn(64, 2048)
+        val minBytes = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+        val track = try {
+            AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                .setAudioFormat(AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
+                    .setSampleRate(rate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(maxOf(minBytes, burst * 4 * 2))
+                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                .build()
+        } catch (e: Exception) {
+            error = "AudioTrack: ${e.message}"; Log.w(TAG, "AudioTrack", e); return
+        }
+        // Start at two bursts of buffering; grow by a burst on each underrun (up to the capacity).
+        val cap = if (Build.VERSION.SDK_INT >= 24) track.bufferCapacityInFrames else maxOf(minBytes / 4, burst * 2)
+        bufferFrames = if (Build.VERSION.SDK_INT >= 24) track.setBufferSizeInFrames(minOf(cap, burst * 2)) else cap
+        sampleRate = rate; burstFrames = burst; error = null
+        queue.clear()
+        val synth = Synth(d, rate.toDouble()).also { it.enabled = enabled; it.volume = volume; it.setProfile(profile) }
+        running = true
+        thread = Thread({ loop(track, synth, burst, cap) }, "AplusSound").also { it.start() }
+    }
+
+    private fun loop(track: AudioTrack, synth: Synth, burst: Int, cap: Int) {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        val buf = FloatArray(burst)
+        var lastUnderruns = 0
+        try {
+            track.play()
+            while (running) {
+                while (true) { val c = queue.poll() ?: break; c(synth) }
+                synth.render(buf, burst)
+                track.write(buf, 0, burst, AudioTrack.WRITE_BLOCKING)
+                if (Build.VERSION.SDK_INT >= 24) {
+                    val u = track.underrunCount
+                    if (u > lastUnderruns) {
+                        lastUnderruns = u; underruns = u
+                        if (bufferFrames < cap) bufferFrames = track.setBufferSizeInFrames(minOf(cap, bufferFrames + burst))
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            error = "audio thread: ${e.message}"; Log.w(TAG, "audio thread", e)
+        } finally {
+            try { track.stop() } catch (_: Exception) {}
+            track.release()
+        }
+    }
+
+    /** Stops the audio thread (the service calls this when it stops). */
+    @Synchronized fun shutdown() {
+        running = false
+        beatPlaying = false
+        thread?.join(500)
+        thread = null
+        queue.clear()
+    }
+
+    val engineRunning get() = running
+
+    fun diagJson(): JSONObject = JSONObject()
+        .put("available", available)
+        .put("running", running)
+        .put("pianoNative", pianoNative)
+        .put("beat", beatPlaying)
+        .put("rate", sampleRate)
+        .put("burst", burstFrames)
+        .put("bufferFrames", bufferFrames)
+        // Our buffer only; the device's own output path adds more (often 10-20 ms on fast-path devices).
+        .put("bufferMs", if (sampleRate > 0) Math.round(bufferFrames * 10000.0 / sampleRate) / 10.0 else 0.0)
+        .put("underruns", underruns)
+        .put("service", PlaybackService.running)
+        .put("error", error ?: "")
+}

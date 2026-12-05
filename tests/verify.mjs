@@ -1091,6 +1091,108 @@ try {
       /1\/3 \(MIDI\)/i.test(native.help.panel) && /Native USB\/MIDI[\s\S]*API 34/.test(native.help.report),
     native.help.panel.slice(native.help.panel.indexOf("NATIVE"), native.help.panel.indexOf("EVENT LOG")));
 
+  // Android app 1.6: Soft Piano notes and the Rock beat go to the app's native engine; the rest stays on Web Audio.
+  async function loadNativeSound() {
+    const p = await browser.newPage();
+    p.on("pageerror", (err) => jsErrors.push(String(err)));
+    await p.evaluateOnNewDocument(() => {
+      try {
+        if (!sessionStorage.getItem("nativeSoundInit")) {
+          sessionStorage.setItem("nativeSoundInit", "1");
+          localStorage.removeItem("aplus.sound.v1"); localStorage.removeItem("aplus.beats.v1");
+        }
+      } catch (e) {}
+      const calls = window.__nativeCalls = [];
+      const rec = (name) => (...a) => { calls.push([name].concat(a)); return name === "beatStart" ? true : undefined; };
+      window.AplusNative = {
+        inputs: () => JSON.stringify([{ id: 7, name: "Garagekey Mini" }]),
+        diag: () => JSON.stringify({ sdk: 34, midi: [], usb: [], events: [],
+          sound: { available: true, running: true, rate: 48000, burst: 192, bufferFrames: 384, bufferMs: 8, underruns: 0, pianoNative: true, service: true, error: "" } }),
+        nativeSound: () => JSON.stringify({ version: 1, voices: ["soft-piano"], beats: ["rock"], ok: true }),
+        soundConfig: rec("soundConfig"), noteOn: rec("noteOn"), noteOff: rec("noteOff"), allNotesOff: rec("allNotesOff"),
+        beatStart: rec("beatStart"), beatStop: rec("beatStop"), beatBpm: rec("beatBpm")
+      };
+    });
+    await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+    await p.evaluate(() => window.__pfTest.sound.ready());
+    return await p.evaluate(async () => {
+      const T = window.__pfTest, S = T.sound, B = T.play.beats, calls = window.__nativeCalls;
+      const since = (i) => calls.slice(i).map((c) => c[0] + (c.length > 1 ? ":" + c.slice(1).join(",") : ""));
+      const tap = (note, type) => {
+        const el = document.querySelector('#keyboard [data-note="' + note + '"]');
+        el.dispatchEvent(new PointerEvent(type, { button: 0, pointerId: 3, bubbles: true }));
+      };
+      const out = {};
+      S.setVoice("soft-piano");
+      S.setEnabled(true);
+      const cfg = calls.filter((c) => c[0] === "soundConfig").map((c) => JSON.parse(c[1]));
+      out.config = cfg[cfg.length - 1];
+      out.state = S.native();
+      let i = calls.length;
+      tap(60, "pointerdown");
+      out.tapTaps = S.native().taps;
+      tap(60, "pointerup");
+      window.aplusMidiMessage(7, [0x90, 62, 100]);
+      out.midiHeld = !!T.getState().held[62];
+      window.aplusMidiMessage(7, [0x80, 62, 0]);
+      out.pianoCalls = since(i);
+      out.webVoices = S.voices();
+      const other = S.defaults().ids.find((id) => id !== "soft-piano");
+      i = calls.length;
+      S.setVoice(other);
+      tap(64, "pointerdown"); tap(64, "pointerup");
+      out.otherVoiceCalls = since(i);
+      out.otherVoicePiano = S.native().piano;
+      S.setVoice("soft-piano");
+      B.setMode("beats");
+      B.select("rock");
+      i = calls.length;
+      B.start();
+      out.beatNative = S.native().beat;
+      const tempo = document.getElementById("play-tempo");
+      tempo.value = "120"; tempo.dispatchEvent(new Event("input", { bubbles: true }));
+      document.dispatchEvent(new Event("visibilitychange"));
+      out.beatCalls = since(i);
+      const nonNative = B.table().find((b) => b.id !== "rock").id;
+      i = calls.length;
+      B.select(nonNative);
+      out.switchCalls = since(i);
+      out.switchState = { native: S.native().beat, playing: B.state().playing };
+      B.select("rock");
+      out.backNative = S.native().beat;
+      window.aplusNativeStopped();
+      out.afterStopped = { native: S.native().beat, playing: B.state().playing };
+      T.debug.open();
+      out.help = /Native sound[\s\S]*Running · 48000 Hz · burst 192 · buffer 384 frames \(8 ms\)/i.test(document.getElementById("debug-body").innerText);
+      return out;
+    }).then(async (out) => {
+      // Beats mode is saved now: a reload must still boot (sound.json arrives after the saved mode).
+      await p.reload({ waitUntil: "domcontentloaded" });
+      await p.waitForFunction(() => window.__pfTest && window.__pfTest.sound.loaded(), { timeout: 8000 }).catch(() => {});
+      out.reload = await p.evaluate(() => ({ hooks: !!window.__pfTest, mode: window.__pfTest && window.__pfTest.play.beats.state().mode,
+        tempo: document.getElementById("play-tempo-out").textContent }));
+      await p.evaluate(() => { localStorage.removeItem("aplus.beats.v1"); localStorage.removeItem("aplus.sound.v1"); });
+      return out;
+    }).finally(() => p.close());
+  }
+  const ns = await loadNativeSound();
+  check("Android 1.6: Soft Piano taps go to the native engine; keyboard notes are not played twice",
+    ns.config && ns.config.enabled === true && ns.config.voice === "soft-piano" && ns.state.piano === true &&
+      JSON.stringify(ns.tapTaps) === "[60]" && ns.midiHeld === true &&
+      JSON.stringify(ns.pianoCalls.filter((c) => c.indexOf("soundConfig") !== 0)) === JSON.stringify(["noteOn:60,80", "noteOff:60"]) &&
+      ns.webVoices === 0,
+    JSON.stringify(ns));
+  check("Android 1.6: other voices stay on Web Audio",
+    ns.otherVoicePiano === false && ns.otherVoiceCalls.every((c) => c.indexOf("soundConfig") === 0),
+    JSON.stringify(ns.otherVoiceCalls));
+  check("Android 1.6: Rock runs natively (start, BPM, survives hidden page); other beats and Stop fall back to the web loop",
+    ns.beatNative === true && JSON.stringify(ns.beatCalls) === JSON.stringify(["beatStart:rock,100", "beatBpm:120"]) &&
+      JSON.stringify(ns.switchCalls) === JSON.stringify(["beatStop"]) && ns.switchState.native === false && ns.switchState.playing === true &&
+      ns.backNative === true && ns.afterStopped.native === false && ns.afterStopped.playing === false && ns.help === true,
+    JSON.stringify({ beat: ns.beatCalls, sw: ns.switchCalls, st: ns.switchState, back: ns.backNative, stopped: ns.afterStopped, help: ns.help }));
+  check("a reload with Beats mode saved still boots and shows the beat's BPM",
+    ns.reload.hooks === true && ns.reload.mode === "beats" && /^1\d\d BPM$/.test(ns.reload.tempo), JSON.stringify(ns.reload));
+
   const hotplug = await loadHotplug();
   console.log("HOTPLUG", JSON.stringify(hotplug));
   check("no-keyboard status is a one-line Connect a MIDI keyboard prompt",
