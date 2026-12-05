@@ -3874,10 +3874,31 @@
   function beatsActive() { return beats.mode === "beats"; }
   document.addEventListener("visibilitychange", function () { if (document.hidden && !beats.native) beatStop(); });
   window.addEventListener("pagehide", beatStop);
-  // The app stopped native sound (notification Stop, idle timeout): show the beat as stopped.
+  // The app stopped native sound (swipe-away, idle timeout, or task removed): show the beat as stopped.
   window.aplusNativeStopped = function () {
     nativeTaps = {};
     if (beats.native) { beats.native = false; beatStop(); }
+  };
+  // Notice Pause: silence is already done natively; just reflect it on the Play/Stop button.
+  window.aplusNativePaused = function () {
+    nativeTaps = {};
+    if (!beats.playing) { updatePlayChrome(); return; }
+    beats.playing = false;
+    beats.native = false;
+    if (beats.timer) { clearTimeout(beats.timer); beats.timer = 0; }
+    updatePlayChrome();
+  };
+  // Notice Play: the app already resumed the beat if one was going; update the button only.
+  window.aplusNativeResumed = function (id, bpm) {
+    if (!id || !nativeBeat(id)) return;
+    beats.id = id;
+    if (typeof bpm === "number" && isFinite(bpm)) beats.bpm[id] = beatClampBpm(bpm, beatById(id).bpm);
+    beats.playing = true;
+    beats.native = true;
+    beats.st = { step: 0, time: 0, ready: true };
+    if (typeof setBeatSelection === "function") setBeatSelection(id);
+    if (typeof syncTempoUI === "function") syncTempoUI();
+    updatePlayChrome();
   };
 
   // Standard MIDI file -> { ppq, bpm, beatsPerBar, notes: [{ note, start, end }] } with times in beats.

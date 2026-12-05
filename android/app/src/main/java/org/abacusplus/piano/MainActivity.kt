@@ -105,7 +105,11 @@ class MainActivity : Activity() {
                 NativeSound.config(o.optBoolean("enabled", true), o.optDouble("volume", 0.7),
                     o.optString("profile", "small-speaker"), o.optString("voice", ""))
             }
-            @JavascriptInterface fun noteOn(note: Int, vel: Int) { NativeSound.noteOn(note, vel); askNotificationsOnce() }
+            @JavascriptInterface fun noteOn(note: Int, vel: Int) {
+                NativeSound.unpauseKeyboard()
+                NativeSound.noteOn(note, vel)
+                askNotificationsOnce()
+            }
             @JavascriptInterface fun noteOff(note: Int) = NativeSound.noteOff(note, false)
             @JavascriptInterface fun allNotesOff() = NativeSound.allNotesOff()
             @JavascriptInterface fun beatStart(id: String, bpm: Double): Boolean =
@@ -137,6 +141,8 @@ class MainActivity : Activity() {
         NativeSound.init(this)
         NativeSound.onStopped = ::onNativeStopped
         NativeSound.onPlaying = ::askNotificationsOnce
+        NativeSound.onPaused = ::onNativePaused
+        NativeSound.onResumed = ::onNativeResumed
         if (packageManager.hasSystemFeature(PackageManager.FEATURE_MIDI)) {
             midi = getSystemService(MidiManager::class.java)
         }
@@ -153,6 +159,7 @@ class MainActivity : Activity() {
         web.onResume()
         // If the user granted notifications in Settings while we were backgrounded, show the notice.
         if (PlaybackService.running && notificationsAllowed()) PlaybackService.refresh(this)
+        syncNativeUi()
         val m = midi ?: return
         if (!callbackRegistered) { m.registerDeviceCallback(deviceCallback, main); callbackRegistered = true }
         scan()
@@ -182,10 +189,31 @@ class MainActivity : Activity() {
         NativeSound.shutdown()
     }
 
-    // The service stopped (notification Stop, idle timeout, or task removed).
+    // The service stopped (swipe-away, idle timeout, or task removed).
     private fun onNativeStopped() {
         if (!visible) releaseBackground()
         if (::web.isInitialized) web.evaluateJavascript("window.aplusNativeStopped && aplusNativeStopped()", null)
+    }
+
+    private fun onNativePaused() {
+        if (::web.isInitialized) web.evaluateJavascript("window.aplusNativePaused && aplusNativePaused()", null)
+    }
+
+    private fun onNativeResumed() {
+        if (!::web.isInitialized) return
+        val id = NativeSound.lastBeatId
+        if (NativeSound.beatPlaying && id != null) {
+            web.evaluateJavascript("window.aplusNativeResumed && aplusNativeResumed(${JSONObject.quote(id)}, ${NativeSound.lastBpm})", null)
+        }
+    }
+
+    // After a process restart or a missed event, match the page's Play/Stop button to the service.
+    private fun syncNativeUi() {
+        when {
+            !PlaybackService.running -> {}
+            PlaybackService.paused -> onNativePaused()
+            NativeSound.beatPlaying -> onNativeResumed()
+        }
     }
 
     // Asked once, at first native playback (MIDI, on-screen note, or Play), on Android 13+.
@@ -215,6 +243,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         NativeSound.onStopped = null
         NativeSound.onPlaying = null
+        NativeSound.onPaused = null
+        NativeSound.onResumed = null
         PlaybackService.stop(this)
         releaseBackground()
         unregisterReceiver(usbReceiver)

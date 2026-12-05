@@ -1162,6 +1162,13 @@ try {
       out.backNative = S.native().beat;
       window.aplusNativeStopped();
       out.afterStopped = { native: S.native().beat, playing: B.state().playing };
+      B.start();
+      window.aplusNativePaused();
+      out.afterPaused = { native: S.native().beat, playing: B.state().playing,
+        label: (document.getElementById("play-toggle") || {}).textContent };
+      window.aplusNativeResumed("rock", 120);
+      out.afterResumed = { native: S.native().beat, playing: B.state().playing, bpm: B.state().bpm,
+        label: (document.getElementById("play-toggle") || {}).textContent };
       T.debug.open();
       out.help = /Native sound[\s\S]*Running · 48000 Hz · burst 192 · buffer 384 frames \(8 ms\)/i.test(document.getElementById("debug-body").innerText);
       return out;
@@ -1190,6 +1197,10 @@ try {
       JSON.stringify(ns.switchCalls) === JSON.stringify(["beatStop"]) && ns.switchState.native === false && ns.switchState.playing === true &&
       ns.backNative === true && ns.afterStopped.native === false && ns.afterStopped.playing === false && ns.help === true,
     JSON.stringify({ beat: ns.beatCalls, sw: ns.switchCalls, st: ns.switchState, back: ns.backNative, stopped: ns.afterStopped, help: ns.help }));
+  check("Android 1.8: notice Pause and Play keep the web Play/Stop button in sync",
+    ns.afterPaused.native === false && ns.afterPaused.playing === false && ns.afterPaused.label === "Play" &&
+      ns.afterResumed.native === true && ns.afterResumed.playing === true && ns.afterResumed.bpm === 120 && ns.afterResumed.label === "Stop",
+    JSON.stringify({ paused: ns.afterPaused, resumed: ns.afterResumed }));
   check("a reload with Beats mode saved still boots and shows the beat's BPM",
     ns.reload.hooks === true && ns.reload.mode === "beats" && /^1\d\d BPM$/.test(ns.reload.tempo), JSON.stringify(ns.reload));
 

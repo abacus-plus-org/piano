@@ -39,14 +39,27 @@ object NativeSound {
     @Volatile var lastActivity = 0L
         private set
 
-    /** Set by the activity: the service stopped (Stop, idle, or task removed). Called on the main thread. */
+    /** Set by the activity: the service stopped (idle, swipe-away, or task removed). Main thread. */
     @Volatile var onStopped: (() -> Unit)? = null
     /** Set by the activity: first native note or Play, so it can ask for notification permission. Main thread. */
     @Volatile var onPlaying: (() -> Unit)? = null
+    /** Notice Pause / Play: the page keeps its Play/Stop button in sync. Main thread. */
+    @Volatile var onPaused: (() -> Unit)? = null
+    @Volatile var onResumed: (() -> Unit)? = null
+
+    /** True while the notice is in the Paused state: keyboard and beats stay silent. */
+    @Volatile var outputPaused = false
+        private set
+    /** Resume this beat when the notice Play button is pressed. */
+    private var resumeBeat = false
+    @Volatile var lastBeatId: String? = null
+        private set
+    @Volatile var lastBpm = 100.0
+        private set
 
     /** MIDI bytes from a keyboard (one whole message), on the port's thread. Mirrors the web's handling. */
     fun midi(msg: IntArray) {
-        if (!pianoNative || msg.size < 3) return
+        if (!pianoNative || outputPaused || msg.size < 3) return
         val type = msg[0] and 0xF0
         when {
             type == 0x90 && msg[2] > 0 -> noteOn(msg[1], msg[2])
@@ -73,6 +86,7 @@ object NativeSound {
         } catch (e: Exception) {
             error = "sound.json: ${e.message}"; Log.w(TAG, "sound.json", e); null
         }
+        loadResume()
     }
 
     val available get() = data != null
@@ -96,9 +110,18 @@ object NativeSound {
     private fun touch() { lastActivity = SystemClock.uptimeMillis() }
 
     fun noteOn(note: Int, vel: Int) {
-        if (!pianoNative) return
+        if (!pianoNative || outputPaused) return
         touch()
         ensure(); post { it.noteOn(note, vel) }
+    }
+
+    /** Visible-app tap: leave the paused state so this note (and the keyboard) can sound. Does not resume a beat. */
+    fun unpauseKeyboard() {
+        if (!outputPaused) return
+        outputPaused = false
+        resumeBeat = false
+        saveResume()
+        if (::app.isInitialized) PlaybackService.unpauseFromApp(app)
     }
 
     fun noteOff(note: Int, fromMidi: Boolean) {
@@ -110,20 +133,68 @@ object NativeSound {
 
     fun beatStart(id: String, bpm: Double): Boolean {
         if (!available || id !in BEATS) return false
+        lastBeatId = id
+        lastBpm = data!!.clampBpm(bpm, 100).toDouble()
+        outputPaused = false
+        resumeBeat = false
+        saveResume()
         touch(); beatPlaying = true
-        ensure(); post { it.beatStart(id, bpm) }
+        ensure()
+        if (::app.isInitialized) PlaybackService.unpauseFromApp(app)
+        post { it.beatStart(id, lastBpm) }
         return true
     }
 
-    fun beatStop() { touch(); beatPlaying = false; post { it.beatStop() } }
+    fun beatStop() { touch(); beatPlaying = false; resumeBeat = false; saveResume(); post { it.beatStop() } }
     fun beatBpm(bpm: Double) {
         val d = data ?: return
         val v = d.clampBpm(bpm, 100).toDouble()
-        post { it.bpm = v }
+        lastBpm = v.toDouble()
+        post { it.bpm = lastBpm }
     }
 
-    /** No beat running: the service may time out after a quiet spell (notes decay within seconds). */
+    /** Pause from the notice: stop the beat (remembering it) and release held notes. */
+    fun pauseOutput() {
+        resumeBeat = beatPlaying
+        outputPaused = true
+        beatPlaying = false
+        saveResume()
+        touch()
+        post { it.beatStop(); it.allNotesOff() }
+    }
+
+    /** Play from the notice: hear the keyboard again, and restart the beat if Pause stopped one. */
+    fun resumeOutput() {
+        outputPaused = false
+        if (!running && data != null) startEngine()
+        if (resumeBeat) {
+            val id = lastBeatId
+            if (id != null && id in BEATS) {
+                beatPlaying = true
+                post { it.beatStart(id, lastBpm) }
+            }
+            resumeBeat = false
+            saveResume()
+        }
+        touch()
+    }
+
+    /** No beat running: used with the paused state for the service's idle timeout. */
     val idle get() = !beatPlaying
+
+    private fun prefs() = app.getSharedPreferences("aplus.playback", Context.MODE_PRIVATE)
+    private fun saveResume() {
+        if (!::app.isInitialized) return
+        prefs().edit().putBoolean("resumeBeat", resumeBeat)
+            .putString("beatId", lastBeatId).putFloat("bpm", lastBpm.toFloat()).apply()
+    }
+    private fun loadResume() {
+        if (!::app.isInitialized) return
+        val p = prefs()
+        resumeBeat = p.getBoolean("resumeBeat", false)
+        lastBeatId = p.getString("beatId", null)
+        lastBpm = p.getFloat("bpm", 100f).toDouble()
+    }
 
     private fun post(cmd: (Synth) -> Unit) { if (running) queue.add(cmd) }
 
@@ -196,6 +267,9 @@ object NativeSound {
     @Synchronized fun shutdown() {
         running = false
         beatPlaying = false
+        outputPaused = false
+        resumeBeat = false
+        saveResume()
         thread?.join(500)
         thread = null
         queue.clear()
@@ -208,6 +282,7 @@ object NativeSound {
         .put("running", running)
         .put("pianoNative", pianoNative)
         .put("beat", beatPlaying)
+        .put("paused", outputPaused || PlaybackService.paused)
         .put("rate", sampleRate)
         .put("burst", burstFrames)
         .put("bufferFrames", bufferFrames)
