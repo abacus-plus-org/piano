@@ -1171,17 +1171,28 @@ body.mode-play .play-sheet:not([hidden]) {
   width: 100%;
   min-width: 0;
   flex-shrink: 0;
+  position: relative;
 }
 .play-sheet-chrome-spacer { flex: 1 1 auto; min-width: 0; }
-.play-sheet-chrome #play-fullscreen { flex-shrink: 0; }
+.play-sheet-chrome #play-fullscreen { flex-shrink: 0; position: relative; z-index: 1; }
 #play-menu-back {
   width: auto;
   min-height: 40px;
   padding: 8px 14px;
   font-weight: 650;
+  position: relative;
+  z-index: 1;
 }
 #play-menu-back[hidden], .play-panel-title[hidden], .play-menu[hidden] { display: none; }
 .play-panel-title {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  text-align: center;
+  pointer-events: none;
+  padding: 0 72px;
   font-weight: 650;
   font-size: 1.05rem;
   color: var(--text);
