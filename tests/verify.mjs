@@ -1091,6 +1091,58 @@ try {
       /1\/3 \(MIDI\)/i.test(native.help.panel) && /Native USB\/MIDI[\s\S]*API 34/.test(native.help.report),
     native.help.panel.slice(native.help.panel.indexOf("NATIVE"), native.help.panel.indexOf("EVENT LOG")));
 
+  // Android app 2.0: a USB keyboard MidiManager doesn't list gets a Connect prompt; the tap asks the app for a direct USB link.
+  async function loadUsbFallback() {
+    const p = await browser.newPage();
+    p.on("pageerror", (err) => jsErrors.push(String(err)));
+    await p.evaluateOnNewDocument(() => {
+      window.__usbConnects = 0;
+      window.AplusNative = {
+        inputs: () => JSON.stringify([]),
+        usbPending: () => "CASIO USB-MIDI",
+        usbConnect: () => { window.__usbConnects++; },
+        diag: () => JSON.stringify({ sdk: 34, midi: [], usb: [], events: [], usbLink: true, usbActiveSensing: 7,
+          usbPackets: ["10:00:00.100 09 90 3C 64", "10:00:00.200 08 80 3C 00"] })
+      };
+    });
+    await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+    await new Promise((r) => setTimeout(r, 500));
+    const statusText = () => document.querySelector("#status .msg").innerText.replace(/\s+/g, " ").trim();
+    const prompt = await p.evaluate(() => ({
+      status: document.querySelector("#status .msg").innerText.trim(),
+      role: document.getElementById("status").getAttribute("role"),
+      playMsg: document.getElementById("play-midi-msg").innerText.trim(),
+      playBtn: !document.getElementById("play-midi-connect").hidden
+    }));
+    await p.evaluate(() => document.getElementById("status").click());
+    await p.evaluate(() => document.getElementById("play-midi-connect").click());
+    const clicks = await p.evaluate(() => window.__usbConnects);
+    await p.evaluate(() => {
+      window.aplusMidiDevices([{ id: -5, name: "CASIO USB-MIDI" }]);
+      window.aplusUsbPending("");
+    });
+    const linked = await p.evaluate(statusText);
+    await new Promise((r) => setTimeout(r, 400));
+    const notes = await p.evaluate(() => {
+      window.aplusMidiMessage(-5, [0x90, 60, 100]);
+      const on = !!window.__pfTest.getState().held[60];
+      window.aplusMidiMessage(-5, [0x80, 60, 0]);
+      return on && !window.__pfTest.getState().held[60];
+    });
+    const help = await p.evaluate(() => { window.__pfTest.debug.open(); return document.getElementById("debug-body").innerText; });
+    await p.close();
+    return { prompt, clicks, linked, notes, help };
+  }
+  const usbFb = await loadUsbFallback();
+  check("USB fallback: unlisted USB keyboard shows a Connect prompt and the tap asks the app to link it",
+    usbFb.prompt.status === "Tap to connect CASIO USB-MIDI" && usbFb.prompt.role === "button" &&
+      /CASIO USB-MIDI found/.test(usbFb.prompt.playMsg) && usbFb.prompt.playBtn && usbFb.clicks === 2,
+    JSON.stringify(usbFb.prompt) + " clicks=" + usbFb.clicks);
+  check("USB fallback: once linked the keyboard shows as connected and its notes play",
+    usbFb.linked === "Connected: CASIO USB-MIDI" && usbFb.notes, usbFb.linked);
+  check("USB fallback: Help lists the raw USB packets",
+    /USB PACKET/i.test(usbFb.help) && /09 90 3C 64/.test(usbFb.help) && /7 active-sensing/.test(usbFb.help));
+
   // Android app 1.6: Soft Piano notes and the Rock beat go to the app's native engine; the rest stays on Web Audio.
   async function loadNativeSound() {
     const p = await browser.newPage();

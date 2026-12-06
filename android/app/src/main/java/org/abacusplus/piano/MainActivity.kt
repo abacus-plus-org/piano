@@ -7,7 +7,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.app.PendingIntent
+import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbEndpoint
+import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
 import android.media.midi.MidiDevice
@@ -50,6 +54,9 @@ private const val THEME_BG_KEY = "bg"
 private const val THEME_BG_DEFAULT = "#14110e"
 private const val NOTIFY_ASKED_KEY = "notifyAsked"
 private const val NOTIFY_REQ = 1
+private const val ACTION_USB_PERMISSION = "org.abacusplus.piano.USB_PERMISSION"
+private const val CASIO_VENDOR = 0x07cf // class-vendor-specific MIDI (Linux reads them as plain USB-MIDI packets)
+private const val USB_LOG_MAX = 50
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
@@ -66,10 +73,25 @@ class MainActivity : Activity() {
     @Volatile private var visible = false
     private var callbackRegistered = false
 
+    // Tap-to-connect USB fallback for keyboards MidiManager doesn't list (e.g. Casio CTK-720).
+    private var usbLink: UsbMidiLink? = null
+    private var usbLinkId = 0
+    private var usbLinkDev: String? = null
+    private var usbPending: UsbDevice? = null
+    private var usbNoAuto: String? = null // a device whose link failed; no silent retry until it is replugged
+    private val usbPackets = Collections.synchronizedList(mutableListOf<String>())
+    @Volatile private var usbRealtime = 0
+
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val dev = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
             log("${intent.action?.substringAfterLast('_')?.lowercase()}: USB ${dev?.productName ?: dev?.deviceName}")
+            when (intent.action) {
+                ACTION_USB_PERMISSION ->
+                    if (dev != null && intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) openUsb(dev)
+                UsbManager.ACTION_USB_DEVICE_ATTACHED -> usbNoAuto = null
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> if (dev?.deviceName == usbLinkDev) closeUsb()
+            }
             main.postDelayed(::scan, 1000) // MidiManager can lag behind the USB event
         }
     }
@@ -93,6 +115,8 @@ class MainActivity : Activity() {
         web.addJavascriptInterface(object {
             @JavascriptInterface fun inputs(): String { main.post(::scan); return inputsJson }
             @JavascriptInterface fun diag(): String = diagJson()
+            @JavascriptInterface fun usbPending(): String = usbPending?.let { usbName(it) } ?: ""
+            @JavascriptInterface fun usbConnect() { main.post(::usbConnect) }
             @JavascriptInterface fun setThemeColor(hex: String) {
                 if (!hex.matches(THEME_COLOR_HEX)) return
                 val color = Color.parseColor(hex)
@@ -146,7 +170,10 @@ class MainActivity : Activity() {
         if (packageManager.hasSystemFeature(PackageManager.FEATURE_MIDI)) {
             midi = getSystemService(MidiManager::class.java)
         }
-        val usbFilter = IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED).apply { addAction(UsbManager.ACTION_USB_DEVICE_DETACHED) }
+        val usbFilter = IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED).apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            addAction(ACTION_USB_PERMISSION)
+        }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(usbReceiver, usbFilter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(usbReceiver, usbFilter)
         log("started, Android ${Build.VERSION.SDK_INT}")
@@ -160,8 +187,8 @@ class MainActivity : Activity() {
         // If the user granted notifications in Settings while we were backgrounded, show the notice.
         if (PlaybackService.running && notificationsAllowed()) PlaybackService.refresh(this)
         syncNativeUi()
-        val m = midi ?: return
-        if (!callbackRegistered) { m.registerDeviceCallback(deviceCallback, main); callbackRegistered = true }
+        val m = midi
+        if (m != null && !callbackRegistered) { m.registerDeviceCallback(deviceCallback, main); callbackRegistered = true }
         scan()
     }
 
@@ -186,6 +213,7 @@ class MainActivity : Activity() {
     private fun releaseBackground() {
         if (callbackRegistered) { midi?.unregisterDeviceCallback(deviceCallback); callbackRegistered = false }
         open.keys.toList().forEach(::closeDevice)
+        closeUsb(refresh = false)
         NativeSound.shutdown()
     }
 
@@ -341,6 +369,99 @@ class MainActivity : Activity() {
 
     private fun scan() {
         try { midiDevices().forEach(::openDevice) } catch (e: Exception) { log("scan failed: $e") }
+        usbRefresh()
+    }
+
+    private fun usbName(d: UsbDevice) = d.productName ?: d.deviceName
+
+    // The bulk IN endpoint of a USB-MIDI interface, or of Casio's vendor-specific one. Other USB gear is not ours to open.
+    private fun usbMidiIn(d: UsbDevice): Pair<UsbInterface, UsbEndpoint>? {
+        for (n in 0 until d.interfaceCount) {
+            val i = d.getInterface(n)
+            val usbMidi = i.interfaceClass == UsbConstants.USB_CLASS_AUDIO && i.interfaceSubclass == 3
+            val casio = d.vendorId == CASIO_VENDOR && i.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC
+            if (!usbMidi && !casio) continue
+            for (e in 0 until i.endpointCount) {
+                val ep = i.getEndpoint(e)
+                if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK && ep.direction == UsbConstants.USB_DIR_IN) return i to ep
+            }
+        }
+        return null
+    }
+
+    // MidiManager stays the default: only a USB MIDI keyboard it does not list is offered here.
+    @Suppress("DEPRECATION")
+    private fun usbCandidate(): UsbDevice? {
+        val usb = getSystemService(UsbManager::class.java) ?: return null
+        val listed = midiDevices().mapNotNull { it.properties.getParcelable<UsbDevice>(MidiDeviceInfo.PROPERTY_USB_DEVICE)?.deviceName }
+        return usb.deviceList.values.firstOrNull { it.deviceName !in listed && usbMidiIn(it) != null }
+    }
+
+    private fun usbRefresh() {
+        if (usbLink != null) return
+        val d = try { usbCandidate() } catch (e: Exception) { log("USB check failed: $e"); null }
+        // Permission already held (tapped earlier, still plugged in): reconnect without asking again.
+        if (d != null && d.deviceName != usbNoAuto && getSystemService(UsbManager::class.java).hasPermission(d)) { openUsb(d); return }
+        setUsbPending(d)
+    }
+
+    private fun setUsbPending(d: UsbDevice?) {
+        if (d?.deviceName == usbPending?.deviceName) return
+        usbPending = d
+        val name = if (d == null) "\"\"" else JSONObject.quote(usbName(d))
+        if (::web.isInitialized) web.evaluateJavascript("window.aplusUsbPending && aplusUsbPending($name)", null)
+    }
+
+    private fun usbConnect() {
+        val d = usbPending ?: return
+        val usb = getSystemService(UsbManager::class.java)
+        if (usb.hasPermission(d)) { openUsb(d); return }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        usb.requestPermission(d, PendingIntent.getBroadcast(this, 0, Intent(ACTION_USB_PERMISSION).setPackage(packageName), flags))
+    }
+
+    private fun openUsb(d: UsbDevice) {
+        if (usbLink != null || isFinishing) return
+        val (iface, ep) = usbMidiIn(d) ?: return
+        val usb = getSystemService(UsbManager::class.java)
+        val conn = usb.openDevice(d)
+        if (conn == null || !conn.claimInterface(iface, true)) {
+            conn?.close()
+            usbNoAuto = d.deviceName
+            log("USB open failed: ${usbName(d)}")
+            return
+        }
+        if (iface.alternateSetting != 0) conn.setInterface(iface)
+        val id = -d.deviceId // never equals a MidiManager id
+        usbLinkId = id
+        usbLinkDev = d.deviceName
+        usbPackets.clear()
+        usbRealtime = 0
+        usbLink = UsbMidiLink(conn, iface, ep, ::logUsbPacket,
+            { msg -> NativeSound.midi(id, msg); if (visible) send(id, msg) },
+            { main.post { log("USB read stopped: ${usbName(d)}"); usbNoAuto = d.deviceName; closeUsb() } }).also { it.start() }
+        names[id] = usbName(d)
+        log("USB MIDI: ${usbName(d)}, interface ${iface.id} ${iface.interfaceClass}/${iface.interfaceSubclass}, endpoint 0x%02X max ${ep.maxPacketSize}".format(ep.address))
+        pushDevices() // the page must see the keyboard before the Connect prompt goes away
+        setUsbPending(null)
+    }
+
+    private fun closeUsb(refresh: Boolean = true) {
+        val link = usbLink ?: return
+        link.close()
+        usbLink = null
+        usbLinkDev = null
+        names.remove(usbLinkId)
+        NativeSound.deviceGone(usbLinkId, open.isEmpty())
+        if (refresh) { pushDevices(); usbRefresh() }
+    }
+
+    // Reader thread. Keyboards send Active Sensing (FE) ~3 times a second; count those so they don't push the notes out of the log.
+    private fun logUsbPacket(buf: ByteArray, at: Int) {
+        if (buf[at].toInt() == 0) return
+        if ((buf[at].toInt() and 0x0F) == 0x0F && (buf[at + 1].toInt() and 0xFF) == 0xFE) { usbRealtime++; return }
+        usbPackets.add(SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date()) + " " + UsbMidiPackets.hex(buf, at))
+        if (usbPackets.size > USB_LOG_MAX) usbPackets.removeAt(0)
     }
 
     // A keyboard's keys arrive on its output ports.
@@ -440,6 +561,9 @@ class MainActivity : Activity() {
                 }
             } catch (e: Exception) { a.put(JSONObject().put("name", "error: $e")) }
         })
+        o.put("usbLink", usbLinkDev != null)
+        o.put("usbPackets", JSONArray(synchronized(usbPackets) { usbPackets.toList() }))
+        o.put("usbActiveSensing", usbRealtime)
         o.put("sound", NativeSound.diagJson())
         o.put("events", JSONArray(synchronized(events) { events.toList() }))
         return o.toString()

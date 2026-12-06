@@ -118,6 +118,7 @@
   }
 
   var statusRetry = false;
+  var usbPending = ""; // Android app: a USB keyboard its MIDI service doesn't list; tapping Connect links it directly
   var bootDecided = false;
   var bootTimer = null;
   function markBootDecided() {
@@ -134,11 +135,12 @@
     document.body.classList.remove("blocked");
     statusRetry = false;
     clearConnectAction();
+    var label = "Tap to connect " + (usbPending || "MIDI keyboard");
     els.status.className = "status is-connect";
-    els.status.querySelector(".msg").textContent = "Tap to connect MIDI keyboard";
+    els.status.querySelector(".msg").textContent = label;
     els.status.setAttribute("role", "button");
     els.status.setAttribute("tabindex", "0");
-    els.status.setAttribute("aria-label", "Tap to connect MIDI keyboard");
+    els.status.setAttribute("aria-label", label);
     els.status.style.cursor = "pointer";
     syncPlayMidi();
   }
@@ -172,7 +174,7 @@
     var src = els.status && els.status.querySelector(".msg");
     if (!msg || !btn || !src) return;
     if (isConnectAction()) {
-      msg.textContent = "No keyboard connected";
+      msg.textContent = usbPending ? usbPending + " found" : "No keyboard connected";
       btn.hidden = false;
     } else {
       msg.innerHTML = src.innerHTML;
@@ -211,6 +213,11 @@
       });
       if (debugState.open) renderDebug(); // the app also calls this when only its own log changed
     };
+    // The app found a USB keyboard that only a direct USB link can read ("" once linked or unplugged).
+    window.aplusUsbPending = function (name) {
+      usbPending = name || "";
+      updateConnectionStatus();
+    };
     window.aplusMidiMessage = function (id, bytes) {
       var port = nativeAccess.inputs.get(String(id));
       if (port && port.onmidimessage) port.onmidimessage({ data: bytes, target: port, timeStamp: performance.now() });
@@ -218,6 +225,7 @@
     navigator.requestMIDIAccess = function () {
       try {
         window.aplusMidiDevices(JSON.parse(window.AplusNative.inputs()));
+        if (window.AplusNative.usbPending) usbPending = window.AplusNative.usbPending();
       } catch (e) {
         return Promise.reject(e);
       }
@@ -2374,7 +2382,7 @@
       autoDetectCycles = 0;
       stopAutoDetect();
     } else {
-      setStatus("warn", NO_KEYBOARD_HTML);
+      if (usbPending) showConnect(); else setStatus("warn", NO_KEYBOARD_HTML);
       document.body.classList.remove("is-connected");
       releaseWakeLock();
       scheduleAutoDetect();
@@ -2690,6 +2698,12 @@
   // when the request settles so a failure can be retried.
   var midiRequest = null;
   var midiRequestHadGesture = false;
+
+  // The Connect tap: a USB keyboard waiting for its direct link, else the normal MIDI request.
+  function connectAction() {
+    if (usbPending && window.AplusNative && window.AplusNative.usbConnect) window.AplusNative.usbConnect();
+    else requestMIDI(true);
+  }
 
   function requestMIDI(fromGesture) {
     if (!midiSupported() || !isSecure()) {
@@ -3481,13 +3495,13 @@
       scanAgain();
       return;
     }
-    if (isConnectAction() || statusRetry) requestMIDI(true);
+    if (isConnectAction() || statusRetry) connectAction();
   });
   els.status.addEventListener("keydown", function (e) {
     if (!isConnectAction()) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      requestMIDI(true);
+      connectAction();
     }
   });
   els.btnResetRange.addEventListener("click", resetRange);
@@ -5723,6 +5737,11 @@
           " frames (" + so.bufferMs + " ms) · underruns " + so.underruns : "Idle") +
         " · piano " + (so.pianoNative ? "native" : "web") + " · service " + (so.service ? "on" : "off") +
         (so.error ? " · " + so.error : "")]);
+    }
+    if (d.usbLink || (d.usbPackets || []).length) {
+      rows.push(["USB link", (d.usbLink ? "Connected" : "Not connected") + " · " + (d.usbPackets || []).length +
+        " packets listed, newest first · " + (d.usbActiveSensing || 0) + " active-sensing packets not listed"]);
+      d.usbPackets.slice().reverse().forEach(function (pk) { rows.push(["USB packet", pk]); });
     }
     (d.events || []).slice().reverse().forEach(function (e) { rows.push(["App event", e]); });
     return rows;
