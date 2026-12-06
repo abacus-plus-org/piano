@@ -134,6 +134,42 @@ try {
       && playChrome.pianoH > 80 && playChrome.pianoBottom >= playChrome.vh - 16
       && playChrome.pianoTop > playChrome.vh * 0.4,
     JSON.stringify(playChrome));
+  {
+    const pSaved = await browser.newPage();
+    pSaved.on("pageerror", (err) => jsErrors.push(String(err)));
+    await pSaved.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem("aplus.playsheet.tab.v2", "test");
+        localStorage.setItem("aplus.mode.v1", "keyboard");
+      } catch (e) {}
+    });
+    await pSaved.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+    const vis = () => pSaved.evaluate(() => {
+      const shown = (el) => !!(el && !el.hidden && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== "none");
+      const st = window.__pfTest.play.state();
+      return {
+        playMode: document.body.classList.contains("mode-play"),
+        sheetOpen: st.sheetOpen,
+        tab: st.sheetTab,
+        music: shown(document.getElementById("play-panel-music")),
+        test: shown(document.getElementById("play-panel-test")),
+        play: shown(document.getElementById("play-toggle")),
+        saved: localStorage.getItem("aplus.playsheet.tab.v2")
+      };
+    });
+    const savedBoot = await vis();
+    check("a fresh load with a previously saved Test tab still opens the Play menu",
+      savedBoot.playMode === true && savedBoot.sheetOpen === true && savedBoot.tab === "music"
+        && savedBoot.music === true && savedBoot.test === false && savedBoot.play === true,
+      JSON.stringify(savedBoot));
+    await pSaved.click("#play-tab-test");
+    await pSaved.evaluate(() => { window.__pfTest.play.setSheet(false); window.__pfTest.play.setSheet(true); });
+    const byHand = await vis();
+    check("choosing the Test tab by hand still works and stays while the menu is reopened",
+      byHand.tab === "test" && byHand.test === true && byHand.music === false && byHand.saved === "test",
+      JSON.stringify(byHand));
+    await pSaved.close();
+  }
   const pageCopy = await page.evaluate(() => {
     const bottom = document.querySelector(".hint");
     const body = (document.body.innerText || "").replace(/\s+/g, " ");

@@ -5209,6 +5209,9 @@
     new ResizeObserver(function () { drawHighway(); }).observe(highwayArea);
   }
   els.kbScroll.addEventListener("scroll", function () { if (!play.playing) drawHighway(); });
+  // Always open on the Play menu. A saved Test tab (or leftover Test mode) should
+  // not come back on a fresh load; the user can still open Test by hand.
+  try { if (localStorage.getItem(SHEET_TAB_STORE_KEY) === "test") localStorage.removeItem(SHEET_TAB_STORE_KEY); } catch (e) {}
   try { setMode("play", false); } catch (e) {}
 
   /* ---------- test hook ---------- */
