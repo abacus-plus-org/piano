@@ -6,7 +6,7 @@ import android.hardware.usb.UsbInterface
 import android.os.SystemClock
 
 /**
- * Reads one keyboard's USB-MIDI bulk IN endpoint on a background thread, for keyboards that
+ * Reads one keyboard's USB-MIDI bulk or interrupt IN endpoint on a background thread, for keyboards that
  * Android's MidiManager does not list. [onPacket] sees every raw 4-byte packet, [onMessage] each
  * parsed MIDI message. [close] ends the thread, which then releases the interface and the connection.
  * [onEnd] runs (on that thread) only if reading died by itself, e.g. the cable came out.
@@ -30,7 +30,8 @@ class UsbMidiLink(
         var quickFails = 0
         while (running) {
             val t0 = SystemClock.elapsedRealtime()
-            val n = conn.bulkTransfer(ep, buf, buf.size, TIMEOUT_MS) // times out when the keyboard is quiet
+            // bulkTransfer also works on interrupt endpoints (Android usbfs); times out when the keyboard is quiet
+            val n = conn.bulkTransfer(ep, buf, buf.size, TIMEOUT_MS)
             if (n > 0) {
                 quickFails = 0
                 for (i in 0..n - 4 step 4) onPacket(buf, i)

@@ -374,7 +374,8 @@ class MainActivity : Activity() {
 
     private fun usbName(d: UsbDevice) = d.productName ?: d.deviceName
 
-    // The bulk IN endpoint of a USB-MIDI interface, or of Casio's vendor-specific one. Other USB gear is not ours to open.
+    // The bulk or interrupt IN endpoint of a USB-MIDI interface, or of Casio's vendor-specific one
+    // (Linux treats 0x07cf:0x6802 as Yamaha-style MIDI, which may use an interrupt IN). Other USB gear is not ours to open.
     private fun usbMidiIn(d: UsbDevice): Pair<UsbInterface, UsbEndpoint>? {
         for (n in 0 until d.interfaceCount) {
             val i = d.getInterface(n)
@@ -383,7 +384,8 @@ class MainActivity : Activity() {
             if (!usbMidi && !casio) continue
             for (e in 0 until i.endpointCount) {
                 val ep = i.getEndpoint(e)
-                if (ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK && ep.direction == UsbConstants.USB_DIR_IN) return i to ep
+                val xfer = ep.type == UsbConstants.USB_ENDPOINT_XFER_BULK || ep.type == UsbConstants.USB_ENDPOINT_XFER_INT
+                if (xfer && ep.direction == UsbConstants.USB_DIR_IN) return i to ep
             }
         }
         return null
