@@ -1130,32 +1130,113 @@
     };
   }
 
+  /* On-screen glissando: a pointer that starts on a key can slide to others
+     of the same color. The first attack is a tap; later notes are "glide"
+     and do not count toward Wait-for-me or session stats. Fast jumps fill
+     any skipped same-color keys with a brief on/off. */
+  var keyPointers = {};
+  var GLIDE_SKIP_MS = 40;
+  var TOUCH_VEL = 80;
+
+  function notesBetween(from, to, black) {
+    if (from == null || to == null || from === to) return [];
+    var step = to > from ? 1 : -1, out = [], n;
+    for (n = from + step; n !== to; n += step) {
+      if (n < 0 || n > 127) break;
+      if (isBlack(n) === black) out.push(n);
+    }
+    return out;
+  }
+
+  function glideOn(note, vel) {
+    noteOn(note, vel, 1, "glide");
+    logMessage([0x90, note, vel], performance.now(), "glide");
+  }
+  function glideOff(note) {
+    noteOff(note, 0, 1, "glide");
+    logMessage([0x80, note, 0], performance.now(), "glide");
+  }
+
+  function scheduleGlideOff(st, note) {
+    if (!st.skipOff) st.skipOff = {};
+    if (st.skipOff[note]) clearTimeout(st.skipOff[note]);
+    st.skipOff[note] = setTimeout(function () {
+      delete st.skipOff[note];
+      if (st.note === note) return;
+      glideOff(note);
+    }, GLIDE_SKIP_MS);
+  }
+
+  function keyPointerGlideTo(st, next) {
+    if (next == null || isBlack(next) !== st.black || next === st.note) return;
+    var src = st.glided ? "glide" : "touch";
+    var skipped = notesBetween(st.note, next, st.black);
+    var prev = st.note, i, n;
+    noteOff(prev, 0, 1, src);
+    logMessage([0x80, prev, 0], performance.now(), src);
+    for (i = 0; i < skipped.length; i++) {
+      n = skipped[i];
+      glideOn(n, st.vel);
+      scheduleGlideOff(st, n);
+    }
+    glideOn(next, st.vel);
+    st.note = next;
+    st.glided = true;
+  }
+
+  function keyPointerDown(e, captureEl, startNote) {
+    if (e.button != null && e.button !== 0) return false;
+    if (keyPointers[e.pointerId]) return false;
+    var note = startNote != null ? startNote : play3dHitTest(e.clientX, e.clientY);
+    if (note == null) return false;
+    e.preventDefault();
+    try { (captureEl || e.currentTarget).setPointerCapture(e.pointerId); } catch (err) {}
+    keyPointers[e.pointerId] = { note: note, black: isBlack(note), vel: TOUCH_VEL, glided: false, skipOff: {} };
+    noteOn(note, TOUCH_VEL, 1, "touch");
+    logMessage([0x90, note, TOUCH_VEL], performance.now(), "touch");
+    return true;
+  }
+
+  function keyPointerMove(e) {
+    var st = keyPointers[e.pointerId];
+    if (!st) return;
+    e.preventDefault();
+    var evs, i;
+    try { evs = e.getCoalescedEvents && e.getCoalescedEvents(); } catch (err) { evs = null; }
+    if (!evs || !evs.length) evs = [e];
+    for (i = 0; i < evs.length; i++) {
+      keyPointerGlideTo(st, play3dHitTest(evs[i].clientX, evs[i].clientY));
+    }
+  }
+
+  function keyPointerUp(e) {
+    var st = keyPointers[e.pointerId];
+    if (!st) return;
+    e.preventDefault();
+    delete keyPointers[e.pointerId];
+    if (st.skipOff) {
+      Object.keys(st.skipOff).forEach(function (n) {
+        clearTimeout(st.skipOff[n]);
+        if (+n !== st.note) glideOff(+n);
+      });
+    }
+    if (st.note != null) {
+      var src = st.glided ? "glide" : "touch";
+      noteOff(st.note, 0, 1, src);
+      logMessage([0x80, st.note, 0], performance.now(), src);
+    }
+  }
+
   function play3dBindCanvas(canvas) {
     if (canvas._pf3dBound) return;
     canvas._pf3dBound = true;
     canvas.addEventListener("pointerdown", function (e) {
-      if (e.button != null && e.button !== 0) return;
       if (!play3dActive()) return;
-      var note = play3dHitTest(e.clientX, e.clientY);
-      if (note == null) return;
-      e.preventDefault();
-      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
-      if (!play3d.pointers) play3d.pointers = {};
-      play3d.pointers[e.pointerId] = note;
-      noteOn(note, 80, 1, "touch");
-      logMessage([0x90, note, 80], performance.now(), "touch");
+      keyPointerDown(e, canvas, null);
     });
-    function releasePtr(e) {
-      if (!play3d || !play3d.pointers) return;
-      var note = play3d.pointers[e.pointerId];
-      if (note == null) return;
-      e.preventDefault();
-      delete play3d.pointers[e.pointerId];
-      noteOff(note, 0, 1, "touch");
-      logMessage([0x80, note, 0], performance.now(), "touch");
-    }
-    canvas.addEventListener("pointerup", releasePtr);
-    canvas.addEventListener("pointercancel", releasePtr);
+    canvas.addEventListener("pointermove", keyPointerMove);
+    canvas.addEventListener("pointerup", keyPointerUp);
+    canvas.addEventListener("pointercancel", keyPointerUp);
   }
 
   function play3dBuild(kb, geo, opts) {
@@ -1793,20 +1874,10 @@
   }
 
   function bindKey(el, note) {
-    el.addEventListener("pointerdown", function (e) {
-      if (e.button != null && e.button !== 0) return;
-      e.preventDefault();
-      try { el.setPointerCapture(e.pointerId); } catch (err) {}
-      noteOn(note, 80, 1, "touch");
-      logMessage([0x90, note, 80], performance.now(), "touch");
-    });
-    function release(e) {
-      e.preventDefault();
-      noteOff(note, 0, 1, "touch");
-      logMessage([0x80, note, 0], performance.now(), "touch");
-    }
-    el.addEventListener("pointerup", release);
-    el.addEventListener("pointercancel", release);
+    el.addEventListener("pointerdown", function (e) { keyPointerDown(e, el, note); });
+    el.addEventListener("pointermove", keyPointerMove);
+    el.addEventListener("pointerup", keyPointerUp);
+    el.addEventListener("pointercancel", keyPointerUp);
     if (el.tagName === "BUTTON") return;
     el.addEventListener("keydown", function (e) {
       if (e.key !== "Enter" && e.key !== " ") return;
@@ -1938,15 +2009,19 @@
     entry.sources[source] = (source === "midi") ? ch : true;
     state.held[note] = entry;
     delete state.sustained[note];
-    // On-screen taps count too, so the readout can be tried without a keyboard.
-    state.last = { note: note, vel: vel, ch: ch, name: noteName(note) };
-    if (state.seenLow == null || note < state.seenLow) state.seenLow = note;
-    if (state.seenHigh == null || note > state.seenHigh) state.seenHigh = note;
     setKeyVisual(note);
-    scrollNoteIntoView(note);
-    updateReadout();
     soundNoteOn(note, vel, source);
-    playKey(note);
+    // Glide notes sound and light up, but they do not count as taps or MIDI:
+    // no Wait-for-me advance, no session high/low or last-note stats.
+    if (source !== "glide") {
+      // On-screen taps count too, so the readout can be tried without a keyboard.
+      state.last = { note: note, vel: vel, ch: ch, name: noteName(note) };
+      if (state.seenLow == null || note < state.seenLow) state.seenLow = note;
+      if (state.seenHigh == null || note > state.seenHigh) state.seenHigh = note;
+      scrollNoteIntoView(note);
+      playKey(note);
+    }
+    updateReadout();
   }
 
   function noteOff(note, vel, ch, source) {
@@ -2218,11 +2293,11 @@
         continue;
       }
       var p = r.parts || [r.decoded, "", "", ""];
-      html += '<div class="row' + (r.source === "touch" ? " touch" : "") + '">' +
+      html += '<div class="row' + (r.source === "touch" || r.source === "glide" ? " touch" : "") + '">' +
         '<span class="t">' + fmtGap(r.gap) + "</span>" +
         dCell(p[1]) + cell("ev", p[0]) + cell("val", p[2]) + cell("c", p[3]) +
         // On-screen taps send no MIDI bytes, so say so instead.
-        (r.source === "touch" ? cell("hex", "tap") : '<span class="hex">' + r.hex + "</span>") +
+        (r.source === "touch" ? cell("hex", "tap") : r.source === "glide" ? cell("hex", "slide") : '<span class="hex">' + r.hex + "</span>") +
         "</div>";
     }
     els.log.innerHTML = html;
@@ -3301,10 +3376,10 @@
   }
 
   function soundNoteOn(note, vel, source) {
-    if ((source === "midi" || source === "touch") && nativePiano()) {
+    if ((source === "midi" || source === "touch" || source === "glide") && nativePiano()) {
       stopVoice(note, true);
       // Keyboard notes were already played by the app before they reached the page.
-      if (source === "touch") { nativeTaps[note] = true; nativeCall("noteOn", note, vel); }
+      if (source === "touch" || source === "glide") { nativeTaps[note] = true; nativeCall("noteOn", note, vel); }
       return;
     }
     startVoice(note, vel);
@@ -5395,6 +5470,13 @@
         clampWhiteH: function (v, land, viewH) { return clampWhiteH(v, land, viewH); }
       },
       hitTest: function (x, y) { return play3dHitTest(x, y); },
+      glideBetween: function (from, to, black) { return notesBetween(from, to, !!black); },
+      pointers: function () {
+        return Object.keys(keyPointers).map(function (id) {
+          var s = keyPointers[id];
+          return { id: +id, note: s.note, black: s.black, glided: s.glided };
+        });
+      },
       camera: function () { if (typeof flushKeyProp === "function") flushKeyProp(); return play3dCameraInfo(); },
       handleCamera: function () { if (typeof flushKeyProp === "function") flushKeyProp(); return play3dHandleMap(); },
       renderer: function () { return play3dActive() ? "3d" : (playGeo ? "svg" : null); },

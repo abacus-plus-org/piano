@@ -135,6 +135,119 @@ try {
       && playChrome.pianoTop > playChrome.vh * 0.4,
     JSON.stringify(playChrome));
   {
+    const pGlide = await browser.newPage();
+    pGlide.on("pageerror", (err) => jsErrors.push(String(err)));
+    await pGlide.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+    await pGlide.waitForFunction(() => window.__pfTest && document.querySelector('#keyboard .key[data-note="60"]') && document.querySelector('#keyboard .key[data-note="64"]'), { timeout: 8000 });
+    const glideUnit = await pGlide.evaluate(() => {
+      const G = window.__pfTest.play.glideBetween;
+      return {
+        cToE: G(60, 64, false),
+        eToC: G(64, 60, false),
+        cToG: G(60, 67, false),
+        csToFs: G(61, 66, true),
+        cToEBlack: G(60, 64, true),
+        same: G(60, 60, false)
+      };
+    });
+    check("glide fills skipped same-color keys in the slide direction",
+      JSON.stringify(glideUnit.cToE) === "[62]"
+        && JSON.stringify(glideUnit.eToC) === "[62]"
+        && JSON.stringify(glideUnit.cToG) === "[62,64,65]"
+        && JSON.stringify(glideUnit.csToFs) === "[63]"
+        && JSON.stringify(glideUnit.cToEBlack) === "[61,63]"
+        && JSON.stringify(glideUnit.same) === "[]",
+      JSON.stringify(glideUnit));
+    const slide = await pGlide.evaluate(() => {
+      const key = (n) => document.querySelector('#keyboard .key[data-note="' + n + '"]');
+      const mid = (n) => {
+        const r = key(n).getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height * 0.7 };
+      };
+      const evsOf = () => window.__pfTest.getState().log
+        .filter((r) => r.source === "touch" || r.source === "glide")
+        .map((r) => ({ src: r.source, ev: r.parts[0], note: parseInt((r.parts[1].match(/\((\d+)\)/) || [])[1], 10) }));
+      const heldOf = () => {
+        const h = window.__pfTest.getState().held;
+        const o = {};
+        Object.keys(h).forEach((n) => { o[n] = h[n].sources.slice(); });
+        return o;
+      };
+      const a = mid(60), b = mid(64), c = mid(61), d = mid(66);
+      const k0 = key(60);
+      const ptr = (type, x, y, id) => new PointerEvent(type, { bubbles: true, button: 0, pointerId: id, clientX: x, clientY: y, pointerType: "touch" });
+      k0.dispatchEvent(ptr("pointerdown", a.x, a.y, 21));
+      const afterDown = { last: window.__pfTest.getState().last && window.__pfTest.getState().last.note, held: heldOf() };
+      k0.dispatchEvent(ptr("pointermove", b.x, b.y, 21));
+      const afterWhite = { last: window.__pfTest.getState().last && window.__pfTest.getState().last.note, held: heldOf(), evs: evsOf(),
+        seenLow: window.__pfTest.getState().seenLow, seenHigh: window.__pfTest.getState().seenHigh };
+      k0.dispatchEvent(ptr("pointerup", b.x, b.y, 21));
+      const kBlack = key(61);
+      kBlack.dispatchEvent(ptr("pointerdown", c.x, c.y, 22));
+      kBlack.dispatchEvent(ptr("pointermove", b.x, b.y, 22)); // white E — should be ignored
+      const afterIgnoreWhite = heldOf();
+      kBlack.dispatchEvent(ptr("pointermove", d.x, d.y, 22));
+      const afterBlack = { held: heldOf(), evs: evsOf() };
+      kBlack.dispatchEvent(ptr("pointerup", d.x, d.y, 22));
+      return { afterDown, afterWhite, afterIgnoreWhite, afterBlack, afterUp: heldOf() };
+    });
+    const whiteHeld = Object.keys(slide.afterWhite.held).map(Number).sort((a, b) => a - b);
+    const whiteHas62 = !!slide.afterWhite.held["62"] && slide.afterWhite.held["62"].includes("glide");
+    const whiteHas64 = !!slide.afterWhite.held["64"] && slide.afterWhite.held["64"].includes("glide");
+    const whiteSeq = slide.afterWhite.evs.map((e) => e.src + ":" + (e.ev === "Note on" ? "on" : "off") + ":" + e.note);
+    check("a white-key slide plays skipped white keys and keeps the starting color",
+      slide.afterDown.last === 60 && slide.afterDown.held["60"] && slide.afterDown.held["60"].includes("touch")
+        && slide.afterWhite.last === 60 && slide.afterWhite.seenLow === 60 && slide.afterWhite.seenHigh === 60
+        && whiteHas62 && whiteHas64 && !slide.afterWhite.held["61"] && !slide.afterWhite.held["63"]
+        && whiteSeq.join(",") === "touch:on:60,touch:off:60,glide:on:62,glide:on:64",
+      JSON.stringify({ slide, whiteHeld, whiteSeq }));
+    const ignoreHeld = Object.keys(slide.afterIgnoreWhite).map(Number).sort((a, b) => a - b);
+    const blackHeld = Object.keys(slide.afterBlack.held).map(Number).sort((a, b) => a - b);
+    check("a black-key slide ignores white keys and fills skipped black keys",
+      JSON.stringify(ignoreHeld) === "[61]" && slide.afterIgnoreWhite["61"].includes("touch")
+        && !!slide.afterBlack.held["63"] && slide.afterBlack.held["63"].includes("glide")
+        && !!slide.afterBlack.held["66"] && slide.afterBlack.held["66"].includes("glide")
+        && !slide.afterBlack.held["64"] && !slide.afterBlack.held["62"]
+        && Object.keys(slide.afterUp).length === 0,
+      JSON.stringify({ ignoreHeld, blackHeld, afterUp: slide.afterUp }));
+
+    await pGlide.evaluate(() => window.__pfTest.play.sheetTab("music"));
+    await pGlide.evaluate(() => {
+      const t = document.getElementById("play-tempo");
+      t.value = 150;
+      t.dispatchEvent(new Event("input"));
+      document.getElementById("play-toggle").click();
+    });
+    await pGlide.waitForFunction(() => {
+      const s = window.__pfTest.play.state();
+      return s.playing === true && s.wait === true && s.beat >= 0;
+    }, { timeout: 8000 });
+    const waitSlide = await pGlide.evaluate(() => {
+      const key = (n) => document.querySelector('#keyboard .key[data-note="' + n + '"]');
+      const mid = (n) => {
+        const r = key(n).getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height * 0.7 };
+      };
+      const ptr = (type, x, y, id) => new PointerEvent(type, { bubbles: true, button: 0, pointerId: id, clientX: x, clientY: y, pointerType: "touch" });
+      const before = window.__pfTest.play.state().step;
+      const a = mid(60), b = mid(64);
+      const k0 = key(60);
+      k0.dispatchEvent(ptr("pointerdown", a.x, a.y, 23));
+      k0.dispatchEvent(ptr("pointermove", b.x, b.y, 23));
+      k0.dispatchEvent(ptr("pointerup", b.x, b.y, 23));
+      const afterSlide = window.__pfTest.play.state().step;
+      const k1 = key(64);
+      const c = mid(64);
+      k1.dispatchEvent(ptr("pointerdown", c.x, c.y, 24));
+      k1.dispatchEvent(ptr("pointerup", c.x, c.y, 24));
+      return { before, afterSlide, afterTap: window.__pfTest.play.state().step, next: window.__pfTest.play.state().next };
+    });
+    check("Wait for me does not advance on slide notes, but the initial tap still does",
+      waitSlide.before === 0 && waitSlide.afterSlide === 0 && waitSlide.afterTap === 1,
+      JSON.stringify(waitSlide));
+    await pGlide.close();
+  }
+  {
     const pSaved = await browser.newPage();
     pSaved.on("pageerror", (err) => jsErrors.push(String(err)));
     await pSaved.evaluateOnNewDocument(() => {
