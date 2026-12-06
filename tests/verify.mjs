@@ -417,6 +417,7 @@ try {
   const statusHeights = await page.evaluate(() => {
     const body = document.body;
     const st = document.getElementById("status");
+    if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard");
     const msg = st.querySelector(".msg");
     const prev = { body: body.className, status: st.className, html: msg.innerHTML, cursor: st.style.cursor };
     body.classList.remove("idle");
@@ -521,6 +522,7 @@ try {
     await p.evaluateOnNewDocument(fakeMidiPerm, perm);
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
     await new Promise((r) => setTimeout(r, 800));
+    await p.evaluate(() => { if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard"); });
     const info = await p.evaluate(() => {
       const st = document.getElementById("status");
       const btn = document.getElementById("play-midi-connect");
@@ -588,6 +590,7 @@ try {
           : q(d);
     });
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+    await p.evaluate(() => { if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard"); });
     await new Promise((r) => setTimeout(r, 2000));
     const at2s = await p.evaluate(() => {
       const st = document.getElementById("status");
@@ -715,6 +718,7 @@ try {
       };
     });
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+    await p.evaluate(() => { if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard"); });
     await new Promise((r) => setTimeout(r, 300));
     await p.waitForFunction(() => {
       const st = document.getElementById("status");
@@ -922,6 +926,7 @@ try {
     await new Promise((r) => setTimeout(r, 400));
 
     const empty = await p.evaluate(() => {
+      if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard");
       const st = document.getElementById("status");
       const msg = st.querySelector(".msg");
       const link = msg.querySelector(".scan-link");
@@ -2233,7 +2238,7 @@ try {
       && dbg.onLog.stageH === dbg.before.stageH
       && dbg.opened.panelTop != null && dbg.opened.panelTop < dbg.before.kbTop
       && dbg.before.switchTop < dbg.before.kbTop
-      && dbg.before.kbTop > 0 && dbg.before.statusH > 0
+      && dbg.before.kbTop > 0
       && dbg.opened.open === true && dbg.opened.panelVisible === true
       && /Devices/i.test(dbg.opened.text) && /Browser sees no MIDI keyboard/i.test(dbg.opened.text)
       && dbg.afterArrow.pane === "help" && dbg.afterArrow.selected === "Help",
@@ -2263,6 +2268,7 @@ try {
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
     await new Promise((r) => setTimeout(r, 200));
     const info = await p.evaluate((states) => {
+      if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard");
       const st = document.getElementById("status");
       const msg = st.querySelector(".msg");
       const prev = {
@@ -2698,7 +2704,7 @@ try {
           testSwitch: (function () {
             const list = document.getElementById("play-sheet-tabs");
             const tabs = list ? [...list.querySelectorAll('[role="tab"]')].map((t) => t.textContent.trim()) : [];
-            return tabs.join(",") === "Music,Display,Sound,Test" && !document.getElementById("play-to-test");
+            return tabs.join(",") === "Music,Display,Sound,Keys,Test" && !document.getElementById("play-to-test");
           })(),
           keysBottom: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().bottom),
           scrollY: Math.round(window.scrollY || window.pageYOffset || 0),
@@ -2772,7 +2778,7 @@ try {
         && overlayOpen.start === "Play" && overlayOpen.pauseShown === false && overlayOpen.playing === false
         && overlayOpen.headerVisible === false,
       JSON.stringify(overlayOpen));
-    check("play: sheet has Music, Display, Sound, and Test tabs, and the header is hidden",
+    check("play: sheet has Music, Display, Sound, Keys, and Test tabs, and the header is hidden",
       overlayOpen.soundInSheet === true && overlayOpen.testSwitch === true && overlayOpen.headerVisible === false,
       JSON.stringify({ soundInSheet: overlayOpen.soundInSheet, testSwitch: overlayOpen.testSwitch, headerVisible: overlayOpen.headerVisible }));
     const showPlaySheetTab = (id) => p.evaluate((id) => window.__pfTest.play.sheetTab(id), id);
@@ -2794,6 +2800,7 @@ try {
           music: vis(document.getElementById("play-panel-music")),
           display: vis(document.getElementById("play-panel-display")),
           sound: vis(document.getElementById("play-panel-sound")),
+          keyboard: vis(document.getElementById("play-panel-keyboard")),
           test: vis(document.getElementById("play-panel-test"))
         },
         song: vis(document.getElementById("play-song")),
@@ -2813,23 +2820,24 @@ try {
     const tab0 = await sheetTabInfo();
     check("play: opening the menu shows only the Music section, with no title row",
       tab0.listRole === "tablist" && /Music/.test(tab0.listLabel) && /Display/.test(tab0.listLabel)
-        && /Sound/.test(tab0.listLabel) && /Test/.test(tab0.listLabel)
-        && tab0.tabs.map((t) => t.label).join(",") === "Music,Display,Sound,Test"
+        && /Sound/.test(tab0.listLabel) && /Keys/.test(tab0.listLabel) && /Test/.test(tab0.listLabel)
+        && tab0.tabs.map((t) => t.label).join(",") === "Music,Display,Sound,Keys,Test"
         && tab0.tabs[0].selected === "true" && tab0.tabs[1].selected === "false"
-        && tab0.tabs[2].selected === "false" && tab0.tabs[3].selected === "false"
+        && tab0.tabs[2].selected === "false" && tab0.tabs[3].selected === "false" && tab0.tabs[4].selected === "false"
         && tab0.tabs[0].tab === 0 && tab0.tabs[1].tab === -1 && tab0.tabs[0].controls === "play-panel-music"
+        && tab0.tabs[3].controls === "play-panel-keyboard"
         && tab0.selected === "music" && tab0.saved === null
-        && tab0.panels.music === true && tab0.panels.display === false && tab0.panels.sound === false && tab0.panels.test === false
+        && tab0.panels.music === true && tab0.panels.display === false && tab0.panels.sound === false && tab0.panels.keyboard === false && tab0.panels.test === false
         && tab0.song === true && tab0.challenge === true && tab0.tempo === true
         && tab0.keys === false && tab0.soundBtn === false && tab0.stats === false
-        && tab0.midi === true && tab0.play === true && tab0.testSwitch === true && tab0.noTitle === true && tab0.labelled,
+        && tab0.midi === false && tab0.play === true && tab0.testSwitch === true && tab0.noTitle === true && tab0.labelled,
       JSON.stringify(tab0));
     await p.click("#play-tab-display");
     const tabD = await sheetTabInfo();
     check("play: Display tab shows only the Display section",
       tabD.selected === "display" && tabD.saved === "display"
-        && tabD.panels.music === false && tabD.panels.display === true && tabD.panels.sound === false && tabD.panels.test === false
-        && tabD.song === false && tabD.keys === true && tabD.soundBtn === false && tabD.midi === true && tabD.play === false,
+        && tabD.panels.music === false && tabD.panels.display === true && tabD.panels.sound === false && tabD.panels.keyboard === false && tabD.panels.test === false
+        && tabD.song === false && tabD.keys === true && tabD.soundBtn === false && tabD.midi === false && tabD.play === false,
       JSON.stringify(tabD));
     const colorMap = await p.evaluate(() => {
       const C = window.__pfTest.color;
@@ -2975,9 +2983,9 @@ try {
     const tabS = await sheetTabInfo();
     check("play: Sound tab shows only the sound controls",
       tabS.selected === "sound" && tabS.saved === "sound"
-        && tabS.panels.test === false && tabS.panels.display === false && tabS.panels.sound === true
+        && tabS.panels.test === false && tabS.panels.display === false && tabS.panels.sound === true && tabS.panels.keyboard === false
         && tabS.soundBtn === true && tabS.soundVol === true && tabS.keys === false && tabS.song === false
-        && tabS.midi === true && tabS.play === false,
+        && tabS.midi === false && tabS.play === false,
       JSON.stringify(tabS));
     const voiceMap = await p.evaluate(() => {
       const S = window.__pfTest.sound;
@@ -3050,7 +3058,7 @@ try {
     });
     const tabDef = await sheetTabInfo();
     check("play: arrow keys move the menu switch, the last chosen tab is restored, and Music is the default when nothing is saved",
-      tabK.selected === "test" && tabK.saved === "test" && tabK.panels.test === true && tabK.panels.sound === false && tabK.stats === true
+      tabK.selected === "keyboard" && tabK.saved === "keyboard" && tabK.panels.keyboard === true && tabK.panels.sound === false && tabK.panels.test === false && tabK.midi === true
         && tabRe.selected === "sound" && tabRe.saved === "sound" && tabRe.panels.sound === true && tabRe.soundBtn === true
         && tabDef.selected === "music" && tabDef.saved === null && tabDef.panels.music === true && tabDef.panels.test === false,
       JSON.stringify({ tabK, tabRe, tabDef }));
@@ -3627,7 +3635,7 @@ try {
         inTabRow: !!row && !list.contains(b) && Math.abs(mid(r) - mid(lr)) <= 2,
         afterTabs: r.left >= lr.right - 1,
         rightAligned: !!(rr && Math.abs(r.right - rr.right) <= 2),
-        oneRow: tabs.length === 4 && tabs.every((t) => Math.abs(mid(t) - mid(lr)) <= 1) && Math.abs(mid(r) - mid(lr)) <= 2,
+        oneRow: tabs.length === 5 && tabs.every((t) => Math.abs(mid(t) - mid(lr)) <= 1) && Math.abs(mid(r) - mid(lr)) <= 2,
         tap: { w: Math.round(r.width), h: Math.round(r.height) },
         focusable: b.tabIndex === 0,
         edgeToEdge: kw.left === 0 && Math.abs(kw.right - innerWidth) <= 0.5, keysFull: kb.width >= kw.width - 8 && Math.abs((kb.left - kw.left) - (kw.right - kb.right)) <= 1 };
@@ -3678,13 +3686,18 @@ try {
       overlayOpen.statusVisible === false && overlayOpen.wrap.top === 0
         && overlayOpen.keys.h > 80 && overlayOpen.keys.top > overlayOpen.highway.h * 0.4,
       JSON.stringify({ statusVisible: overlayOpen.statusVisible, wrap: overlayOpen.wrap, keys: overlayOpen.keys, highway: overlayOpen.highway }));
-    check("play: sheet shows the connection status and a Connect control when needed",
-      overlayOpen.midiShown === true && overlayOpen.midiText.length > 0
-        && (overlayOpen.needsConnect
-          ? (overlayOpen.midiConnectShown === true && overlayOpen.midiConnectLabel === "Connect MIDI keyboard."
-            && overlayOpen.midiText === "No keyboard connected")
+    await showPlaySheetTab("keyboard");
+    const keyboardTab = await sheetTabInfo();
+    const keyboardMidi = await playAreaBox();
+    check("play: Keyboard tab holds the connection status and a Connect control when needed",
+      keyboardTab.selected === "keyboard" && keyboardTab.panels.keyboard === true && keyboardTab.midi === true
+        && keyboardMidi.midiShown === true && keyboardMidi.midiText.length > 0
+        && (keyboardMidi.needsConnect
+          ? (keyboardMidi.midiConnectShown === true && keyboardMidi.midiConnectLabel === "Connect MIDI keyboard."
+            && keyboardMidi.midiText === "No keyboard connected")
           : true),
-      JSON.stringify(overlayOpen));
+      JSON.stringify({ keyboardTab, keyboardMidi }));
+    await showPlaySheetTab("music");
 
     let st = await ps();
     const melody = [64, 62, 60, 62, 64, 64, 64, 62, 62, 62, 64, 67, 67, 64, 62, 60, 62, 64, 64, 64, 64, 62, 62, 64, 62, 60];

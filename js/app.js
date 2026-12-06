@@ -3570,7 +3570,7 @@
 
   var MODE_STORE_KEY = "aplus.mode.v1";
   var SHEET_TAB_STORE_KEY = "aplus.playsheet.tab.v2";
-  var SHEET_TABS = ["music", "display", "sound", "test"];
+  var SHEET_TABS = ["music", "display", "sound", "keyboard", "test"];
   var sheetTab = "music";
   var LOOKAHEAD_BEATS = 5;   // beats visible above the keys
   var PLAY_KEY_RATIO = 4.5;  // white key visible length / width (real: ~150 / 23.5 mm, front part shown)

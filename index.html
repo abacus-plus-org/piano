@@ -69,8 +69,8 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1796540370">
-  <link rel="preload" href="data/sound.json?v=1796540370" as="fetch">
+  <link rel="stylesheet" href="css/style.css?v=1796572257">
+  <link rel="preload" href="data/sound.json?v=1796572257" as="fetch">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -111,10 +111,11 @@
     <div id="play-sheet" class="play-sheet" role="dialog" aria-modal="true" aria-label="A+Piano" hidden>
       <div class="play-sheet-card">
         <div class="play-sheet-tabs-row">
-          <div id="play-sheet-tabs" class="pane-switch" role="tablist" aria-label="Music, Display, Sound, and Test">
+          <div id="play-sheet-tabs" class="pane-switch" role="tablist" aria-label="Music, Display, Sound, Keys, and Test">
             <button type="button" role="tab" id="play-tab-music" aria-controls="play-panel-music" aria-selected="true" tabindex="0">Music</button>
             <button type="button" role="tab" id="play-tab-display" aria-controls="play-panel-display" aria-selected="false" tabindex="-1">Display</button>
             <button type="button" role="tab" id="play-tab-sound" aria-controls="play-panel-sound" aria-selected="false" tabindex="-1">Sound</button>
+            <button type="button" role="tab" id="play-tab-keyboard" aria-controls="play-panel-keyboard" aria-selected="false" tabindex="-1">Keys</button>
             <button type="button" role="tab" id="play-tab-test" aria-controls="play-panel-test" aria-selected="false" tabindex="-1">Test</button>
           </div>
           <button type="button" id="play-fullscreen" class="sound-toggle play-fullscreen" aria-pressed="false" aria-label="Full screen" hidden>
@@ -123,10 +124,6 @@
               <path class="fs-exit" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/>
             </svg>
           </button>
-        </div>
-        <div class="play-midi" id="play-midi">
-          <p class="play-midi-msg" id="play-midi-msg" role="status"></p>
-          <button type="button" id="play-midi-connect" hidden aria-label="Connect MIDI keyboard.">Connect</button>
         </div>
         <div id="play-panel-music" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-music">
         <div class="play-keys" id="play-lib-row" role="radiogroup" aria-label="Songs or Beats">
@@ -194,6 +191,12 @@
               <label title="Steady tone that holds until you let go."><input type="radio" name="play-voice" value="organ" aria-pressed="false"> Organ</label>
             </div>
           </fieldset>
+        </div>
+        <div id="play-panel-keyboard" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-keyboard" hidden>
+          <div class="play-midi" id="play-midi">
+            <p class="play-midi-msg" id="play-midi-msg" role="status"></p>
+            <button type="button" id="play-midi-connect" hidden aria-label="Connect MIDI keyboard.">Connect</button>
+          </div>
         </div>
         <div id="play-panel-test" class="play-sheet-panel" role="tabpanel" aria-labelledby="play-tab-test" hidden>
 <div class="lower">
@@ -263,12 +266,12 @@
 
   <script>
   /* Start loading shared sound data (voices, beats, drums) before app.js runs. */
-  window.__apSound = fetch("data/sound.json?v=1796540370").then(function (r) {
+  window.__apSound = fetch("data/sound.json?v=1796572257").then(function (r) {
     if (!r.ok) throw new Error("sound.json " + r.status);
     return r.json();
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1796540370" defer></script>
+  <script src="js/app.js?v=1796572257" defer></script>
 </body>
 </html>
