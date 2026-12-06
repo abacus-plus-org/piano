@@ -27,5 +27,8 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"
             android:stopWithTask="true" />
+        <receiver
+            android:name=".UsbPermissionReceiver"
+            android:exported="false" />
     </application>
 </manifest>

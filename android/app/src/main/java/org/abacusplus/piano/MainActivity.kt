@@ -87,8 +87,7 @@ class MainActivity : Activity() {
             val dev = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
             log("${intent.action?.substringAfterLast('_')?.lowercase()}: USB ${dev?.productName ?: dev?.deviceName}")
             when (intent.action) {
-                ACTION_USB_PERMISSION ->
-                    if (dev != null && intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) openUsb(dev)
+                ACTION_USB_PERMISSION -> handleUsbPermission(intent)
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> usbNoAuto = null
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> if (dev?.deviceName == usbLinkDev) closeUsb()
             }
@@ -103,6 +102,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        live = this
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val themeBg = loadThemeBg()
         applyThemeColor(themeBg, persist = false)
@@ -116,7 +116,7 @@ class MainActivity : Activity() {
             @JavascriptInterface fun inputs(): String { main.post(::scan); return inputsJson }
             @JavascriptInterface fun diag(): String = diagJson()
             @JavascriptInterface fun usbPending(): String = usbPending?.let { usbName(it) } ?: ""
-            @JavascriptInterface fun usbConnect() { main.post(::usbConnect) }
+            @JavascriptInterface fun usbConnect() { main.post { requestUsbConnect() } }
             @JavascriptInterface fun setThemeColor(hex: String) {
                 if (!hex.matches(THEME_COLOR_HEX)) return
                 val color = Color.parseColor(hex)
@@ -269,6 +269,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (live === this) live = null
         NativeSound.onStopped = null
         NativeSound.onPlaying = null
         NativeSound.onPaused = null
@@ -414,23 +415,47 @@ class MainActivity : Activity() {
         if (::web.isInitialized) web.evaluateJavascript("window.aplusUsbPending && aplusUsbPending($name)", null)
     }
 
-    private fun usbConnect() {
-        val d = usbPending ?: return
+    private fun requestUsbConnect() {
+        val d = usbPending ?: try { usbCandidate() } catch (e: Exception) { null }
+        log("USB tap, pending " + (d?.let { usbName(it) } ?: "none"))
+        if (d == null) return
+        usbPending = d
         val usb = getSystemService(UsbManager::class.java)
         if (usb.hasPermission(d)) { openUsb(d); return }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
-        usb.requestPermission(d, PendingIntent.getBroadcast(this, 0, Intent(ACTION_USB_PERMISSION).setPackage(packageName), flags))
+        val intent = Intent(this, UsbPermissionReceiver::class.java).setAction(ACTION_USB_PERMISSION).setPackage(packageName)
+        try {
+            usb.requestPermission(d, PendingIntent.getBroadcast(this, 0, intent, flags))
+            log("USB permission requested: ${usbName(d)}")
+        } catch (e: Exception) {
+            log("USB permission request failed: $e")
+        }
+    }
+
+    fun handleUsbPermission(intent: Intent) {
+        val dev = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+        val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
+        log("USB permission: ${if (granted) "granted" else "denied"} for ${dev?.let { usbName(it) } ?: "none"}")
+        if (granted && dev != null) openUsb(dev)
     }
 
     private fun openUsb(d: UsbDevice) {
-        if (usbLink != null || isFinishing) return
-        val (iface, ep) = usbMidiIn(d) ?: return
+        if (isFinishing) { log("USB open skipped: activity finishing"); return }
+        if (usbLink != null) { log("USB open skipped: already linked"); return }
+        val found = usbMidiIn(d)
+        if (found == null) { log("USB open failed: no bulk or interrupt IN endpoint on ${usbName(d)}"); return }
+        val (iface, ep) = found
         val usb = getSystemService(UsbManager::class.java)
         val conn = usb.openDevice(d)
-        if (conn == null || !conn.claimInterface(iface, true)) {
-            conn?.close()
+        if (conn == null) {
             usbNoAuto = d.deviceName
-            log("USB open failed: ${usbName(d)}")
+            log("USB open failed: openDevice returned null for ${usbName(d)}")
+            return
+        }
+        if (!conn.claimInterface(iface, true)) {
+            conn.close()
+            usbNoAuto = d.deviceName
+            log("USB open failed: claimInterface ${iface.id} failed for ${usbName(d)}")
             return
         }
         if (iface.alternateSetting != 0) conn.setInterface(iface)
@@ -569,5 +594,13 @@ class MainActivity : Activity() {
         o.put("sound", NativeSound.diagJson())
         o.put("events", JSONArray(synchronized(events) { events.toList() }))
         return o.toString()
+    }
+
+    companion object {
+        @Volatile private var live: MainActivity? = null
+        fun onPermissionBroadcast(intent: Intent) {
+            val a = live
+            if (a != null) a.main.post { a.handleUsbPermission(intent) }
+        }
     }
 }
