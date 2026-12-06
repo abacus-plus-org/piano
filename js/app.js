@@ -4242,6 +4242,42 @@
     if (tab) focusEl(tab);
   }
 
+  /* Playing hides the menu and pushes a history entry so Android back
+     (WebView goBack) and the browser back button return to the menu. */
+  var playHist = false;
+  var playHistIgnore = 0;
+  var playHistWant = false;
+  function pushPlayHistory() {
+    playHistWant = true;
+    if (playHistIgnore > 0 || playHist) return;
+    try { history.pushState({ aplusPlay: "highway" }, ""); playHist = true; } catch (e) {}
+  }
+  function dropPlayHistory() {
+    playHistWant = false;
+    if (!playHist) return;
+    playHist = false;
+    playHistIgnore++;
+    try { history.back(); } catch (e) { playHistIgnore--; }
+  }
+  window.addEventListener("popstate", function () {
+    if (playHistIgnore > 0) {
+      playHistIgnore--;
+      if (playHistWant && !playHist) {
+        try { history.pushState({ aplusPlay: "highway" }, ""); playHist = true; } catch (e) {}
+      }
+      return;
+    }
+    playHist = false;
+    playHistWant = false;
+    if (!document.body.classList.contains("mode-play") || !pe.sheet) return;
+    if (play.playing) {
+      setPlaying(false);
+      setPlaySheet(true);
+    } else if (pe.sheet.hidden) {
+      setPlaySheet(true);
+    }
+  });
+
   function setPlaySheet(open, fromTest) {
     if (!pe.sheet) return;
     if (!document.body.classList.contains("mode-play")) open = false;
@@ -4250,14 +4286,16 @@
     pe.sheet.hidden = !open;
     if (opening) applySheetTab(!!fromTest);
     if (pe.canvas) pe.canvas.setAttribute("aria-hidden", open ? "true" : "false");
-    if (els.kbScroll) els.kbScroll.setAttribute("aria-hidden", open ? "true" : "false");
     updatePlayChrome();
     if (opening && pe.toggle && !pe.toggle.closest("[hidden]")) focusEl(pe.toggle);
     else if (opening) {
       var openTab = document.getElementById("play-tab-" + sheetTab);
       if (openTab) focusEl(openTab);
     } else if (closing && pe.pause && !pe.pause.hidden) focusEl(pe.pause);
-    if (opening) scrollSelectedSongIntoView();
+    if (opening) {
+      dropPlayHistory();
+      scrollSelectedSongIntoView();
+    } else if (closing && play.playing) pushPlayHistory();
   }
 
   function pausePlay() {
@@ -4558,7 +4596,7 @@
     pe.modeKeyboard.tabIndex = on ? -1 : 0;
     pe.modePlay.tabIndex = on ? 0 : -1;
     if (remember !== false) { try { localStorage.setItem(MODE_STORE_KEY, mode); } catch (e) {} }
-    if (!on) { setPlaying(false); beatStop(); setPlaySheet(false); }
+    if (!on) { setPlaying(false); beatStop(); dropPlayHistory(); setPlaySheet(false); }
     fitLandscapeKeys();
     rebuildKeyboard();
     if (on) { loadSongIndex(); setPlaySheet(true, remember !== false); }
@@ -5162,25 +5200,9 @@
     if (e.key === "Escape") {
       e.preventDefault();
       if (play.playing) pausePlay();
-      else if (pe.sheet && !pe.sheet.hidden) {
-        if (canResume()) startPlay();
-        else setPlaySheet(false);
-      } else setPlaySheet(true);
+      else if (pe.sheet && pe.sheet.hidden) setPlaySheet(true);
       return;
     }
-    if (e.key !== "Tab" || !pe.sheet || pe.sheet.hidden) return;
-    var nodes = pe.sheet.querySelectorAll("button, select, input, textarea");
-    var list = [], i, el;
-    for (i = 0; i < nodes.length; i++) {
-      el = nodes[i];
-      if (!el.disabled && el.offsetParent !== null) list.push(el);
-    }
-    if (pe.keyHeight && pe.keyHeight.offsetParent !== null) list.push(pe.keyHeight);
-    if (pe.keyFace && pe.keyFace.offsetParent !== null) list.push(pe.keyFace);
-    if (!list.length) return;
-    var idx = list.indexOf(document.activeElement);
-    if (e.shiftKey && (idx <= 0)) { e.preventDefault(); focusEl(list[list.length - 1]); }
-    else if (!e.shiftKey && (idx === list.length - 1 || idx < 0)) { e.preventDefault(); focusEl(list[0]); }
   });
   if (typeof ResizeObserver !== "undefined") {
     var highwayArea = pe.canvas && pe.canvas.parentElement ? pe.canvas.parentElement : pe.canvas;

@@ -2706,6 +2706,19 @@ try {
             const tabs = list ? [...list.querySelectorAll('[role="tab"]')].map((t) => t.textContent.trim()) : [];
             return tabs.join(",") === "Music,Display,Sound,Keys,Test" && !document.getElementById("play-to-test");
           })(),
+          keysAriaHidden: document.getElementById("kb-scroll").getAttribute("aria-hidden"),
+          menuInHighway: (function () {
+            if (!sheet || sheet.hidden) return false;
+            const sr = sheet.getBoundingClientRect();
+            const slot = document.querySelector(".highway-slot");
+            const slotR = slot.getBoundingClientRect();
+            const keysR = document.getElementById("kb-scroll").getBoundingClientRect();
+            return Math.abs(sr.top - slotR.top) <= 2
+              && Math.abs(sr.left - slotR.left) <= 2
+              && Math.abs(sr.bottom - slotR.bottom) <= 2
+              && sr.bottom <= keysR.top + 2
+              && keysR.height > 0;
+          })(),
           keysBottom: Math.round(document.getElementById("kb-scroll").getBoundingClientRect().bottom),
           scrollY: Math.round(window.scrollY || window.pageYOffset || 0),
           scrollHeight: Math.max(
@@ -2773,10 +2786,11 @@ try {
         && g.noteBottom != null && Math.abs(g.gap) <= 6 && Math.abs(g.slotGap) <= 2;
     }
     const overlayOpen = await playAreaBox();
-    check("play: overlay is shown on entering Play",
-      overlayOpen.sheetOpen === true && overlayOpen.sheetRole === "dialog" && overlayOpen.modal === "true"
+    check("play: menu is shown in the highway area on entering Play",
+      overlayOpen.sheetOpen === true && overlayOpen.sheetRole === "region" && overlayOpen.modal !== "true"
         && overlayOpen.start === "Play" && overlayOpen.pauseShown === false && overlayOpen.playing === false
-        && overlayOpen.headerVisible === false,
+        && overlayOpen.headerVisible === false
+        && overlayOpen.menuInHighway === true && overlayOpen.keysAriaHidden !== "true",
       JSON.stringify(overlayOpen));
     check("play: sheet has Music, Display, Sound, Keys, and Test tabs, and the header is hidden",
       overlayOpen.soundInSheet === true && overlayOpen.testSwitch === true && overlayOpen.headerVisible === false,
@@ -3754,7 +3768,7 @@ try {
     await p.waitForFunction(() => window.__pfTest.play.state().playing === true && window.__pfTest.play.state().beat >= 0, { timeout: 8000 });
     await new Promise((r) => setTimeout(r, 300));
     const areaPlaying = await playAreaBox();
-    check("play: overlay is hidden while playing and the pause button is shown",
+    check("play: menu is hidden while playing and the pause button is shown",
       areaPlaying.sheetOpen === false && areaPlaying.pauseShown === true
         && areaPlaying.pauseLabel === "Pause." && areaPlaying.playing === true,
       JSON.stringify(areaPlaying));
@@ -3786,10 +3800,40 @@ try {
     check("play: on-screen tap advances", st.step === 2, "step=" + st.step);
     await p.click("#play-pause");
     const areaPaused = await playAreaBox();
-    check("play: pause reopens the overlay with Resume and Restart",
+    check("play: pause returns to the menu with Resume and Restart",
       areaPaused.sheetOpen === true && areaPaused.start === "Resume" && areaPaused.restart === "Restart" && areaPaused.restartShown === true
-        && areaPaused.pauseShown === false && areaPaused.playing === false,
+        && areaPaused.pauseShown === false && areaPaused.playing === false
+        && areaPaused.menuInHighway === true && areaPaused.keysAriaHidden !== "true",
       JSON.stringify(areaPaused));
+    const pausedPos = await ps();
+    const menuKey = await p.evaluate(() => {
+      const k = document.querySelector('#keyboard .key[data-note="64"]');
+      if (!k) return { found: false };
+      k.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 11 }));
+      const on = !!window.__pfTest.getState().held["64"];
+      k.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 11 }));
+      return { found: true, on, off: !window.__pfTest.getState().held["64"] };
+    });
+    check("play: on-screen keyboard is playable while the menu is shown",
+      menuKey.found === true && menuKey.on === true && menuKey.off === true,
+      JSON.stringify(menuKey));
+    await p.evaluate(() => document.getElementById("play-toggle").click());
+    await p.waitForFunction(() => window.__pfTest.play.state().playing === true, { timeout: 8000 });
+    const resumed = await ps();
+    check("play: Play after pause resumes from the same position",
+      resumed.playing === true && resumed.step === pausedPos.step && resumed.step > 0
+        && resumed.beat > 0 && Math.abs(resumed.beat - pausedPos.beat) < 1,
+      JSON.stringify({ paused: pausedPos, resumed }));
+    await p.evaluate(() => history.back());
+    await p.waitForFunction(() => window.__pfTest.play.state().playing === false
+      && window.__pfTest.play.state().sheetOpen === true, { timeout: 8000 });
+    const afterBack = await ps();
+    const afterBackArea = await playAreaBox();
+    check("play: history back returns to the menu and keeps the song position",
+      afterBack.playing === false && afterBack.step === resumed.step && afterBack.step > 0
+        && afterBack.beat > 0 && Math.abs(afterBack.beat - resumed.beat) < 1
+        && afterBackArea.sheetOpen === true && afterBackArea.menuInHighway === true,
+      JSON.stringify({ resumed, afterBack, area: afterBackArea }));
     check("play: header stays hidden and the play area size is unchanged after Pause",
       areaPaused.headerVisible === false && areaPaused.scrollY === 0
         && samePlayArea(areaPlaying, areaPaused)
