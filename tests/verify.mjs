@@ -144,31 +144,73 @@ try {
       } catch (e) {}
     });
     await pSaved.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
-    const vis = () => pSaved.evaluate(() => {
+    const vis = (page) => page.evaluate(() => {
+      const shown = (el) => !!(el && !el.hidden && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== "none");
+      const st = window.__pfTest.play.state();
+      const menu = document.getElementById("play-menu");
+      const items = menu ? [...menu.querySelectorAll("button")].map((b) => b.textContent.trim()) : [];
+      return {
+        playMode: document.body.classList.contains("mode-play"),
+        sheetOpen: st.sheetOpen,
+        tab: st.sheetTab,
+        menu: shown(menu),
+        items,
+        music: shown(document.getElementById("play-panel-music")),
+        test: shown(document.getElementById("play-panel-test")),
+        play: shown(document.getElementById("play-toggle")),
+        back: shown(document.getElementById("play-menu-back")),
+        saved: localStorage.getItem("aplus.playsheet.tab.v2")
+      };
+    });
+    const savedBoot = await vis(pSaved);
+    check("a fresh load with a previously saved Test tab still opens the main menu list",
+      savedBoot.playMode === true && savedBoot.sheetOpen === true && savedBoot.tab === "menu"
+        && savedBoot.menu === true && savedBoot.music === false && savedBoot.test === false
+        && savedBoot.play === false && savedBoot.back === false
+        && savedBoot.items.join(",") === "Music,Display,Sound,Keyboard,Test"
+        && savedBoot.saved === null,
+      JSON.stringify(savedBoot));
+    await pSaved.click("#play-menu-test");
+    const opened = await vis(pSaved);
+    check("choosing Test from the list opens the Test panel with a Back control",
+      opened.tab === "test" && opened.test === true && opened.menu === false && opened.back === true,
+      JSON.stringify(opened));
+    await pSaved.click("#play-menu-back");
+    const afterBack = await vis(pSaved);
+    check("Back from a panel returns to the main menu list",
+      afterBack.tab === "menu" && afterBack.menu === true && afterBack.test === false && afterBack.back === false,
+      JSON.stringify(afterBack));
+    await pSaved.close();
+  }
+  {
+    const pAndroid = await browser.newPage();
+    pAndroid.on("pageerror", (err) => jsErrors.push(String(err)));
+    await pAndroid.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem("aplus.playsheet.tab.v2", "test");
+        localStorage.setItem("aplus.mode.v1", "keyboard");
+        localStorage.setItem("aplus.pane.v1", "help");
+      } catch (e) {}
+    });
+    await pAndroid.goto(URL + "#debug", { waitUntil: "domcontentloaded", timeout: 15000 });
+    const androidBoot = await pAndroid.evaluate(() => {
       const shown = (el) => !!(el && !el.hidden && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== "none");
       const st = window.__pfTest.play.state();
       return {
         playMode: document.body.classList.contains("mode-play"),
         sheetOpen: st.sheetOpen,
         tab: st.sheetTab,
-        music: shown(document.getElementById("play-panel-music")),
+        menu: shown(document.getElementById("play-menu")),
         test: shown(document.getElementById("play-panel-test")),
-        play: shown(document.getElementById("play-toggle")),
-        saved: localStorage.getItem("aplus.playsheet.tab.v2")
+        help: shown(document.getElementById("panel-help")),
+        hash: location.hash
       };
     });
-    const savedBoot = await vis();
-    check("a fresh load with a previously saved Test tab still opens the Play menu",
-      savedBoot.playMode === true && savedBoot.sheetOpen === true && savedBoot.tab === "music"
-        && savedBoot.music === true && savedBoot.test === false && savedBoot.play === true,
-      JSON.stringify(savedBoot));
-    await pSaved.click("#play-tab-test");
-    await pSaved.evaluate(() => { window.__pfTest.play.setSheet(false); window.__pfTest.play.setSheet(true); });
-    const byHand = await vis();
-    check("choosing the Test tab by hand still works and stays while the menu is reopened",
-      byHand.tab === "test" && byHand.test === true && byHand.music === false && byHand.saved === "test",
-      JSON.stringify(byHand));
-    await pSaved.close();
+    check("a fresh load with a saved Help pane and #debug still opens the main menu list",
+      androidBoot.playMode === true && androidBoot.sheetOpen === true && androidBoot.tab === "menu"
+        && androidBoot.menu === true && androidBoot.test === false && androidBoot.help === false,
+      JSON.stringify(androidBoot));
+    await pAndroid.close();
   }
   const pageCopy = await page.evaluate(() => {
     const bottom = document.querySelector(".hint");
@@ -2102,7 +2144,7 @@ try {
       await p.evaluateOnNewDocument(fakeMidiBootstrap, mode || "empty");
       await p.goto(URL + (hash || ""), { waitUntil: "domcontentloaded", timeout: 15000 });
       await p.waitForFunction(() => window.__pfTest && window.__pfTest.play && window.__pfTest.play.state().steps > 0 && document.querySelector("#keyboard .key"), { timeout: 8000 });
-      if (!(hash || "").includes("debug")) await openPlaySheet(p, "test");
+      await openPlaySheet(p, "test");
       await new Promise((r) => setTimeout(r, 80));
       return p;
     }
@@ -2607,6 +2649,7 @@ try {
       bootPlay.playMode === true && bootPlay.kbH > 80 && bootPlay.kbTop > bootPlay.vh * 0.4,
       JSON.stringify(bootPlay));
     await p.waitForFunction(() => window.__pfTest.play.state().steps > 0, { timeout: 8000 });
+    await p.evaluate(() => window.__pfTest.play.sheetTab("music"));
     const opts = await p.evaluate(() => ({
       songs: [...document.querySelectorAll("#play-song [role=\"option\"]")].map((o) => o.getAttribute("data-value")),
       songLabels: [...document.querySelectorAll("#play-song [role=\"option\"]")].map((o) => o.textContent),
@@ -2738,9 +2781,14 @@ try {
               && /Volume/.test((vol && vol.getAttribute("aria-label")) || ""));
           })(),
           testSwitch: (function () {
-            const list = document.getElementById("play-sheet-tabs");
-            const tabs = list ? [...list.querySelectorAll('[role="tab"]')].map((t) => t.textContent.trim()) : [];
-            return tabs.join(",") === "Music,Display,Sound,Keys,Test" && !document.getElementById("play-to-test");
+            const menu = document.getElementById("play-menu");
+            const items = menu ? [...menu.querySelectorAll("button")].map((b) => b.textContent.trim()) : [];
+            return items.join(",") === "Music,Display,Sound,Keyboard,Test"
+              && !document.getElementById("play-to-test") && !document.getElementById("play-sheet-tabs");
+          })(),
+          menuOpen: (function () {
+            const menu = document.getElementById("play-menu");
+            return !!(menu && !menu.hidden && menu.getBoundingClientRect().height > 0);
           })(),
           keysAriaHidden: document.getElementById("kb-scroll").getAttribute("aria-hidden"),
           menuInHighway: (function () {
@@ -2821,12 +2869,14 @@ try {
       return g && g.backingOk === true && g.wait === true && g.playing === true
         && g.noteBottom != null && Math.abs(g.gap) <= 6 && Math.abs(g.slotGap) <= 2;
     }
+    await p.evaluate(() => window.__pfTest.play.showMenu());
     const overlayOpen = await playAreaBox();
     check("play: menu is shown in the highway area on entering Play",
       overlayOpen.sheetOpen === true && overlayOpen.sheetRole === "region" && overlayOpen.modal !== "true"
         && overlayOpen.start === "Play" && overlayOpen.pauseShown === false && overlayOpen.playing === false
         && overlayOpen.headerVisible === false
-        && overlayOpen.menuInHighway === true && overlayOpen.keysAriaHidden !== "true",
+        && overlayOpen.menuInHighway === true && overlayOpen.keysAriaHidden !== "true"
+        && overlayOpen.menuOpen === true,
       JSON.stringify(overlayOpen));
     check("play: sheet has Music, Display, Sound, Keys, and Test tabs, and the header is hidden",
       overlayOpen.soundInSheet === true && overlayOpen.testSwitch === true && overlayOpen.headerVisible === false,
@@ -2834,18 +2884,19 @@ try {
     const showPlaySheetTab = (id) => p.evaluate((id) => window.__pfTest.play.sheetTab(id), id);
     const sheetTabInfo = () => p.evaluate(() => {
       const vis = (el) => !!(el && !el.hidden && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== "none");
-      const list = document.getElementById("play-sheet-tabs");
-      const lr = list.getBoundingClientRect();
-      const title = document.querySelector(".play-sheet-title, .play-sheet-head");
-      const titleR = title && !title.closest("[hidden]") ? title.getBoundingClientRect() : null;
+      const menu = document.getElementById("play-menu");
+      const title = document.getElementById("play-panel-title");
       return {
-        listRole: list.getAttribute("role"),
-        listLabel: list.getAttribute("aria-label"),
-        tabs: [...list.querySelectorAll('[role="tab"]')].map((t) => ({
-          label: t.textContent.trim(), selected: t.getAttribute("aria-selected"), tab: t.tabIndex, controls: t.getAttribute("aria-controls")
-        })),
+        listRole: menu ? menu.tagName.toLowerCase() : null,
+        listLabel: menu ? menu.getAttribute("aria-label") : null,
+        tabs: menu ? [...menu.querySelectorAll("button")].map((b) => ({
+          label: b.textContent.trim(), id: b.id, panel: b.getAttribute("data-play-panel")
+        })) : [],
         selected: window.__pfTest.play.state().sheetTab,
         saved: localStorage.getItem("aplus.playsheet.tab.v2"),
+        menu: vis(menu),
+        back: vis(document.getElementById("play-menu-back")),
+        title: title && !title.hidden ? title.textContent.trim() : "",
         panels: {
           music: vis(document.getElementById("play-panel-music")),
           display: vis(document.getElementById("play-panel-display")),
@@ -2863,29 +2914,22 @@ try {
         midi: vis(document.getElementById("play-midi")),
         play: vis(document.getElementById("play-toggle")),
         testSwitch: !document.getElementById("play-to-test"),
-        noTitle: !titleR || titleR.height === 0,
         labelled: document.getElementById("play-sheet").getAttribute("aria-label") === "A+Piano" || document.getElementById("play-sheet").getAttribute("aria-labelledby")
       };
     });
     const tab0 = await sheetTabInfo();
-    check("play: opening the menu shows only the Music section, with no title row",
-      tab0.listRole === "tablist" && /Music/.test(tab0.listLabel) && /Display/.test(tab0.listLabel)
-        && /Sound/.test(tab0.listLabel) && /Keys/.test(tab0.listLabel) && /Test/.test(tab0.listLabel)
-        && tab0.tabs.map((t) => t.label).join(",") === "Music,Display,Sound,Keys,Test"
-        && tab0.tabs[0].selected === "true" && tab0.tabs[1].selected === "false"
-        && tab0.tabs[2].selected === "false" && tab0.tabs[3].selected === "false" && tab0.tabs[4].selected === "false"
-        && tab0.tabs[0].tab === 0 && tab0.tabs[1].tab === -1 && tab0.tabs[0].controls === "play-panel-music"
-        && tab0.tabs[3].controls === "play-panel-keyboard"
-        && tab0.selected === "music" && tab0.saved === null
-        && tab0.panels.music === true && tab0.panels.display === false && tab0.panels.sound === false && tab0.panels.keyboard === false && tab0.panels.test === false
-        && tab0.song === true && tab0.challenge === true && tab0.tempo === true
-        && tab0.keys === false && tab0.soundBtn === false && tab0.stats === false
-        && tab0.midi === false && tab0.play === true && tab0.testSwitch === true && tab0.noTitle === true && tab0.labelled,
+    check("play: opening the menu shows the main list, with no panel open",
+      tab0.listRole === "nav" && tab0.listLabel === "Play menu"
+        && tab0.tabs.map((t) => t.label).join(",") === "Music,Display,Sound,Keyboard,Test"
+        && tab0.tabs.map((t) => t.panel).join(",") === "music,display,sound,keyboard,test"
+        && tab0.selected === "menu" && tab0.saved === null && tab0.menu === true && tab0.back === false
+        && tab0.panels.music === false && tab0.panels.display === false && tab0.panels.sound === false && tab0.panels.keyboard === false && tab0.panels.test === false
+        && tab0.song === false && tab0.play === false && tab0.testSwitch === true && tab0.labelled,
       JSON.stringify(tab0));
-    await p.click("#play-tab-display");
+    await p.click("#play-menu-display");
     const tabD = await sheetTabInfo();
-    check("play: Display tab shows only the Display section",
-      tabD.selected === "display" && tabD.saved === "display"
+    check("play: Display opens only the Display section, with Back",
+      tabD.selected === "display" && tabD.saved === null && tabD.menu === false && tabD.back === true && tabD.title === "Display"
         && tabD.panels.music === false && tabD.panels.display === true && tabD.panels.sound === false && tabD.panels.keyboard === false && tabD.panels.test === false
         && tabD.song === false && tabD.keys === true && tabD.soundBtn === false && tabD.midi === false && tabD.play === false,
       JSON.stringify(tabD));
@@ -3029,10 +3073,11 @@ try {
         && colorMap.mid.data === "blue"
         && colorMap.fallback === "amber" && colorMap.restored === "amber",
       JSON.stringify(colorMap));
-    await p.click("#play-tab-sound");
+    await p.click("#play-menu-back");
+    await p.click("#play-menu-sound");
     const tabS = await sheetTabInfo();
-    check("play: Sound tab shows only the sound controls",
-      tabS.selected === "sound" && tabS.saved === "sound"
+    check("play: Sound opens only the sound controls",
+      tabS.selected === "sound" && tabS.saved === null && tabS.menu === false && tabS.back === true && tabS.title === "Sound"
         && tabS.panels.test === false && tabS.panels.display === false && tabS.panels.sound === true && tabS.panels.keyboard === false
         && tabS.soundBtn === true && tabS.soundVol === true && tabS.keys === false && tabS.song === false
         && tabS.midi === false && tabS.play === false,
@@ -3095,23 +3140,15 @@ try {
         && voiceMap.mid.pressed.join(",") === "false,true,false"
         && voiceMap.fallback === "soft-piano" && voiceMap.organSet === "organ" && voiceMap.restored === "soft-piano",
       JSON.stringify(voiceMap));
-    await p.focus("#play-tab-sound");
-    await p.keyboard.press("ArrowRight");
+    await p.click("#play-menu-back");
+    await p.click("#play-menu-keyboard");
     const tabK = await sheetTabInfo();
-    await p.click("#play-tab-sound");
     await p.evaluate(() => { window.__pfTest.play.setSheet(false); window.__pfTest.play.setSheet(true); });
     const tabRe = await sheetTabInfo();
-    await p.evaluate(() => {
-      try { localStorage.removeItem("aplus.playsheet.tab.v1"); localStorage.removeItem("aplus.playsheet.tab.v2"); } catch (e) {}
-      window.__pfTest.play.setSheet(false);
-      window.__pfTest.play.setSheet(true);
-    });
-    const tabDef = await sheetTabInfo();
-    check("play: arrow keys move the menu switch, the last chosen tab is restored, and Music is the default when nothing is saved",
-      tabK.selected === "keyboard" && tabK.saved === "keyboard" && tabK.panels.keyboard === true && tabK.panels.sound === false && tabK.panels.test === false && tabK.midi === true
-        && tabRe.selected === "sound" && tabRe.saved === "sound" && tabRe.panels.sound === true && tabRe.soundBtn === true
-        && tabDef.selected === "music" && tabDef.saved === null && tabDef.panels.music === true && tabDef.panels.test === false,
-      JSON.stringify({ tabK, tabRe, tabDef }));
+    check("play: Keyboard opens the connection panel, and closing the sheet returns to the main menu list",
+      tabK.selected === "keyboard" && tabK.saved === null && tabK.panels.keyboard === true && tabK.panels.sound === false && tabK.panels.test === false && tabK.midi === true && tabK.back === true
+        && tabRe.selected === "menu" && tabRe.menu === true && tabRe.back === false && tabRe.saved === null && tabRe.panels.keyboard === false,
+      JSON.stringify({ tabK, tabRe }));
     await showPlaySheetTab("test");
     const pressMap = await p.evaluate(() => {
       const d = window.__pfTest.play.pressDepth, drop = window.__pfTest.play.pressDrop;
@@ -3658,7 +3695,7 @@ try {
       const fs = document.getElementById("play-keys"), lg = fs.querySelector("legend");
       const labels = [...fs.querySelectorAll(".play-keys-modes label")], radios = [...fs.querySelectorAll('input[name="play-keys"]')];
       const lr = lg.getBoundingClientRect(), last = labels[labels.length - 1].getBoundingClientRect();
-      const tr = document.querySelector(".play-sheet-tabs-row").getBoundingClientRect();
+      const tr = document.querySelector(".play-sheet-chrome").getBoundingClientRect();
       const mid = (r) => (r.top + r.bottom) / 2;
       return { legend: lg.textContent.trim(), names: labels.map((l) => l.textContent.trim()), values: radios.map((r) => r.value),
         checked: radios.filter((r) => r.checked).map((r) => r.value), sameName: radios.every((r) => r.name === "play-keys"),
@@ -3674,18 +3711,14 @@ try {
     await showPlaySheetTab("test");
     const fsState = () => p.evaluate(() => {
       const b = document.getElementById("play-fullscreen"), r = b.getBoundingClientRect();
-      const list = document.getElementById("play-sheet-tabs"), lr = list.getBoundingClientRect();
-      const row = b.closest(".play-sheet-tabs-row");
+      const row = b.closest(".play-sheet-chrome");
       const rr = row ? row.getBoundingClientRect() : null;
-      const tabs = [...list.querySelectorAll('[role="tab"]')].map((t) => t.getBoundingClientRect());
       const mid = (box) => (box.top + box.bottom) / 2;
       const kw = document.querySelector(".kb-wrap").getBoundingClientRect(), kb = document.getElementById("keyboard").getBoundingClientRect();
       return { shown: !b.hidden && r.width > 0, label: b.getAttribute("aria-label"), pressed: b.getAttribute("aria-pressed"),
         fs: !!document.fullscreenElement,
-        inTabRow: !!row && !list.contains(b) && Math.abs(mid(r) - mid(lr)) <= 2,
-        afterTabs: r.left >= lr.right - 1,
+        inChrome: !!row && Math.abs(mid(r) - mid(rr)) <= 2,
         rightAligned: !!(rr && Math.abs(r.right - rr.right) <= 2),
-        oneRow: tabs.length === 5 && tabs.every((t) => Math.abs(mid(t) - mid(lr)) <= 1) && Math.abs(mid(r) - mid(lr)) <= 2,
         tap: { w: Math.round(r.width), h: Math.round(r.height) },
         focusable: b.tabIndex === 0,
         edgeToEdge: kw.left === 0 && Math.abs(kw.right - innerWidth) <= 0.5, keysFull: kb.width >= kw.width - 8 && Math.abs((kb.left - kw.left) - (kw.right - kb.right)) <= 1 };
@@ -3697,8 +3730,8 @@ try {
     await p.click("#play-fullscreen");
     await p.waitForFunction(() => !document.fullscreenElement && document.getElementById("play-fullscreen").getAttribute("aria-pressed") === "false", { timeout: 4000 }).catch(() => {});
     const fs2 = await fsState();
-    check("play: Full screen button sits at the end of the tab row, labelled, and toggles full screen on and off",
-      fs0.shown && fs0.label === "Full screen" && fs0.pressed === "false" && !fs0.fs && fs0.inTabRow && fs0.afterTabs && fs0.rightAligned && fs0.oneRow && fs0.focusable
+    check("play: Full screen button sits at the end of the menu chrome, labelled, and toggles full screen on and off",
+      fs0.shown && fs0.label === "Full screen" && fs0.pressed === "false" && !fs0.fs && fs0.inChrome && fs0.rightAligned && fs0.focusable
         && fs0.tap.w >= 32 && fs0.tap.h >= 32
         && fs1.fs && fs1.label === "Exit full screen" && fs1.pressed === "true" && fs1.keysFull
         && !fs2.fs && fs2.label === "Full screen" && fs2.pressed === "false",
@@ -3739,7 +3772,7 @@ try {
     await showPlaySheetTab("keyboard");
     const keyboardTab = await sheetTabInfo();
     const keyboardMidi = await playAreaBox();
-    check("play: Keyboard tab holds the connection status and a Connect control when needed",
+    check("play: Keyboard panel holds the connection status and a Connect control when needed",
       keyboardTab.selected === "keyboard" && keyboardTab.panels.keyboard === true && keyboardTab.midi === true
         && keyboardMidi.midiShown === true && keyboardMidi.midiText.length > 0
         && (keyboardMidi.needsConnect
@@ -3836,10 +3869,10 @@ try {
     check("play: on-screen tap advances", st.step === 2, "step=" + st.step);
     await p.click("#play-pause");
     const areaPaused = await playAreaBox();
-    check("play: pause returns to the menu with Resume and Restart",
-      areaPaused.sheetOpen === true && areaPaused.start === "Resume" && areaPaused.restart === "Restart" && areaPaused.restartShown === true
-        && areaPaused.pauseShown === false && areaPaused.playing === false
-        && areaPaused.menuInHighway === true && areaPaused.keysAriaHidden !== "true",
+    check("play: pause returns to the main menu list",
+      areaPaused.sheetOpen === true && areaPaused.pauseShown === false && areaPaused.playing === false
+        && areaPaused.menuInHighway === true && areaPaused.keysAriaHidden !== "true"
+        && areaPaused.menuOpen === true,
       JSON.stringify(areaPaused));
     const pausedPos = await ps();
     const menuKey = await p.evaluate(() => {
@@ -3853,6 +3886,7 @@ try {
     check("play: on-screen keyboard is playable while the menu is shown",
       menuKey.found === true && menuKey.on === true && menuKey.off === true,
       JSON.stringify(menuKey));
+    await showPlaySheetTab("music");
     await p.evaluate(() => document.getElementById("play-toggle").click());
     await p.waitForFunction(() => window.__pfTest.play.state().playing === true, { timeout: 8000 });
     const resumed = await ps();
@@ -3865,10 +3899,11 @@ try {
       && window.__pfTest.play.state().sheetOpen === true, { timeout: 8000 });
     const afterBack = await ps();
     const afterBackArea = await playAreaBox();
-    check("play: history back returns to the menu and keeps the song position",
+    check("play: history back returns to the main menu list and keeps the song position",
       afterBack.playing === false && afterBack.step === resumed.step && afterBack.step > 0
         && afterBack.beat > 0 && Math.abs(afterBack.beat - resumed.beat) < 1
-        && afterBackArea.sheetOpen === true && afterBackArea.menuInHighway === true,
+        && afterBackArea.sheetOpen === true && afterBackArea.menuInHighway === true
+        && afterBackArea.menuOpen === true,
       JSON.stringify({ resumed, afterBack, area: afterBackArea }));
     check("play: header stays hidden and the play area size is unchanged after Pause",
       areaPaused.headerVisible === false && areaPaused.scrollY === 0
@@ -3877,6 +3912,7 @@ try {
         && areaPaused.scrollHeight <= areaPaused.innerHeight
         && areaPaused.keysBottom <= areaPaused.innerHeight,
       JSON.stringify({ playing: areaPlaying, paused: areaPaused }));
+    await showPlaySheetTab("music");
     await p.select("#play-rung", "full");
     await p.waitForFunction(() => window.__pfTest.play.state().rung === "full", { timeout: 8000 });
     st = await ps();
@@ -4024,6 +4060,7 @@ try {
     async function pauseToSheet() {
       if (await p.evaluate(() => window.__pfTest.play.state().playing)) await p.click("#play-pause");
       await p.waitForFunction(() => !window.__pfTest.play.state().playing && !document.getElementById("play-sheet").hidden, { timeout: 8000 });
+      await p.evaluate(() => window.__pfTest.play.sheetTab("music"));
     }
     for (const [song, rung, lo, hi] of [["mary-had-a-little-lamb", "rh", 57, 71], ["over-in-the-meadow", "full", 48, 69]]) {
       await pauseToSheet();
@@ -4391,7 +4428,7 @@ try {
         keyCount: document.querySelectorAll("#keyboard .key").length
       };
     });
-    check("play: the Test tab shows Stats on the shared piano, with no separate Test screen",
+    check("play: the Test panel shows Stats on the shared piano, with no separate Test screen",
       testTab.tab === "test" && testTab.stats === true && testTab.song === false
         && testTab.noToTest && testTab.playMode === true && testTab.highwayOn === true
         && testTab.cardOverKeys === false && testTab.pianoBottom >= testTab.vh - 16

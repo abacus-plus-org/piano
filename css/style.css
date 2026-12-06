@@ -1164,20 +1164,63 @@ body.mode-play .play-sheet:not([hidden]) {
   flex-direction: column;
   gap: 10px;
 }
-.play-sheet-tabs-row {
+.play-sheet-chrome {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   min-width: 0;
-}
-.play-sheet-tabs-row .pane-switch {
-  flex: 1 1 auto;
-  min-width: 0;
-  width: auto;
-}
-.play-sheet-tabs-row #play-fullscreen {
   flex-shrink: 0;
+}
+.play-sheet-chrome-spacer { flex: 1 1 auto; min-width: 0; }
+.play-sheet-chrome #play-fullscreen { flex-shrink: 0; }
+#play-menu-back {
+  width: auto;
+  min-height: 40px;
+  padding: 8px 14px;
+  font-weight: 650;
+}
+#play-menu-back[hidden], .play-panel-title[hidden], .play-menu[hidden] { display: none; }
+.play-panel-title {
+  font-weight: 650;
+  font-size: 1.05rem;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.play-menu {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.play-menu-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.play-menu-list button {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 14px 16px;
+  font-size: 1.05rem;
+  font-weight: 650;
+  text-align: left;
+  border-radius: 10px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+}
+.play-menu-list button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .play-sheet-head {
   display: flex;
@@ -1581,6 +1624,8 @@ button.key.next:not(.held) { box-shadow: inset 0 0 0 2px var(--accent), 0 0 12px
   body.mode-play .play-sheet:not([hidden]) { padding: 0; }
   .play-sheet-card { padding: 8px 12px; gap: 6px; }
   .play-sheet-title { font-size: 1rem; }
-  .play-sheet select, .play-sheet button { padding: 5px 8px; font-size: 0.8rem; }
+  .play-sheet select, .play-sheet-panel button, .play-sheet-chrome button { padding: 5px 8px; font-size: 0.8rem; }
+  .play-menu-list button { min-height: 48px; padding: 12px 14px; font-size: 1rem; }
+  #play-menu-back { min-height: 36px; padding: 6px 12px; }
   body.mode-play .play-pause:not([hidden]) { top: 6px; right: 6px; padding: 4px 8px; }
 }

@@ -3571,7 +3571,8 @@
   var MODE_STORE_KEY = "aplus.mode.v1";
   var SHEET_TAB_STORE_KEY = "aplus.playsheet.tab.v2";
   var SHEET_TABS = ["music", "display", "sound", "keyboard", "test"];
-  var sheetTab = "music";
+  var SHEET_TAB_LABELS = { music: "Music", display: "Display", sound: "Sound", keyboard: "Keyboard", test: "Test" };
+  var sheetTab = "menu";
   var LOOKAHEAD_BEATS = 5;   // beats visible above the keys
   var PLAY_KEY_RATIO = 4.5;  // white key visible length / width (real: ~150 / 23.5 mm, front part shown)
   var PLAY_BLACK_LEN = 0.62; // black key length / white key length
@@ -4189,92 +4190,96 @@
     }
   }
 
-  function readSheetTab() {
-    try {
-      var v = localStorage.getItem(SHEET_TAB_STORE_KEY);
-      if (SHEET_TABS.indexOf(v) >= 0) return v;
-    } catch (e) {}
-    return "";
+  function playMenuEl() { return document.getElementById("play-menu"); }
+  function playBackEl() { return document.getElementById("play-menu-back"); }
+  function playTitleEl() { return document.getElementById("play-panel-title"); }
+
+  function showPlayMenu(opts) {
+    sheetTab = "menu";
+    var menu = playMenuEl(), back = playBackEl(), title = playTitleEl(), i, panel;
+    if (menu) menu.hidden = false;
+    if (back) back.hidden = true;
+    if (title) { title.hidden = true; title.textContent = ""; }
+    for (i = 0; i < SHEET_TABS.length; i++) {
+      panel = document.getElementById("play-panel-" + SHEET_TABS[i]);
+      if (panel) panel.hidden = true;
+    }
+    if (!opts || opts.history !== false) setPlayHistory(null);
+    if (opts && opts.focus !== false) {
+      var btn = (opts && opts.focusId && document.getElementById(opts.focusId))
+        || (menu && menu.querySelector("button"));
+      if (btn) focusEl(btn);
+    }
   }
 
-  function showSheetTab(id, opts) {
-    if (SHEET_TABS.indexOf(id) === -1) id = "display";
+  function openPlayPanel(id, opts) {
+    if (SHEET_TABS.indexOf(id) === -1) return;
     sheetTab = id;
-    var i, name, tab, panel, on;
+    var menu = playMenuEl(), back = playBackEl(), title = playTitleEl(), i, name, panel, on;
+    if (menu) menu.hidden = true;
+    if (back) back.hidden = false;
+    if (title) {
+      title.hidden = false;
+      title.textContent = SHEET_TAB_LABELS[id] || "";
+    }
     for (i = 0; i < SHEET_TABS.length; i++) {
       name = SHEET_TABS[i];
-      tab = document.getElementById("play-tab-" + name);
       panel = document.getElementById("play-panel-" + name);
-      on = name === id;
-      if (tab) {
-        tab.setAttribute("aria-selected", on ? "true" : "false");
-        tab.tabIndex = on ? 0 : -1;
-      }
-      if (panel) panel.hidden = !on;
+      if (panel) panel.hidden = name !== id;
     }
-    if (!opts || opts.remember !== false) {
-      try { localStorage.setItem(SHEET_TAB_STORE_KEY, id); } catch (e) {}
+    if (!opts || opts.history !== false) {
+      if (pe.sheet && !pe.sheet.hidden && !play.playing) setPlayHistory("panel");
     }
     if (id === "test" && typeof fitSlots === "function") fitSlots();
     if (id === "music") scrollSelectedSongIntoView();
+    if (!opts || opts.focus !== false) {
+      if (back) focusEl(back);
+    }
   }
 
-  function applySheetTab(fromTest) {
-    var saved = readSheetTab();
-    showSheetTab(saved || "music", { remember: false });
-  }
-
-  function onSheetTabKey(e) {
-    var dir = 0;
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") dir = 1;
-    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") dir = -1;
-    else if (e.key === "Home") dir = "start";
-    else if (e.key === "End") dir = "end";
-    else return;
-    e.preventDefault();
-    var idx = SHEET_TABS.indexOf(sheetTab);
-    if (idx < 0) idx = 0;
-    if (dir === "start") idx = 0;
-    else if (dir === "end") idx = SHEET_TABS.length - 1;
-    else idx = (idx + dir + SHEET_TABS.length) % SHEET_TABS.length;
-    showSheetTab(SHEET_TABS[idx]);
-    var tab = document.getElementById("play-tab-" + SHEET_TABS[idx]);
-    if (tab) focusEl(tab);
-  }
-
-  /* Playing hides the menu and pushes a history entry so Android back
-     (WebView goBack) and the browser back button return to the menu. */
-  var playHist = false;
+  /* list → panel and Play → highway push history so Android back
+     (WebView goBack) returns to the list. playHist is null, "panel", or "highway". */
+  var playHist = null;
   var playHistIgnore = 0;
-  var playHistWant = false;
-  function pushPlayHistory() {
-    playHistWant = true;
-    if (playHistIgnore > 0 || playHist) return;
-    try { history.pushState({ aplusPlay: "highway" }, ""); playHist = true; } catch (e) {}
+  var playHistWant = null;
+  function setPlayHistory(want) {
+    playHistWant = want;
+    if (playHistIgnore > 0) return;
+    if (playHist === want) return;
+    if (want && !playHist) {
+      try { history.pushState({ aplusPlay: want }, ""); playHist = want; } catch (e) {}
+      return;
+    }
+    if (want && playHist && playHist !== want) {
+      try { history.replaceState({ aplusPlay: want }, ""); playHist = want; } catch (e) {}
+      return;
+    }
+    if (!want && playHist) {
+      playHist = null;
+      playHistIgnore++;
+      try { history.back(); } catch (e) { playHistIgnore--; }
+    }
   }
-  function dropPlayHistory() {
-    playHistWant = false;
-    if (!playHist) return;
-    playHist = false;
-    playHistIgnore++;
-    try { history.back(); } catch (e) { playHistIgnore--; }
-  }
+  function dropPlayHistory() { setPlayHistory(null); }
   window.addEventListener("popstate", function () {
     if (playHistIgnore > 0) {
       playHistIgnore--;
+      playHist = null;
       if (playHistWant && !playHist) {
-        try { history.pushState({ aplusPlay: "highway" }, ""); playHist = true; } catch (e) {}
+        try { history.pushState({ aplusPlay: playHistWant }, ""); playHist = playHistWant; } catch (e) {}
       }
       return;
     }
-    playHist = false;
-    playHistWant = false;
+    playHist = null;
+    playHistWant = null;
     if (!document.body.classList.contains("mode-play") || !pe.sheet) return;
     if (play.playing) {
       setPlaying(false);
       setPlaySheet(true);
     } else if (pe.sheet.hidden) {
       setPlaySheet(true);
+    } else if (sheetTab !== "menu") {
+      showPlayMenu();
     }
   });
 
@@ -4284,18 +4289,15 @@
     var opening = open && pe.sheet.hidden;
     var closing = !open && !pe.sheet.hidden;
     pe.sheet.hidden = !open;
-    if (opening) applySheetTab(!!fromTest);
+    if (opening) showPlayMenu({ history: false, focus: false });
     if (pe.canvas) pe.canvas.setAttribute("aria-hidden", open ? "true" : "false");
     updatePlayChrome();
-    if (opening && pe.toggle && !pe.toggle.closest("[hidden]")) focusEl(pe.toggle);
-    else if (opening) {
-      var openTab = document.getElementById("play-tab-" + sheetTab);
-      if (openTab) focusEl(openTab);
-    } else if (closing && pe.pause && !pe.pause.hidden) focusEl(pe.pause);
     if (opening) {
       dropPlayHistory();
-      scrollSelectedSongIntoView();
-    } else if (closing && play.playing) pushPlayHistory();
+      var first = document.querySelector("#play-menu button");
+      if (first) focusEl(first);
+    } else if (closing && pe.pause && !pe.pause.hidden) focusEl(pe.pause);
+    if (closing && play.playing) setPlayHistory("highway");
   }
 
   function pausePlay() {
@@ -4606,19 +4608,16 @@
 
   if (pe.modeKeyboard) pe.modeKeyboard.addEventListener("click", function () { setMode("play", false); });
   if (pe.modePlay) pe.modePlay.addEventListener("click", function () { setMode("play", false); });
-  (function bindSheetTabs() {
-    var list = document.getElementById("play-sheet-tabs");
-    if (!list) return;
-    list.addEventListener("keydown", onSheetTabKey);
-    var i, tab, id;
-    for (i = 0; i < SHEET_TABS.length; i++) {
-      id = SHEET_TABS[i];
-      tab = document.getElementById("play-tab-" + id);
-      if (!tab) continue;
-      tab.addEventListener("click", (function (name) {
-        return function () { showSheetTab(name); };
-      })(id));
+  (function bindPlayMenu() {
+    var menu = playMenuEl(), back = playBackEl();
+    if (menu) {
+      menu.addEventListener("click", function (e) {
+        var btn = e.target.closest("[data-play-panel]");
+        if (!btn || !menu.contains(btn)) return;
+        openPlayPanel(btn.getAttribute("data-play-panel"));
+      });
     }
+    if (back) back.addEventListener("click", function () { showPlayMenu(); });
   })();
   // Full screen: the button shows only where the browser allows it; the resize that follows re-fits the keys.
   var fsBtn = document.getElementById("play-fullscreen"), docEl = document.documentElement;
@@ -5201,6 +5200,7 @@
       e.preventDefault();
       if (play.playing) pausePlay();
       else if (pe.sheet && pe.sheet.hidden) setPlaySheet(true);
+      else if (sheetTab !== "menu") showPlayMenu();
       return;
     }
   });
@@ -5209,9 +5209,10 @@
     new ResizeObserver(function () { drawHighway(); }).observe(highwayArea);
   }
   els.kbScroll.addEventListener("scroll", function () { if (!play.playing) drawHighway(); });
-  // Always open on the Play menu. A saved Test tab (or leftover Test mode) should
-  // not come back on a fresh load; the user can still open Test by hand.
-  try { if (localStorage.getItem(SHEET_TAB_STORE_KEY) === "test") localStorage.removeItem(SHEET_TAB_STORE_KEY); } catch (e) {}
+  try {
+    localStorage.removeItem(SHEET_TAB_STORE_KEY);
+    localStorage.removeItem("aplus.playsheet.tab.v1");
+  } catch (e) {}
   try { setMode("play", false); } catch (e) {}
 
   /* ---------- test hook ---------- */
@@ -5332,9 +5333,11 @@
           sheetOpen: !!(pe.sheet && !pe.sheet.hidden), sheetTab: sheetTab };
       },
       sheetTab: function (id) {
-        if (id) showSheetTab(id);
+        if (id === "menu" || id === "") showPlayMenu();
+        else if (id) openPlayPanel(id);
         return sheetTab;
       },
+      showMenu: function () { showPlayMenu(); return sheetTab; },
       setSheet: function (open, fromTest) { setPlaySheet(!!open, fromTest); return !!(pe.sheet && !pe.sheet.hidden); },
       selectSong: function (id) { return selectSong(id); },
       beats: {
@@ -5967,9 +5970,9 @@
     if (id === "stats") fitSlots();
     else sizePaneStage();
     if (!opts || opts.remember !== false) savePanePref(id);
-    if (id === "help" && document.body.classList.contains("mode-play")) {
+    if (id === "help" && document.body.classList.contains("mode-play") && !(opts && opts.fromBoot)) {
       setPlaySheet(true);
-      showSheetTab("test");
+      openPlayPanel("test");
     }
   }
 
@@ -6145,7 +6148,7 @@
       if (!bootDecided) showFirstVisit();
     }, MIDI_CHECK_TIMEOUT);
   }
-  if (isDebugHash()) showPane("help", { remember: false });
-  else showPane(loadPanePref(), { remember: false });
+  if (isDebugHash()) showPane("help", { remember: false, fromBoot: true });
+  else showPane(loadPanePref(), { remember: false, fromBoot: true });
   sizePaneStage();
 })();
