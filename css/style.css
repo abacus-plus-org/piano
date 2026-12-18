@@ -1619,6 +1619,16 @@ html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .key.
   align-self: flex-start;
 }
 #play-display-reset-all { margin-top: 8px; }
+/* Display sections: faint hairlines between Range, Dimensions, Colors, Note Highway, and above Reset All. */
+#play-panel-display > .play-keys + .play-keys,
+.play-display-reset-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 6px;
+}
+#play-colors .play-color-row, #play-highway-section > .play-unit { margin-top: 2px; }
+#play-highway-section > .play-unit { width: 100%; }
+.play-display-reset-row { display: flex; }
+#play-display-reset-all { margin-top: 0; }
 /* Black key just outside the shown range: half of it at the edge, colored like the black keys, not playable. */
 .key-silhouette {
   position: absolute;
