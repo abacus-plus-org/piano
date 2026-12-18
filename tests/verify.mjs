@@ -3778,6 +3778,7 @@ try {
           save: !$("play-sample-save").hidden,
           clear: !$("play-sample-clear").hidden,
           del: !$("play-sample-delete").hidden,
+          rename: !$("play-sample-rename").hidden,
           nameRow: !$("play-sample-name-row").hidden,
           status: $("play-sample-status").textContent.trim()
         });
@@ -3871,14 +3872,24 @@ try {
         const nativeDraftPlay = await playKey(71);
         const nativeIdb = await idbAll();
 
-        // Save opens the inline name row prefilled with the next default name.
+        // A finished recording shows the inline name row prefilled, without focusing it; only one Save is visible.
+        const autoName = { ui: ui(), value: $("play-sample-name").value, focused: document.activeElement === $("play-sample-name") };
+        $("play-sample-name-cancel").click();
+        const nameCancel = ui();
+        // Save reopens the name row, focused and selected.
         $("play-sample-save").click();
         const nameOpen = { ui: ui(), value: $("play-sample-name").value, focused: document.activeElement === $("play-sample-name"),
           sel: [$("play-sample-name").selectionStart, $("play-sample-name").selectionEnd] };
-        $("play-sample-name-cancel").click();
-        const nameCancel = ui();
-        $("play-sample-save").click();
+        $("play-sample-name").value = "Keys";
         $("play-sample-name-row").requestSubmit();
+        await wait(150);
+        const oneTapSave = ui();
+        const oneTapIdb = await idbAll();
+        // Put the default name back so the later checks keep their expected names.
+        $("play-sample-rename").click();
+        $("play-sample-name").value = "Sample 1";
+        $("play-sample-name-row").requestSubmit();
+        await wait(150);
         await wait(150);
         const saved1 = ui();
         const saved1Idb = await idbAll();
@@ -3946,11 +3957,32 @@ try {
         pickSample(0);
         const firstAgain = ui();
         const firstAgainPlay = await playKey(60);
+
+        // Rename the selected saved sample (Sample 1).
+        const renameShown = ui();
+        $("play-sample-rename").click();
+        const renameOpen = { ui: ui(), value: $("play-sample-name").value, focused: document.activeElement === $("play-sample-name"),
+          sel: [$("play-sample-name").selectionStart, $("play-sample-name").selectionEnd],
+          submit: $("play-sample-name-save").textContent.trim() };
+        $("play-sample-name").value = "Nope";
+        $("play-sample-name-cancel").click();
+        const renameCancel = ui();
+        $("play-sample-rename").click();
+        $("play-sample-name").value = "Changed";
+        $("play-sample-name").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        const renameEscape = { ui: ui(), sheetOpen: document.getElementById("btn-sound").getAttribute("aria-pressed") };
+        $("play-sample-rename").click();
+        $("play-sample-name").value = "  Piano Keys  ";
+        $("play-sample-name-row").requestSubmit();
+        await wait(150);
+        const renamed = ui();
+        const renamedIdb = await idbAll();
         const gumCalls = gum;
         Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: origMD });
         return { lists, initial, nativeDraft, nativeDraftPlay, nativeIdb, nameOpen, nameCancel, saved1, saved1Idb, saved1Play,
           toneAfterSample, tonePlay, sampleAgain, browserHolding, browserDraft, browserDraftPlay, browserCleared, browserClearedPlay,
-          draft2, toneKeepsDraft, default2, saved2, saved2Play, firstAgain, firstAgainPlay, gumCalls, calls };
+          draft2, toneKeepsDraft, default2, saved2, saved2Play, firstAgain, firstAgainPlay, gumCalls, calls,
+          autoName, oneTapSave, oneTapIdb, renameShown, renameOpen, renameCancel, renameEscape, renamed, renamedIdb };
       });
 
       // Reload: saved samples persist and the selected one stays active.
@@ -4049,27 +4081,35 @@ try {
     const nd = savedLib.nativeDraft;
     check("play: native recording becomes an unsaved draft that plays on the keyboard, with no Tone or sample selected",
       nd.voice === "sample" && nd.lib.draft === true && nd.lib.draftActive === true && nd.tones.length === 0 && nd.samples.length === 0
-        && nd.save === true && nd.clear === true && nd.del === false
+        && nd.save === false && nd.nameRow === true && nd.clear === true && nd.del === false && nd.rename === false
         && /^Recorded \(0\.[89]s\) — tap Save to keep$/.test(nd.status)
         && savedLib.nativeDraftPlay.buffer === 1 && savedLib.nativeDraftPlay.osc === 0 && Math.abs(savedLib.nativeDraftPlay.rate - Math.pow(2, 11 / 12)) < 1e-6
         && savedLib.nativeIdb.length === 0 && savedLib.gumCalls === 1,
       JSON.stringify({ nd, play: savedLib.nativeDraftPlay, idb: savedLib.nativeIdb, gum: savedLib.gumCalls }));
-    check("play: Save opens an inline name field prefilled with Sample 1, focused and selected; Cancel keeps the draft",
+    check("play: a finished recording shows the inline name field prefilled with Sample 1 right away, unfocused, with one Save; Cancel keeps the draft and brings back Save",
+      savedLib.autoName.ui.nameRow === true && savedLib.autoName.value === "Sample 1" && savedLib.autoName.focused === false
+        && savedLib.autoName.ui.save === false && savedLib.autoName.ui.clear === true
+        && savedLib.nameCancel.nameRow === false && savedLib.nameCancel.save === true && savedLib.nameCancel.lib.draft === true && savedLib.nameCancel.voice === "sample",
+      JSON.stringify({ auto: savedLib.autoName, cancel: savedLib.nameCancel }));
+    check("play: Save reopens the inline name field prefilled with Sample 1, focused and selected; typing a name and saving stores it in one tap",
       savedLib.nameOpen.ui.nameRow === true && savedLib.nameOpen.value === "Sample 1" && savedLib.nameOpen.focused
-        && savedLib.nameOpen.sel[0] === 0 && savedLib.nameOpen.sel[1] === "Sample 1".length
-        && savedLib.nameCancel.nameRow === false && savedLib.nameCancel.lib.draft === true && savedLib.nameCancel.voice === "sample",
-      JSON.stringify({ open: savedLib.nameOpen, cancel: savedLib.nameCancel }));
+        && savedLib.nameOpen.sel[0] === 0 && savedLib.nameOpen.sel[1] === "Sample 1".length && savedLib.nameOpen.ui.save === false
+        && savedLib.oneTapSave.names.join(",") === "Keys" && savedLib.oneTapSave.samples.join(",") === "Keys"
+        && savedLib.oneTapSave.lib.draft === false && savedLib.oneTapSave.nameRow === false
+        && savedLib.oneTapIdb.length === 1 && savedLib.oneTapIdb[0].name === "Keys",
+      JSON.stringify({ open: savedLib.nameOpen, saved: savedLib.oneTapSave, idb: savedLib.oneTapIdb }));
     check("play: saving the draft stores the named sample in IndexedDB, lists it, and selects it",
       savedLib.saved1.names.join(",") === "Sample 1" && savedLib.saved1.samples.join(",") === "Sample 1" && savedLib.saved1.tones.length === 0
         && savedLib.saved1.lib.draft === false && savedLib.saved1.voice === "sample" && savedLib.saved1.del === true
         && savedLib.saved1.save === false && savedLib.saved1.clear === false && savedLib.saved1.empty === false
+        && savedLib.saved1.rename === true && savedLib.saved1.nameRow === false
         && savedLib.saved1Idb.length === 1 && savedLib.saved1Idb[0].name === "Sample 1" && savedLib.saved1Idb[0].id === savedLib.saved1Idb[0].key
         && savedLib.saved1Idb[0].pcm && savedLib.saved1Idb[0].rate === 16000 && savedLib.saved1Idb[0].created
         && savedLib.saved1Play.buffer === 1 && savedLib.saved1Play.osc === 0,
       JSON.stringify({ saved1: savedLib.saved1, idb: savedLib.saved1Idb, play: savedLib.saved1Play }));
     check("play: a built-in Tone unselects the saved sample and hides Delete; reselecting the sample plays it",
       savedLib.toneAfterSample.voice === "electric-piano" && savedLib.toneAfterSample.tones.join(",") === "electric-piano"
-        && savedLib.toneAfterSample.samples.length === 0 && savedLib.toneAfterSample.del === false
+        && savedLib.toneAfterSample.samples.length === 0 && savedLib.toneAfterSample.del === false && savedLib.toneAfterSample.rename === false
         && savedLib.tonePlay.osc > 0 && savedLib.tonePlay.buffer === 0
         && savedLib.sampleAgain.voice === "sample" && savedLib.sampleAgain.samples.join(",") === "Sample 1"
         && savedLib.sampleAgain.tones.length === 0 && savedLib.sampleAgain.del === true,
@@ -4077,7 +4117,7 @@ try {
     check("play: browser MediaRecorder recording makes a playable draft, and Clear returns to the previous tone",
       savedLib.browserHolding === true
         && savedLib.browserDraft.voice === "sample" && savedLib.browserDraft.lib.draft === true && savedLib.browserDraft.tones.length === 0
-        && savedLib.browserDraft.samples.length === 0 && savedLib.browserDraft.save && savedLib.browserDraft.clear
+        && savedLib.browserDraft.samples.length === 0 && !savedLib.browserDraft.save && savedLib.browserDraft.nameRow && savedLib.browserDraft.clear
         && /^Recorded \(0\.[3-6]s\) — tap Save to keep$/.test(savedLib.browserDraft.status)
         && savedLib.browserDraftPlay.buffer === 1 && savedLib.browserDraftPlay.osc === 0
         && savedLib.browserCleared.voice === "organ" && savedLib.browserCleared.tones.join(",") === "organ"
@@ -4094,8 +4134,21 @@ try {
         && savedLib.firstAgain.samples.join(",") === "Sample 1" && savedLib.firstAgain.tones.length === 0
         && savedLib.firstAgainPlay.buffer === 1 && Math.abs(savedLib.firstAgainPlay.len - savedLib.saved1Play.len) < 1e-6,
       JSON.stringify({ d2: savedLib.draft2, keep: savedLib.toneKeepsDraft, def2: savedLib.default2, s2: savedLib.saved2, p2: savedLib.saved2Play, first: savedLib.firstAgain, fp: savedLib.firstAgainPlay, p1: savedLib.saved1Play }));
+    check("play: a selected saved sample shows Rename next to Delete; Rename opens the name field with its current name, focused and selected",
+      savedLib.renameShown.samples.join(",") === "Sample 1" && savedLib.renameShown.rename === true && savedLib.renameShown.del === true
+        && savedLib.renameOpen.ui.nameRow === true && savedLib.renameOpen.value === "Sample 1" && savedLib.renameOpen.focused
+        && savedLib.renameOpen.sel[0] === 0 && savedLib.renameOpen.sel[1] === "Sample 1".length
+        && savedLib.renameOpen.ui.save === false,
+      JSON.stringify({ shown: savedLib.renameShown, open: savedLib.renameOpen }));
+    check("play: Cancel or Escape on rename leaves the name unchanged; submitting renames the sample in the list and IndexedDB",
+      savedLib.renameCancel.nameRow === false && savedLib.renameCancel.names.join(",") === "Sample 1,Bell"
+        && savedLib.renameEscape.ui.nameRow === false && savedLib.renameEscape.ui.names.join(",") === "Sample 1,Bell"
+        && savedLib.renamed.names.join(",") === "Piano Keys,Bell" && savedLib.renamed.samples.join(",") === "Piano Keys"
+        && savedLib.renamed.nameRow === false && savedLib.renamed.rename === true && /^Renamed to “Piano Keys”$/.test(savedLib.renamed.status)
+        && savedLib.renamedIdb.map((x) => x.name).sort().join(",") === "Bell,Piano Keys",
+      JSON.stringify({ cancel: savedLib.renameCancel, esc: savedLib.renameEscape, renamed: savedLib.renamed, idb: savedLib.renamedIdb }));
     check("play: saved samples and the selected sample persist across reload and play",
-      savedLib.reloaded.names.join(",") === "Sample 1,Bell" && savedLib.reloaded.samples.join(",") === "Sample 1"
+      savedLib.reloaded.names.join(",") === "Piano Keys,Bell" && savedLib.reloaded.samples.join(",") === "Piano Keys"
         && savedLib.reloaded.voice === "sample" && savedLib.reloaded.tones.length === 0 && savedLib.reloaded.del === true
         && savedLib.reloadPlay >= 1,
       JSON.stringify({ reloaded: savedLib.reloaded, play: savedLib.reloadPlay }));

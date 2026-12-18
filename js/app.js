@@ -3349,6 +3349,7 @@
     clear: document.getElementById("play-sample-clear"),
     save: document.getElementById("play-sample-save"),
     del: document.getElementById("play-sample-delete"),
+    rename: document.getElementById("play-sample-rename"),
     status: document.getElementById("play-sample-status"),
     list: document.getElementById("play-samples-list"),
     empty: document.getElementById("play-samples-empty"),
@@ -3358,6 +3359,8 @@
   };
   // Saved samples live in IndexedDB only. draft is an unsaved recording; activeId is the saved sample in use.
   var sampleLib = { list: [], draft: null, activeId: null, pendingId: null, loaded: false };
+  // What the inline Name row is for: null (closed), "save" (new draft), or "rename" (saved sample).
+  var sampleNameMode = null;
 
   function samplePlaybackRate(midiNote) {
     return Math.pow(2, (midiNote - SAMPLE_REF_NOTE) / 12);
@@ -3594,10 +3597,14 @@
   function syncSampleUI() {
     var draft = !!sampleLib.draft;
     var savedActive = !!(sampleLib.activeId && audio.voice === SAMPLE_VOICE_ID && !sampleLib.draftActive);
-    if (sampleEls.save) sampleEls.save.hidden = !draft;
+    if (sampleNameMode === "save" && !draft) sampleNameMode = null;
+    if (sampleNameMode === "rename" && !savedActive) sampleNameMode = null;
+    if (!sampleNameMode && sampleEls.nameRow) sampleEls.nameRow.hidden = true;
+    // While the Name row is open in draft-save mode, its own Save replaces the actions-row Save.
+    if (sampleEls.save) sampleEls.save.hidden = !draft || !!sampleNameMode;
     if (sampleEls.clear) { sampleEls.clear.hidden = !draft; sampleEls.clear.disabled = !draft; }
+    if (sampleEls.rename) sampleEls.rename.hidden = !savedActive;
     if (sampleEls.del) sampleEls.del.hidden = !savedActive;
-    if (!draft && sampleEls.nameRow) sampleEls.nameRow.hidden = true;
     if (sampleEls.record) {
       sampleEls.record.classList.toggle("recording", !!sampleRec.recording);
       sampleEls.record.textContent = sampleRec.recording ? "Recording…" : "Hold to record";
@@ -3620,7 +3627,8 @@
     setActivePcm(rec);
     setSampleStatus("Recorded (" + formatSampleDuration(rec.duration) + ") — tap Save to keep");
     setVoice(SAMPLE_VOICE_ID);
-    syncSampleUI();
+    // Show the Name row right away, without focusing it, so the keyboard stays free for trying the draft.
+    openNameRow(false);
     return Promise.resolve();
   }
 
@@ -3638,7 +3646,7 @@
     var wasActive = sampleLib.draftActive;
     sampleLib.draft = null;
     sampleLib.draftActive = false;
-    if (sampleEls.nameRow) sampleEls.nameRow.hidden = true;
+    closeNameRow();
     if (wasActive) {
       setActivePcm(null);
       setVoice(lastSynthVoice);
@@ -3650,6 +3658,7 @@
   function selectSavedSample(id) {
     var s = findSavedSample(id);
     if (!s) return;
+    closeNameRow();
     sampleLib.draftActive = false;
     sampleLib.activeId = id;
     setActivePcm(savedAsPcm(s));
@@ -3658,11 +3667,42 @@
     syncSampleUI();
   }
 
-  function openNameRow() {
+  function closeNameRow() {
+    sampleNameMode = null;
+    if (sampleEls.nameRow) sampleEls.nameRow.hidden = true;
+  }
+
+  function focusNameInput() {
+    try { sampleEls.name.focus(); sampleEls.name.select(); } catch (e) {}
+  }
+
+  function openNameRow(focus) {
     if (!sampleLib.draft || !sampleEls.nameRow || !sampleEls.name) return;
+    sampleNameMode = "save";
     sampleEls.name.value = nextSampleName(sampleLib.list);
     sampleEls.nameRow.hidden = false;
-    try { sampleEls.name.focus(); sampleEls.name.select(); } catch (e) {}
+    syncSampleUI();
+    if (focus) focusNameInput();
+  }
+
+  function openRenameRow() {
+    var s = findSavedSample(sampleLib.activeId);
+    if (!s || !sampleEls.nameRow || !sampleEls.name) return;
+    sampleNameMode = "rename";
+    sampleEls.name.value = s.name;
+    sampleEls.nameRow.hidden = false;
+    syncSampleUI();
+    focusNameInput();
+  }
+
+  function renameActiveSample(name) {
+    var s = findSavedSample(sampleLib.activeId);
+    if (!s || sampleNameMode !== "rename") return Promise.resolve();
+    s.name = String(name || "").trim() || s.name;
+    closeNameRow();
+    setSampleStatus("Renamed to “" + s.name + "”");
+    syncSampleUI();
+    return idbPutSample(s).catch(function () {});
   }
 
   function saveDraft(name) {
@@ -3680,7 +3720,7 @@
     sampleLib.list.push(s);
     sampleLib.draft = null;
     sampleLib.draftActive = false;
-    if (sampleEls.nameRow) sampleEls.nameRow.hidden = true;
+    closeNameRow();
     return idbPutSample(s).catch(function () {}).then(function () {
       selectSavedSample(s.id);
       setSampleStatus("Saved \u201c" + s.name + "\u201d (" + formatSampleDuration(s.duration) + ")");
@@ -3693,6 +3733,7 @@
     if (!id || audio.voice !== SAMPLE_VOICE_ID) return Promise.resolve();
     sampleLib.list = sampleLib.list.filter(function (s) { return s.id !== id; });
     sampleLib.activeId = null;
+    closeNameRow();
     if (sampleLib.draft) {
       activateDraft();
     } else {
@@ -3778,6 +3819,7 @@
 
   function beginSampleHold(pointerId, fromKey) {
     if (sampleRec.holding || sampleRec.recording || sampleRec.requesting) return;
+    closeNameRow();
     if (window.AplusNative && typeof window.AplusNative.micPermission === "function") {
       var mic = "";
       try { mic = String(window.AplusNative.micPermission() || ""); } catch (e) { mic = ""; }
@@ -4026,7 +4068,10 @@
       sampleEls.clear.addEventListener("click", function () { clearDraft(); });
     }
     if (sampleEls.save) {
-      sampleEls.save.addEventListener("click", function () { openNameRow(); });
+      sampleEls.save.addEventListener("click", function () { openNameRow(true); });
+    }
+    if (sampleEls.rename) {
+      sampleEls.rename.addEventListener("click", function () { openRenameRow(); });
     }
     if (sampleEls.del) {
       sampleEls.del.addEventListener("click", function () { deleteActiveSample(); });
@@ -4034,11 +4079,22 @@
     if (sampleEls.nameRow) {
       sampleEls.nameRow.addEventListener("submit", function (e) {
         e.preventDefault();
-        saveDraft(sampleEls.name ? sampleEls.name.value : "");
+        var value = sampleEls.name ? sampleEls.name.value : "";
+        if (sampleNameMode === "rename") renameActiveSample(value);
+        else saveDraft(value);
       });
     }
     if (sampleEls.nameCancel) {
-      sampleEls.nameCancel.addEventListener("click", function () { sampleEls.nameRow.hidden = true; });
+      sampleEls.nameCancel.addEventListener("click", function () { closeNameRow(); syncSampleUI(); });
+    }
+    if (sampleEls.name) {
+      sampleEls.name.addEventListener("keydown", function (e) {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeNameRow();
+        syncSampleUI();
+      });
     }
     window.addEventListener("blur", function () {
       if (sampleRec.holding || sampleRec.recording) endSampleHold(true);
@@ -4273,6 +4329,7 @@
       if (!r.checked) return;
       sampleLib.activeId = null;
       sampleLib.draftActive = false;
+      closeNameRow();
       setVoice(r.value);
       syncSampleUI();
     });
