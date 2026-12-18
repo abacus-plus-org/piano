@@ -453,7 +453,7 @@ try {
       && lookOn.bg === lookOn.colors.bgElev && lookOn.color === lookOn.colors.text
       && lookOn.volAccent === lookOn.colors.accent && lookOn.volOpacity === "1"
       && lookOn.out === "70%" && lookOn.outColor === lookOn.colors.text
-      && lookTint.bg !== lookOn.bg && lookTint.bg.startsWith("rgba"),
+      && lookTint.pressed === "true" && lookTint.bg === lookOn.bg,
     JSON.stringify({ lookOff, lookOn, lookTint }));
 
   // Moving the slider while muted changes the level, updates the readout, and turns sound back on.
@@ -2907,7 +2907,7 @@ try {
     const rowOutlined = (x) => x.shadow.includes(x.accent) && x.shadow.includes("inset") && x.color === x.text && x.weight === "650";
     check("play: selected song row uses the colored outline, bright text, and Plain / Tinted fill like the pill toggles, stays inside the list, and Play stays solid",
       rowPlain.fill === "plain" && rowOutlined(rowPlain) && rowPlain.bg === rowPlain.elev && rowPlain.inside
-        && rowTinted.fill === "tinted" && rowOutlined(rowTinted) && rowTinted.bg === rowTinted.soft && rowTinted.inside
+        && rowTinted.fill === "tinted" && rowOutlined(rowTinted) && rowTinted.bg === rowTinted.elev && rowTinted.otherBg === "rgba(0, 0, 0, 0)" && rowTinted.inside
         && rowPlain.selRect === rowTinted.selRect && rowPlain.toggleBg === rowPlain.accent && rowTinted.toggleBg === rowTinted.accent,
       JSON.stringify({ rowPlain, rowTinted }));
     await p.evaluate(() => {
@@ -3311,13 +3311,13 @@ try {
         && isAmber(mig.corrupt) && isAmber(mig.unknown) && isAmber(mig.missing),
       JSON.stringify(mig));
 
-    // Plain | Tinted: active pill toggles use a colored outline; Plain (default) keeps the dark fill, Tinted adds a faint accent wash.
+    // Plain | Tinted: pill toggles use a colored outline when active; Plain (default) keeps inactive pills dark, Tinted gives inactive pills an extra-subtle accent wash.
     const pillInfo = () => p.evaluate(() => {
       const root = document.documentElement;
       const probe = document.createElement("span");
       document.body.appendChild(probe);
       const tok = (v) => { probe.style.backgroundColor = ""; probe.style.backgroundColor = v; const c = getComputedStyle(probe).backgroundColor; return c; };
-      const accent = tok("var(--accent)"), elev = tok("var(--bg-elev)"), soft = tok("var(--accent-soft)"), text = (() => { probe.style.color = "var(--text)"; return getComputedStyle(probe).color; })();
+      const accent = tok("var(--accent)"), elev = tok("var(--bg-elev)"), soft = tok("var(--accent-soft)"), surf2 = tok("var(--surface-2)"), wash = tok("color-mix(in srgb, var(--accent) 9%, var(--bg-elev))"), text = (() => { probe.style.color = "var(--text)"; return getComputedStyle(probe).color; })();
       probe.remove();
       const info = (el) => {
         const st = getComputedStyle(el);
@@ -3335,7 +3335,7 @@ try {
       let saved = null;
       try { saved = JSON.parse(localStorage.getItem("aplus.color.v1") || "null"); } catch (e) { saved = "corrupt"; }
       return {
-        accent, elev, soft, text,
+        accent, elev, soft, surf2, wash, text,
         attr: root.getAttribute("data-pill-fill"),
         fill: window.__pfTest.color.fill(),
         checked: (document.querySelector('#play-pill-fill input:checked') || {}).value,
@@ -3367,13 +3367,17 @@ try {
     const T2 = await pillInfo();
     await p.evaluate(() => { window.__pfTest.play.setSheet(true); window.__pfTest.play.sheetTab("display"); });
     const T3 = await pillInfo();
-    check("play: Tinted gives active pill toggles the --accent-soft wash inside the colored outline, keeps the Hue/Saturation/Brightness save, and persists across reload",
+    check("play: default Plain keeps inactive pill toggles on --surface-2",
+      P0.keys.bg === P0.surf2 && P0.tinted.bg === P0.surf2,
+      JSON.stringify({ keys: P0.keys, tinted: P0.tinted, surf2: P0.surf2 }));
+    check("play: Tinted keeps active pill toggles dark --bg-elev inside the colored outline and gives inactive pills the subtle 9% accent wash, keeps the Hue/Saturation/Brightness save, and persists across reload",
       T1.attr === "tinted" && T1.fill === "tinted" && T1.checked === "tinted"
-        && outlined(T1.tinted, T1) && T1.tinted.bg === T1.soft && T1.oct.bg === T1.soft && T1.measures.bg === T1.soft
+        && outlined(T1.tinted, T1) && T1.tinted.bg === T1.elev && T1.oct.bg === T1.elev && T1.measures.bg === T1.elev
+        && T1.keys.bg === T1.wash && T1.plain.bg === T1.wash && T1.wash !== T1.elev && T1.wash !== T1.surf2
         && T1.saved && T1.saved.fill === "tinted" && T1.saved.h === 32 && T1.saved.s === 60 && T1.saved.b === 88
         && T1.toggle.bg === T1.accent
         && T2.attr === "tinted" && T2.fill === "tinted"
-        && T3.checked === "tinted" && T3.oct.bg === T3.soft && outlined(T3.oct, T3),
+        && T3.checked === "tinted" && T3.oct.bg === T3.elev && T3.keys.bg === T3.wash && outlined(T3.oct, T3),
       JSON.stringify({ T1, T2, T3 }));
     // View tabs (Songs | Beats, Tones | Samples, Stats | Log | Help) are underline tabs; setting toggles stay outlined pills.
     const viewTabs = () => p.evaluate(() => {
@@ -3439,7 +3443,7 @@ try {
     const R1 = await pillInfo();
     check("play: moving Hue keeps Tinted; Reset All restores Plain with default Amber",
       T4.saved && T4.saved.h === 200 && T4.saved.fill === "tinted" && T4.attr === "tinted"
-        && R1.attr === "plain" && R1.fill === "plain" && R1.checked === "plain" && R1.oct.bg === R1.elev
+        && R1.attr === "plain" && R1.fill === "plain" && R1.checked === "plain" && R1.oct.bg === R1.elev && R1.keys.bg === R1.surf2
         && R1.saved && R1.saved.fill === "plain" && R1.saved.h === 32 && R1.saved.s === 60 && R1.saved.b === 88,
       JSON.stringify({ T4, R1 }));
     await p.click("#play-menu-back");

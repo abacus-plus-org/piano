@@ -1,8 +1,7 @@
 /* A+Piano styles */
-/* Tinted: active pill toggles get a faint accent wash inside the colored outline. */
-html[data-pill-fill="tinted"] { --pill-active-bg: var(--accent-soft); }
+/* Tinted: inactive pill toggles get an extra-subtle accent wash; active ones stay dark inside the colored outline. */
+html[data-pill-fill="tinted"] { --pill-inactive-bg: color-mix(in srgb, var(--accent) 9%, var(--bg-elev)); }
 :root {
-  --pill-active-bg: var(--bg-elev);
   --bg: #14110e;
   --bg-elev: #1c1814;
   --surface: #241e19;
@@ -234,9 +233,10 @@ h1 span {
 #btn-sound[aria-pressed="true"] {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
-  background: var(--pill-active-bg, var(--bg-elev));
+  background: var(--bg-elev);
   color: var(--text);
 }
+.play-sheet-panel #btn-sound[aria-pressed="false"] { background: var(--pill-inactive-bg, var(--bg-elev)); }
 .sound-volume-out {
   flex-shrink: 0;
   width: 4.5ch;
@@ -836,7 +836,7 @@ button.key.black.sustained:not(.held) {
   cursor: pointer;
 }
 .pane-switch [role="tab"][aria-selected="true"] {
-  background: var(--pill-active-bg, var(--bg-elev));
+  background: var(--bg-elev);
   box-shadow: inset 0 0 0 2px var(--accent);
   color: var(--text);
 }
@@ -1048,8 +1048,9 @@ button.key.black.sustained:not(.held) {
   font-weight: 650;
   line-height: 1.2;
 }
-.mode-switch [role="tab"][aria-selected="true"] { background: var(--pill-active-bg, var(--bg-elev)); box-shadow: inset 0 0 0 2px var(--accent); color: var(--text); }
+.mode-switch [role="tab"][aria-selected="true"] { background: var(--bg-elev); box-shadow: inset 0 0 0 2px var(--accent); color: var(--text); }
 .mode-switch [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+html[data-pill-fill="tinted"] .mode-switch [role="tab"][aria-selected="false"] { background: var(--pill-inactive-bg); }
 @media (max-width: 539px) { h1 span { display: none; } }
 
 .play-sheet, .play-pause, .highway, .highway-slot { display: none; }
@@ -1080,7 +1081,7 @@ body.mode-play .play-sheet .pane-switch [role="tab"] {
   font-weight: 650;
 }
 body.mode-play .play-sheet .pane-switch [role="tab"][aria-selected="true"] {
-  background: var(--pill-active-bg, var(--bg-elev));
+  background: var(--bg-elev);
   color: var(--text);
 }
 #play-panel-music, #play-panel-test { min-height: 0; flex: 1 1 auto; }
@@ -1106,7 +1107,7 @@ body.mode-play .play-sheet .pane-switch [role="tab"][aria-selected="true"] {
 /* Selected song / beat row: same colored outline and Plain | Tinted fill as the active pill toggles.
    The outline is an inset shadow, so rows keep their size. */
 .play-song-list [role="option"][aria-selected="true"] {
-  background: var(--pill-active-bg, var(--bg-elev));
+  background: var(--bg-elev);
   box-shadow: inset 0 0 0 2px var(--accent);
   color: var(--text);
   font-weight: 650;
@@ -1300,7 +1301,7 @@ body.mode-play .play-sheet:not([hidden]) {
   font-weight: 650;
 }
 .play-sheet .pane-switch [role="tab"][aria-selected="true"] {
-  background: var(--pill-active-bg, var(--bg-elev));
+  background: var(--bg-elev);
   color: var(--text);
 }
 .play-sheet-panel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
@@ -1490,14 +1491,14 @@ body.mode-play .play-sheet:not([hidden]) {
   padding: 5px 3px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--surface-2);
+  background: var(--pill-inactive-bg, var(--surface-2));
   font-size: 0.8rem;
   color: var(--text-dim);
   cursor: pointer;
   white-space: nowrap;
 }
 .play-keys input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
-.play-keys label:not(.play-prop-label):has(input:checked) { background: var(--pill-active-bg, var(--bg-elev)); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); font-weight: 650; }
+.play-keys label:not(.play-prop-label):has(input:checked) { background: var(--bg-elev); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); font-weight: 650; }
 .play-keys label:not(.play-prop-label):has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .play-keys-modes {
   display: flex;
@@ -1514,14 +1515,14 @@ body.mode-play .play-sheet:not([hidden]) {
   padding: 5px 3px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--surface-2);
+  background: var(--pill-inactive-bg, var(--surface-2));
   font-size: 0.8rem;
   color: var(--text-dim);
   cursor: pointer;
   white-space: nowrap;
 }
 .play-keys-modes input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
-.play-keys-modes label:has(input:checked) { background: var(--pill-active-bg, var(--bg-elev)); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); font-weight: 650; }
+.play-keys-modes label:has(input:checked) { background: var(--bg-elev); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); font-weight: 650; }
 .play-keys-modes label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Range: Left / Right steppers under Keys | Groups | Octaves. */
 .play-range-steps {
