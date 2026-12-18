@@ -5924,6 +5924,64 @@ try {
     await p.close();
   }
 
+  // Press-down semi-fill: buttons, pills, view tabs, and song rows flash a 26% accent wash with an accent edge while pressed.
+  {
+    const p = await browser.newPage();
+    await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await p.goto(URL, { waitUntil: "networkidle0" });
+    const cdp = await p.createCDPSession();
+    await cdp.send("DOM.enable");
+    await cdp.send("CSS.enable");
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    const press = async (sel) => {
+      const { root } = await cdp.send("DOM.getDocument");
+      const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: sel });
+      if (!nodeId) return { missing: sel };
+      const read = () => p.evaluate((sel) => {
+        const el = document.querySelector(sel);
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const probe = document.createElement("span");
+        probe.style.background = "color-mix(in srgb, var(--accent) 26%, var(--bg-elev))";
+        document.body.appendChild(probe);
+        const want = getComputedStyle(probe).backgroundColor;
+        probe.style.background = "var(--accent)";
+        const accent = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return { bg: cs.backgroundColor, border: cs.borderTopColor, fill: cs.filter, want, accent,
+          rect: [r.x, r.y, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(",") };
+      }, sel);
+      const rest = await read();
+      await cdp.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["active"] });
+      const down = await read();
+      await cdp.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: [] });
+      return { rest: rest.bg, down: down.bg, pressed: down.bg === down.want, accentBorder: down.border === down.accent,
+        solid: down.bg === down.accent, dim: down.fill, sameSize: rest.rect === down.rect };
+    };
+    const open = async (sel) => { await p.evaluate((s) => document.querySelector(s).click(), sel); await pause(350); };
+    const menu = await press("#play-menu-music");
+    await open("#play-menu-display");
+    const back = await press("#play-menu-back");
+    const groups = await press('.play-keys-modes label:has(input[value="groups"])');
+    const octaves = await press('.play-keys-modes label:has(input:checked)');
+    const plus = await press("#play-range-left-inc");
+    const minusOff = await press("#play-range-left-dec");
+    await open("#play-menu-back");
+    await open("#play-menu-music");
+    const row = await press('.play-song-list [role="option"]');
+    const beats = await press('#play-lib-row label:not(:has(input:checked))');
+    const play = await press("#play-toggle");
+    const key = await press("button.key.white");
+    const fills = [menu, back, groups, octaves, plus, row, beats];
+    check("press: buttons, pills, view tabs, and song rows get the 26% accent semi-fill and accent edge while pressed, with no layout shift; disabled, Play, and keys stay as they are",
+      fills.every((f) => f.pressed && f.accentBorder && f.sameSize)
+        && minusOff.down === minusOff.rest && minusOff.sameSize
+        && play.solid && play.dim === "brightness(0.88)" && play.sameSize
+        && key.down === key.rest,
+      JSON.stringify({ menu, back, groups, octaves, plus, row, beats, minusOff, play, key }));
+    await p.close();
+  }
+
   // Songs catalog (files only).
   runSongsChecks(check, import.meta.url);
 

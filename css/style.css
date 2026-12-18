@@ -1872,3 +1872,57 @@ body.mode-play .play-sheet .pane-switch.view-tabs [role="tab"][aria-selected="tr
 }
 .view-tabs > label:not(.play-prop-label):has(input:focus-visible),
 .pane-switch.view-tabs [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Press-down semi-fill: UI buttons, pill toggles, view tabs, and song/beat rows flash a 26% accent
+   wash with an accent edge the instant they're pressed, then fade back on release.
+   Piano keys, disabled buttons, the solid Play button, and Hold to record while recording are left alone. */
+.play-menu-list button,
+.play-sheet button:not(#play-toggle):not(.play-sample-record),
+.play-sheet .sound-toggle,
+.log-bar button,
+.debug-actions button,
+.sound-toggle,
+.mode-switch [role="tab"],
+.play-keys label:not(.play-prop-label),
+.play-keys-modes label,
+.play-song-list [role="option"] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+.play-sample-record { transition: background-color 140ms ease-out, border-color 140ms ease-out; }
+.play-menu-list button:not(:disabled):active,
+.play-sheet button:not(#play-toggle):not(.play-sample-record):not(:disabled):not([aria-disabled="true"]):active,
+.play-sheet .sound-toggle:active,
+.play-sample-record:not(.recording):active,
+.log-bar button:not(:disabled):active,
+.debug-actions button:not(:disabled):active,
+.sound-toggle:not(:disabled):active,
+.mode-switch [role="tab"]:active,
+.play-keys label:not(.play-prop-label):active,
+.play-keys-modes label:active,
+.play-song-list [role="option"]:active,
+.view-tabs > label:not(.play-prop-label):has(input:checked):active,
+body.mode-play .play-sheet .pane-switch.view-tabs [role="tab"][aria-selected="true"]:active,
+.pane-switch.view-tabs [role="tab"][aria-selected="true"]:active,
+.play-keys label:not(.play-prop-label):has(input:checked):active,
+.play-keys-modes label:has(input:checked):active {
+  background: color-mix(in srgb, var(--accent) 26%, var(--bg-elev));
+  border-color: var(--accent);
+  transition: none;
+}
+#play-toggle { transition: filter 140ms ease-out; }
+#play-toggle:active { filter: brightness(0.88); transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .play-menu-list button,
+  .play-sheet button:not(#play-toggle):not(.play-sample-record),
+  .play-sample-record,
+  .play-sheet .sound-toggle,
+  .log-bar button,
+  .debug-actions button,
+  .sound-toggle,
+  .mode-switch [role="tab"],
+  .play-keys label:not(.play-prop-label),
+  .play-keys-modes label,
+  .play-song-list [role="option"],
+  #play-toggle { transition: none; }
+}
