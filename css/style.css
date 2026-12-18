@@ -1495,6 +1495,7 @@ body.mode-play .play-sheet:not([hidden]) {
 .play-prop-row output { width: 5.5ch; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); font-size: 0.8rem; }
 .play-color-row { margin-top: 8px; }
 .play-color-row output { width: 13ch; }
+.play-beats-row output { width: 8ch; }
 #play-color {
   -webkit-appearance: none;
   appearance: none;

@@ -4123,6 +4123,121 @@ try {
         && resetAllMap.labels.reset === "Reset" && resetAllMap.labels.resetAll === "Reset All",
       JSON.stringify(resetAllMap));
 
+    // Pre-lit cue keys only while playing; Display Highway and Lead-in sliders.
+    const cueIdle = await (async () => {
+      const q = await browser.newPage();
+      await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await q.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+      await q.evaluate(() => { localStorage.removeItem("aplus.highway.v1"); });
+      await q.reload({ waitUntil: "domcontentloaded" });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.play && window.__pfTest.play.state().steps > 0 && document.querySelector("#keyboard .key"), { timeout: 10000 });
+      await new Promise((r) => setTimeout(r, 300));
+      const snap = () => q.evaluate(() => {
+        const s = window.__pfTest.play.state();
+        const sheet = document.getElementById("play-sheet");
+        return { playing: s.playing, beat: s.beat, step: s.step, next: s.next, lit: s.lit,
+          domLit: document.querySelectorAll("#keyboard .key.next").length,
+          sheetOpen: !sheet.hidden, toggle: (document.getElementById("play-toggle").textContent || "").trim() };
+      });
+      const out = { load: await snap() };
+      await openPlaySheet(q, "menu");
+      out.menu = await snap();
+      await openPlaySheet(q, "display");
+      out.display = await snap();
+      const sliders = () => q.evaluate(() => {
+        const g = (id) => { const e = document.getElementById(id); return e && { min: e.min, max: e.max, step: e.step, value: e.value, label: (document.querySelector('label[for="' + id + '"]') || {}).textContent }; };
+        const s = window.__pfTest.play.state();
+        return { highway: g("play-highway-len"), lead: g("play-lead-in"),
+          highwayOut: document.getElementById("play-highway-len-out").textContent.trim(),
+          leadOut: document.getElementById("play-lead-in-out").textContent.trim(),
+          beat: s.beat, step: s.step, toggle: document.getElementById("play-toggle").textContent.trim(),
+          saved: JSON.parse(localStorage.getItem("aplus.highway.v1") || "null"),
+          inPanel: !!document.querySelector("#play-panel-display #play-highway-len") && !!document.querySelector("#play-panel-display #play-lead-in"),
+          order: [...document.querySelectorAll("#play-panel-display input[type=range], #play-display-reset-all")].map((e) => e.id) };
+      });
+      const setSlider = (id, v) => q.evaluate((id, v) => { const e = document.getElementById(id); e.value = String(v); e.dispatchEvent(new Event("input", { bubbles: true })); }, id, v);
+      out.defaults = await sliders();
+      await setSlider("play-highway-len", 9);
+      await setSlider("play-lead-in", 2);
+      out.changed = await sliders();
+      await setSlider("play-lead-in", 0);
+      out.leadZero = await sliders();
+      await setSlider("play-lead-in", 8);
+      out.leadEight = await sliders();
+      await q.reload({ waitUntil: "domcontentloaded" });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.play.state().steps > 0, { timeout: 10000 });
+      await openPlaySheet(q, "display");
+      out.reloaded = await sliders();
+      out.reloadedSnap = await snap();
+      // Corrupt stored values are clamped.
+      await q.evaluate(() => localStorage.setItem("aplus.highway.v1", JSON.stringify({ highway: 40, leadIn: -4 })));
+      await q.reload({ waitUntil: "domcontentloaded" });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.play.state().steps > 0, { timeout: 10000 });
+      await openPlaySheet(q, "display");
+      out.clamped = await sliders();
+      await q.evaluate(() => document.getElementById("play-display-reset-all").click());
+      out.reset = await sliders();
+      // Start the song: cue key lights while playing.
+      await q.evaluate(() => document.getElementById("play-toggle").click());
+      await q.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.beat >= 0; }, { timeout: 10000 });
+      await new Promise((r) => setTimeout(r, 100));
+      out.playing = await snap();
+      await q.click("#play-pause");
+      await q.waitForFunction(() => !window.__pfTest.play.state().playing, { timeout: 8000 });
+      await new Promise((r) => setTimeout(r, 100));
+      out.paused = await snap();
+      // Resume mid-song, then open the menu through the pause button.
+      await q.evaluate(() => document.getElementById("play-toggle").click());
+      await q.waitForFunction(() => window.__pfTest.play.state().playing, { timeout: 8000 });
+      await new Promise((r) => setTimeout(r, 150));
+      out.resumed = await snap();
+      // Lead-in change mid-song (paused) must not move the song back to the start.
+      await q.click("#play-pause");
+      await q.waitForFunction(() => !window.__pfTest.play.state().playing, { timeout: 8000 });
+      await openPlaySheet(q, "display");
+      const midBefore = await sliders();
+      await setSlider("play-lead-in", 3);
+      const midAfter = await sliders();
+      out.midSong = { before: midBefore.beat, after: midAfter.beat, toggleBefore: midBefore.toggle, toggleAfter: midAfter.toggle };
+      await q.evaluate(() => document.getElementById("play-display-reset-all").click());
+      await q.close();
+      return out;
+    })();
+    const noCue = (s) => s.playing === false && s.lit.length === 0 && s.domLit === 0;
+    check("play: no key is pre-lit on load or in menus; Play lights the next key; pause clears it",
+      noCue(cueIdle.load) && noCue(cueIdle.menu) && noCue(cueIdle.display) && noCue(cueIdle.reloadedSnap)
+        && cueIdle.playing.playing === true && cueIdle.playing.lit.length > 0 && cueIdle.playing.domLit === cueIdle.playing.lit.length
+        && JSON.stringify(cueIdle.playing.lit) === JSON.stringify(cueIdle.playing.next)
+        && noCue(cueIdle.paused) && cueIdle.paused.sheetOpen === true
+        && cueIdle.resumed.playing === true && cueIdle.resumed.lit.length > 0,
+      JSON.stringify({ load: cueIdle.load, menu: cueIdle.menu, display: cueIdle.display, playing: cueIdle.playing, paused: cueIdle.paused, resumed: cueIdle.resumed }));
+    const D = cueIdle.defaults, C = cueIdle.changed;
+    check("play: Display has Highway (2–12) and Lead-in (0–12) sliders defaulting to 5 beats, before Reset All",
+      D.inPanel && D.highway.min === "2" && D.highway.max === "12" && D.highway.step === "1" && D.highway.value === "5" && D.highway.label.trim() === "Highway"
+        && D.lead.min === "0" && D.lead.max === "12" && D.lead.step === "1" && D.lead.value === "5" && D.lead.label.trim() === "Lead-in"
+        && D.highwayOut === "5 beats" && D.leadOut === "5 beats" && D.beat === -5
+        && D.order.indexOf("play-highway-len") > D.order.indexOf("play-color") && D.order[D.order.length - 1] === "play-display-reset-all",
+      JSON.stringify(D));
+    check("play: Highway and Lead-in changes update outputs and save; Lead-in at the start moves the start beat without enabling Resume",
+      C.highway.value === "9" && C.highwayOut === "9 beats" && C.lead.value === "2" && C.leadOut === "2 beats"
+        && C.saved && C.saved.highway === 9 && C.saved.leadIn === 2 && C.beat === -2 && C.toggle === "Play"
+        && cueIdle.leadZero.beat === 0 && cueIdle.leadZero.toggle === "Play" && cueIdle.leadZero.leadOut === "0 beats"
+        && cueIdle.leadEight.beat === -8 && cueIdle.leadEight.toggle === "Play",
+      JSON.stringify({ C, zero: cueIdle.leadZero, eight: cueIdle.leadEight }));
+    check("play: Highway and Lead-in persist across reload and stored values are clamped",
+      cueIdle.reloaded.highway.value === "9" && cueIdle.reloaded.lead.value === "8" && cueIdle.reloaded.beat === -8
+        && cueIdle.reloaded.highwayOut === "9 beats" && cueIdle.reloaded.leadOut === "8 beats" && cueIdle.reloaded.toggle === "Play"
+        && cueIdle.clamped.highway.value === "12" && cueIdle.clamped.lead.value === "0",
+      JSON.stringify({ reloaded: cueIdle.reloaded, clamped: cueIdle.clamped }));
+    check("play: Reset All restores Highway and Lead-in to 5 beats",
+      cueIdle.reset.highway.value === "5" && cueIdle.reset.lead.value === "5"
+        && cueIdle.reset.highwayOut === "5 beats" && cueIdle.reset.leadOut === "5 beats"
+        && cueIdle.reset.saved && cueIdle.reset.saved.highway === 5 && cueIdle.reset.saved.leadIn === 5 && cueIdle.reset.beat === -5,
+      JSON.stringify(cueIdle.reset));
+    check("play: changing Lead-in while paused mid-song keeps the song position and Resume",
+      cueIdle.midSong.before === cueIdle.midSong.after && cueIdle.midSong.toggleBefore === "Resume" && cueIdle.midSong.toggleAfter === "Resume",
+      JSON.stringify(cueIdle.midSong));
+
     // ---- Songs | Beats ----
     await showPlaySheetTab("music");
     const beatTable = await p.evaluate(() => {
@@ -4477,7 +4592,8 @@ try {
     const melody = [64, 62, 60, 62, 64, 64, 64, 62, 62, 62, 64, 67, 67, 64, 62, 60, 62, 64, 64, 64, 64, 62, 62, 64, 62, 60];
     check("play: Mary right-hand MIDI parses to the verified melody", st.song === "mary-had-a-little-lamb" &&
       JSON.stringify(st.stepNotes.flat()) === JSON.stringify(melody), JSON.stringify(st.stepNotes.flat()));
-    check("play: notes render before Play", st.drawn > 0 && !st.playing, "drawn=" + st.drawn);
+    check("play: before Play the song waits at the 5-beat lead-in, with the first note at the top edge of the 5-beat highway",
+      !st.playing && st.beat === -5 && st.step === 0, "beat=" + st.beat + " drawn=" + st.drawn + " playing=" + st.playing);
 
     async function playKeyboardFit() {
       return p.evaluate(() => {
