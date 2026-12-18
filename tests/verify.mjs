@@ -3241,8 +3241,8 @@ try {
     check("play: Voice choice defaults to Soft Piano, saves, clamps, and keeps today's piano mix",
       voiceMap.def === "soft-piano" && voiceMap.ids.join(",") === "soft-piano,electric-piano,organ"
         && voiceMap.legend === "Voice" && voiceMap.group === "radiogroup:Voice"
-        && voiceMap.labels.join(",") === "Soft Piano,Electric Piano,Organ"
-        && voiceMap.values.join(",") === "soft-piano,electric-piano,organ"
+        && voiceMap.labels.join(",") === "Soft Piano,Electric Piano,Organ,Sample"
+        && voiceMap.values.join(",") === "soft-piano,electric-piano,organ,sample"
         && voiceMap.softOsc === "triangle:-7:0.72,triangle:6:0.58"
         && voiceMap.softEnv === JSON.stringify({ attack: 0.008, points: [[0.67, 0.06], [0.3, 1.6], [0, 7.5]] })
         && voiceMap.softFilter.base === 700 && voiceMap.softFilter.vel === 4800 && voiceMap.softFilter.sweep === 0.42
@@ -3250,9 +3250,94 @@ try {
         && voiceMap.epBrighter
         && voiceMap.organSustain && voiceMap.mix
         && voiceMap.mid.voice === "electric-piano" && voiceMap.mid.saved === "electric-piano"
-        && voiceMap.mid.pressed.join(",") === "false,true,false"
+        && voiceMap.mid.pressed.join(",") === "false,true,false,false"
         && voiceMap.fallback === "soft-piano" && voiceMap.organSet === "organ" && voiceMap.restored === "soft-piano",
       JSON.stringify(voiceMap));
+    const sampleCheck = await p.evaluate(async () => {
+      const S = window.__pfTest.sound;
+      const list = document.querySelector("#play-voice .play-voice-list");
+      const listCS = getComputedStyle(list);
+      const recBtn = document.getElementById("play-sample-record");
+      const clearBtn = document.getElementById("play-sample-clear");
+      const statusEl = document.getElementById("play-sample-status");
+      const recCS = getComputedStyle(recBtn);
+      // Unit tests: trimBounds
+      const sr = 1000;
+      const sig = new Float32Array(200);
+      for (let i = 50; i < 100; i++) sig[i] = 0.5;
+      const b1 = S.sample.trimBounds(sig, sr, { threshold: 0.02, preRollMs: 10, postRollMs: 20 });
+      const silent = new Float32Array(100);
+      const bZero = S.sample.trimBounds(silent, sr);
+      const quiet = new Float32Array(100);
+      for (let i = 40; i < 60; i++) quiet[i] = 0.005;
+      const bQuiet = S.sample.trimBounds(quiet, sr, { threshold: 0.02, preRollMs: 5, postRollMs: 5 });
+      // Unit tests: playbackRate
+      const r60 = S.sample.playbackRate(60);
+      const r72 = S.sample.playbackRate(72);
+      const r48 = S.sample.playbackRate(48);
+      const r69 = S.sample.playbackRate(69);
+      // Test first-time mic permission interruption edge case
+      let trackStopped = false;
+      let resolveGum;
+      const origMD = navigator.mediaDevices;
+      const fakeMD = {
+        getUserMedia: () => new Promise((res) => { resolveGum = res; })
+      };
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: fakeMD });
+      recBtn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 91 }));
+      recBtn.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 91 }));
+      resolveGum({ getTracks: () => [{ stop: () => { trackStopped = true; } }] });
+      await new Promise((r) => setTimeout(r, 20));
+      const permStatus = statusEl.textContent.trim();
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: origMD });
+      // Test loadPcm -> persists to IndexedDB, selects sample voice, shows Clear -> then Clear removes it
+      const tone = new Float32Array(4410); // 0.1s at 44100
+      for (let i = 0; i < tone.length; i++) tone[i] = 0.4 * Math.sin(2 * Math.PI * 261.63 * i / 44100);
+      await S.sample.loadPcm([tone], 44100, true, true);
+      const afterLoad = {
+        voice: S.voice(),
+        state: S.sample.state(),
+        clearHidden: clearBtn.hidden,
+        status: statusEl.textContent.trim()
+      };
+      await S.sample.clear();
+      const afterClear = {
+        state: S.sample.state(),
+        clearHidden: clearBtn.hidden,
+        status: statusEl.textContent.trim()
+      };
+      S.setVoice("soft-piano");
+      return {
+        dir: listCS.flexDirection,
+        overflowY: listCS.overflowY,
+        maxH: parseFloat(listCS.maxHeight) || 0,
+        touchAction: recCS.touchAction,
+        b1, bZero, bQuiet,
+        r60, r72, r48, r69,
+        trackStopped, permStatus,
+        afterLoad, afterClear
+      };
+    });
+    check("play: Voice list is vertical and scrollable, and Sample trim/pitch/permission/storage work",
+      sampleCheck.dir === "column" && (sampleCheck.overflowY === "auto" || sampleCheck.overflowY === "scroll")
+        && sampleCheck.maxH > 0 && sampleCheck.touchAction === "none"
+        && sampleCheck.b1.start === 40 && sampleCheck.b1.end === 120
+        && sampleCheck.bZero.start === 0 && sampleCheck.bZero.end === 0
+        && sampleCheck.bQuiet.start === 35 && sampleCheck.bQuiet.end === 65
+        && Math.abs(sampleCheck.r60 - 1) < 1e-9
+        && Math.abs(sampleCheck.r72 - 2) < 1e-9
+        && Math.abs(sampleCheck.r48 - 0.5) < 1e-9
+        && Math.abs(sampleCheck.r69 - Math.pow(2, 9 / 12)) < 1e-9
+        && sampleCheck.trackStopped === true
+        && sampleCheck.permStatus === "Mic ready — hold Record to sample"
+        && sampleCheck.afterLoad.voice === "sample"
+        && sampleCheck.afterLoad.state.hasSample === true
+        && sampleCheck.afterLoad.clearHidden === false
+        && sampleCheck.afterLoad.status === "Sample saved (0.1s)"
+        && sampleCheck.afterClear.state.hasSample === false
+        && sampleCheck.afterClear.clearHidden === true
+        && sampleCheck.afterClear.status === "No sample saved",
+      JSON.stringify(sampleCheck));
     await p.click("#play-menu-back");
     await p.click("#play-menu-keyboard");
     const tabK = await sheetTabInfo();

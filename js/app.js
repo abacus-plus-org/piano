@@ -34,6 +34,12 @@
   // Empty until that file is applied; a failed load leaves them empty and is reported in Help.
   var SOUND_PROFILES = {};
   var DEFAULT_VOICE = "soft-piano";
+  var SAMPLE_VOICE_ID = "sample";
+  var SAMPLE_REF_NOTE = 60;
+  var SAMPLE_MAX_MS = 5000;
+  var SAMPLE_DB_NAME = "aplus.sample.v1";
+  var SAMPLE_STORE_NAME = "samples";
+  var SAMPLE_KEY = "main";
   var VOICE_IDS = [];
   var VOICE_PRESETS = {};
   var soundDataReady = false;
@@ -3049,7 +3055,7 @@
         if (typeof v.volume === "number" && isFinite(v.volume)) {
           audio.volume = Math.max(0, Math.min(1, v.volume));
         }
-        if (typeof v.voice === "string" && VOICE_PRESETS[v.voice]) audio.voice = v.voice;
+        if (typeof v.voice === "string" && isValidVoice(v.voice)) audio.voice = v.voice;
       }
     } catch (e) {}
   }
@@ -3058,6 +3064,10 @@
     try {
       localStorage.setItem(SOUND_STORE_KEY, JSON.stringify({ on: audio.enabled, volume: audio.volume, voice: audio.voice }));
     } catch (e) {}
+  }
+
+  function isValidVoice(id) {
+    return id === SAMPLE_VOICE_ID || !!VOICE_PRESETS[id];
   }
 
   function voicePreset(id) {
@@ -3324,6 +3334,415 @@
     return voice;
   }
 
+  /* ---------- recorded sample voice (local-only IndexedDB) ---------- */
+
+  var sampleState = { pcm: null, buffer: null, bufferCtx: null, status: "No sample saved" };
+  var sampleRec = {
+    holding: false, pointerId: null, keyDown: false,
+    requesting: false, recording: false,
+    stream: null, recorder: null, chunks: [], timer: 0, startedAt: 0
+  };
+  var sampleEls = {
+    record: document.getElementById("play-sample-record"),
+    clear: document.getElementById("play-sample-clear"),
+    status: document.getElementById("play-sample-status")
+  };
+
+  function samplePlaybackRate(midiNote) {
+    return Math.pow(2, (midiNote - SAMPLE_REF_NOTE) / 12);
+  }
+
+  // Find non-silent [start, end) sample indices with a small pre-roll so attacks stay crisp.
+  function trimSampleBounds(samples, sampleRate, opts) {
+    var len = samples ? samples.length : 0;
+    if (!len || !(sampleRate > 0)) return { start: 0, end: 0 };
+    opts = opts || {};
+    var threshold = opts.threshold != null ? opts.threshold : 0.015;
+    var preRollMs = opts.preRollMs != null ? opts.preRollMs : 8;
+    var postRollMs = opts.postRollMs != null ? opts.postRollMs : 30;
+    var peak = 0, i, a;
+    for (i = 0; i < len; i++) {
+      a = samples[i] < 0 ? -samples[i] : samples[i];
+      if (a > peak) peak = a;
+    }
+    if (peak <= 0) return { start: 0, end: 0 };
+    var thresh = peak < threshold ? peak * 0.15 : threshold;
+    var first = -1, last = -1;
+    for (i = 0; i < len; i++) {
+      a = samples[i] < 0 ? -samples[i] : samples[i];
+      if (a >= thresh) { first = i; break; }
+    }
+    if (first < 0) return { start: 0, end: 0 };
+    for (i = len - 1; i >= first; i--) {
+      a = samples[i] < 0 ? -samples[i] : samples[i];
+      if (a >= thresh) { last = i; break; }
+    }
+    var pre = Math.round(preRollMs * sampleRate / 1000);
+    var post = Math.round(postRollMs * sampleRate / 1000);
+    var start = Math.max(0, first - pre);
+    var end = Math.min(len, last + 1 + post);
+    return end > start ? { start: start, end: end } : { start: 0, end: 0 };
+  }
+
+  function trimAudioBuffer(buf) {
+    if (!buf || !buf.length || !buf.numberOfChannels) return null;
+    var nCh = buf.numberOfChannels, len = buf.length, sr = buf.sampleRate;
+    var env = new Float32Array(len);
+    var c, i, chData, a;
+    for (c = 0; c < nCh; c++) {
+      chData = buf.getChannelData(c);
+      for (i = 0; i < len; i++) {
+        a = chData[i] < 0 ? -chData[i] : chData[i];
+        if (a > env[i]) env[i] = a;
+      }
+    }
+    var bounds = trimSampleBounds(env, sr);
+    var outLen = bounds.end - bounds.start;
+    if (outLen <= 0) return null;
+    var channels = [];
+    for (c = 0; c < nCh; c++) {
+      channels.push(buf.getChannelData(c).slice(bounds.start, bounds.end));
+    }
+    return { channels: channels, sampleRate: sr, duration: outLen / sr };
+  }
+
+  function sampleBufferFor(ctx) {
+    if (!ctx || !sampleState.pcm || !sampleState.pcm.channels || !sampleState.pcm.channels.length) return null;
+    if (sampleState.buffer && sampleState.bufferCtx === ctx) return sampleState.buffer;
+    var rec = sampleState.pcm;
+    var len = rec.channels[0].length;
+    if (!len) return null;
+    var buf = ctx.createBuffer(rec.channels.length, len, rec.sampleRate);
+    for (var c = 0; c < rec.channels.length; c++) {
+      var arr = rec.channels[c] instanceof Float32Array ? rec.channels[c] : new Float32Array(rec.channels[c]);
+      buf.copyToChannel(arr, c);
+    }
+    sampleState.buffer = buf;
+    sampleState.bufferCtx = ctx;
+    return buf;
+  }
+
+  function startSampleVoice(ctx, dest, note, vel, t, track) {
+    var buf = sampleBufferFor(ctx);
+    if (!buf) return null;
+    var v = Math.max(0.06, Math.min(1, (vel || 0) / 127));
+    var src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.setValueAtTime(samplePlaybackRate(note), t);
+    var gain = ctx.createGain();
+    var peak = 0.85 * v;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.linearRampToValueAtTime(peak, t + 0.003);
+    src.connect(gain);
+    gain.connect(dest);
+    src.start(t);
+    var voice = { oscs: [src], gain: gain, filter: null, shelf: null, release: 0.08, stopPad: 0.02, disconnectMs: 160 };
+    src.onended = function () {
+      if (track && audio.voices[note] === voice) delete audio.voices[note];
+      try { gain.disconnect(); } catch (e) {}
+    };
+    if (track) audio.voices[note] = voice;
+    return voice;
+  }
+
+  function formatSampleDuration(sec) {
+    return (Math.round(sec * 10) / 10).toFixed(1) + "s";
+  }
+
+  function setSampleStatus(text) {
+    sampleState.status = text;
+    if (sampleEls.status) sampleEls.status.textContent = text;
+  }
+
+  function syncSampleUI() {
+    var has = !!(sampleState.pcm && sampleState.pcm.duration > 0);
+    if (sampleEls.clear) {
+      sampleEls.clear.hidden = !has;
+      sampleEls.clear.disabled = !has;
+    }
+    if (sampleEls.record) {
+      sampleEls.record.classList.toggle("recording", !!sampleRec.recording);
+      sampleEls.record.textContent = sampleRec.recording ? "Recording…" : "Hold to record";
+      sampleEls.record.setAttribute("aria-pressed", sampleRec.recording ? "true" : "false");
+    }
+    if (sampleEls.status) sampleEls.status.textContent = sampleState.status;
+  }
+
+  function openSampleDb() {
+    return new Promise(function (resolve, reject) {
+      if (typeof indexedDB === "undefined") { reject(new Error("IndexedDB unavailable")); return; }
+      try {
+        var req = indexedDB.open(SAMPLE_DB_NAME, 1);
+        req.onupgradeneeded = function () {
+          var db = req.result;
+          if (!db.objectStoreNames.contains(SAMPLE_STORE_NAME)) db.createObjectStore(SAMPLE_STORE_NAME);
+        };
+        req.onsuccess = function () { resolve(req.result); };
+        req.onerror = function () { reject(req.error || new Error("IndexedDB open failed")); };
+      } catch (e) { reject(e); }
+    });
+  }
+
+  function idbReadSample() {
+    return openSampleDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(SAMPLE_STORE_NAME, "readonly");
+        var req = tx.objectStore(SAMPLE_STORE_NAME).get(SAMPLE_KEY);
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { reject(req.error); };
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} };
+      });
+    }).catch(function () { return null; });
+  }
+
+  function idbWriteSample(rec) {
+    return openSampleDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(SAMPLE_STORE_NAME, "readwrite");
+        tx.objectStore(SAMPLE_STORE_NAME).put(rec, SAMPLE_KEY);
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(); };
+        tx.onerror = function () { try { db.close(); } catch (e) {} reject(tx.error); };
+      });
+    });
+  }
+
+  function idbDeleteSample() {
+    return openSampleDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(SAMPLE_STORE_NAME, "readwrite");
+        tx.objectStore(SAMPLE_STORE_NAME).delete(SAMPLE_KEY);
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(); };
+        tx.onerror = function () { try { db.close(); } catch (e) {} reject(tx.error); };
+      });
+    }).catch(function () {});
+  }
+
+  function applySamplePcm(rec, persist, selectVoice) {
+    sampleState.pcm = rec;
+    sampleState.buffer = null;
+    sampleState.bufferCtx = null;
+    setSampleStatus(rec ? ("Sample saved (" + formatSampleDuration(rec.duration) + ")") : "No sample saved");
+    syncSampleUI();
+    if (selectVoice && rec) setVoice(SAMPLE_VOICE_ID);
+    if (persist && rec) return idbWriteSample(rec).catch(function () {});
+    return Promise.resolve();
+  }
+
+  function clearSavedSample() {
+    if (audio.voice === SAMPLE_VOICE_ID) {
+      Object.keys(audio.voices).forEach(function (n) { stopVoice(parseInt(n, 10), true); });
+    }
+    sampleState.pcm = null;
+    sampleState.buffer = null;
+    sampleState.bufferCtx = null;
+    setSampleStatus("No sample saved");
+    syncSampleUI();
+    return idbDeleteSample();
+  }
+
+  function stopStreamTracks(stream) {
+    if (!stream) return;
+    try { stream.getTracks().forEach(function (tr) { try { tr.stop(); } catch (e) {} }); } catch (e) {}
+  }
+
+  function pickRecorderMime() {
+    if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") return "";
+    var list = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
+    for (var i = 0; i < list.length; i++) {
+      try { if (MediaRecorder.isTypeSupported(list[i])) return list[i]; } catch (e) {}
+    }
+    return "";
+  }
+
+  function decodeBlobForSample(blob) {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return Promise.reject(new Error("Web Audio unavailable"));
+    var ctx = audio.ctx;
+    var temp = null;
+    if (!ctx || ctx.state === "closed") {
+      temp = new AC();
+      ctx = temp;
+    }
+    return blob.arrayBuffer().then(function (ab) {
+      return ctx.decodeAudioData(ab.slice(0));
+    }).then(function (buf) {
+      if (temp) try { temp.close(); } catch (e) {}
+      return buf;
+    }, function (err) {
+      if (temp) try { temp.close(); } catch (e) {}
+      throw err;
+    });
+  }
+
+  function beginSampleHold(pointerId, fromKey) {
+    if (sampleRec.holding || sampleRec.recording || sampleRec.requesting) return;
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
+      setSampleStatus("Microphone not available on this device.");
+      syncSampleUI();
+      return;
+    }
+    sampleRec.holding = true;
+    sampleRec.pointerId = pointerId;
+    sampleRec.keyDown = !!fromKey;
+    sampleRec.requesting = true;
+    setSampleStatus("Starting mic…");
+    syncSampleUI();
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      sampleRec.requesting = false;
+      // First-time permission dialog interrupts the press; release cleanly so the next hold records immediately.
+      if (!sampleRec.holding) {
+        stopStreamTracks(stream);
+        setSampleStatus("Mic ready — hold Record to sample");
+        syncSampleUI();
+        return;
+      }
+      var mime = pickRecorderMime();
+      var recorder;
+      try {
+        recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      } catch (e) {
+        stopStreamTracks(stream);
+        sampleRec.holding = false;
+        sampleRec.pointerId = null;
+        sampleRec.keyDown = false;
+        setSampleStatus("Could not start recording.");
+        syncSampleUI();
+        return;
+      }
+      var chunks = [];
+      sampleRec.stream = stream;
+      sampleRec.recorder = recorder;
+      sampleRec.chunks = chunks;
+      sampleRec.recording = true;
+      sampleRec.startedAt = performance.now();
+      recorder.ondataavailable = function (ev) {
+        if (ev && ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onerror = function () {
+        stopStreamTracks(stream);
+        if (sampleRec.timer) { clearTimeout(sampleRec.timer); sampleRec.timer = 0; }
+        sampleRec.recording = false;
+        sampleRec.holding = false;
+        sampleRec.pointerId = null;
+        sampleRec.keyDown = false;
+        sampleRec.stream = null;
+        sampleRec.recorder = null;
+        setSampleStatus("Recording failed — try again.");
+        syncSampleUI();
+      };
+      recorder.onstop = function () {
+        var elapsed = performance.now() - sampleRec.startedAt;
+        stopStreamTracks(stream);
+        if (sampleRec.timer) { clearTimeout(sampleRec.timer); sampleRec.timer = 0; }
+        sampleRec.recording = false;
+        sampleRec.stream = null;
+        sampleRec.recorder = null;
+        syncSampleUI();
+        var blob = new Blob(chunks, { type: recorder.mimeType || mime || "audio/webm" });
+        if (!blob.size || elapsed < 40) {
+          setSampleStatus(sampleState.pcm ? ("Sample saved (" + formatSampleDuration(sampleState.pcm.duration) + ") — hold longer to replace") : "Hold longer to record a sample.");
+          syncSampleUI();
+          return;
+        }
+        setSampleStatus("Processing sample…");
+        syncSampleUI();
+        decodeBlobForSample(blob).then(function (buf) {
+          var trimmed = trimAudioBuffer(buf);
+          if (!trimmed) {
+            setSampleStatus(sampleState.pcm ? ("Sample saved (" + formatSampleDuration(sampleState.pcm.duration) + ") — no sound detected") : "No sound detected — try again.");
+            syncSampleUI();
+            return;
+          }
+          return applySamplePcm(trimmed, true, true);
+        }).catch(function () {
+          setSampleStatus(sampleState.pcm ? ("Sample saved (" + formatSampleDuration(sampleState.pcm.duration) + ") — could not decode") : "Could not process recording — try again.");
+          syncSampleUI();
+        });
+      };
+      setSampleStatus("Recording…");
+      syncSampleUI();
+      recorder.start();
+      sampleRec.timer = setTimeout(function () {
+        if (sampleRec.recording) endSampleHold(true);
+      }, SAMPLE_MAX_MS);
+    }, function (err) {
+      sampleRec.requesting = false;
+      sampleRec.holding = false;
+      sampleRec.pointerId = null;
+      sampleRec.keyDown = false;
+      var name = err && err.name ? err.name : "";
+      if (name === "NotAllowedError" || name === "PermissionDeniedError") {
+        setSampleStatus("Microphone permission denied.");
+      } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+        setSampleStatus("No microphone found.");
+      } else {
+        setSampleStatus("Could not access microphone.");
+      }
+      syncSampleUI();
+    });
+  }
+
+  function endSampleHold(force) {
+    if (!force && !sampleRec.holding && !sampleRec.recording) return;
+    sampleRec.holding = false;
+    sampleRec.pointerId = null;
+    sampleRec.keyDown = false;
+    if (sampleRec.timer) { clearTimeout(sampleRec.timer); sampleRec.timer = 0; }
+    if (sampleRec.recording && sampleRec.recorder) {
+      sampleRec.recording = false;
+      syncSampleUI();
+      try {
+        if (sampleRec.recorder.state !== "inactive") sampleRec.recorder.stop();
+      } catch (e) {
+        stopStreamTracks(sampleRec.stream);
+        sampleRec.stream = null;
+        sampleRec.recorder = null;
+      }
+    }
+  }
+
+  function bindSampleControls() {
+    if (sampleEls.record) {
+      sampleEls.record.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+      sampleEls.record.addEventListener("pointerdown", function (e) {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        try { sampleEls.record.setPointerCapture(e.pointerId); } catch (err) {}
+        beginSampleHold(e.pointerId, false);
+      });
+      var onPointerEnd = function (e) {
+        if (sampleRec.pointerId != null && e.pointerId !== sampleRec.pointerId) return;
+        endSampleHold(false);
+      };
+      sampleEls.record.addEventListener("pointerup", onPointerEnd);
+      sampleEls.record.addEventListener("pointercancel", onPointerEnd);
+      sampleEls.record.addEventListener("keydown", function (e) {
+        if (e.key !== " " && e.key !== "Enter") return;
+        if (e.repeat) { e.preventDefault(); return; }
+        e.preventDefault();
+        beginSampleHold(null, true);
+      });
+      sampleEls.record.addEventListener("keyup", function (e) {
+        if (e.key !== " " && e.key !== "Enter") return;
+        if (!sampleRec.keyDown) return;
+        e.preventDefault();
+        endSampleHold(false);
+      });
+    }
+    if (sampleEls.clear) {
+      sampleEls.clear.addEventListener("click", function () { clearSavedSample(); });
+    }
+    window.addEventListener("blur", function () {
+      if (sampleRec.holding || sampleRec.recording) endSampleHold(true);
+    });
+    syncSampleUI();
+    idbReadSample().then(function (rec) {
+      if (rec && rec.channels && rec.channels.length && rec.sampleRate > 0 && rec.duration > 0) {
+        applySamplePcm(rec, false, false);
+      }
+    });
+  }
+
   function startVoice(note, vel) {
     if (!audio.enabled) return;
     if (!soundDataReady) {
@@ -3340,6 +3759,10 @@
     if (ctx.state !== "running") return;
     if (!audio.chain) return;
     stopVoice(note, true);
+    if (audio.voice === SAMPLE_VOICE_ID) {
+      startSampleVoice(ctx, audio.chain.input, note, vel, ctx.currentTime, true);
+      return;
+    }
     startVoiceOn(ctx, audio.chain.input, note, vel, ctx.currentTime, soundProfile(), true);
   }
 
@@ -3414,7 +3837,7 @@
   }
 
   function setVoice(id) {
-    audio.voice = VOICE_PRESETS[id] ? id : DEFAULT_VOICE;
+    audio.voice = isValidVoice(id) ? id : DEFAULT_VOICE;
     syncVoiceUI();
     saveSoundPref();
     syncNativeSound();
@@ -3535,6 +3958,7 @@
       if (r.checked) setVoice(r.value);
     });
   });
+  bindSampleControls();
   window.addEventListener("resize", refreshSoundProfile);
   if (els.btnSound) {
     els.btnSound.addEventListener("click", onSoundToggle);
@@ -5387,6 +5811,24 @@
         return { busGain: BEAT_BUS_GAIN, levels: JSON.parse(JSON.stringify(BEAT_LEVEL)), voices: BEAT_VOICES.slice(), hits: JSON.parse(JSON.stringify(DRUM_HITS)), env: JSON.parse(JSON.stringify(DRUM_ENV)), noiseSeed: DRUM_NOISE_SEED };
       },
       native: function () { return { caps: nativeCaps, piano: nativePiano(), beat: beats.native, taps: Object.keys(nativeTaps).map(Number) }; },
+      sample: {
+        trimBounds: function (samples, sr, opts) { return trimSampleBounds(samples, sr, opts); },
+        playbackRate: function (note) { return samplePlaybackRate(note); },
+        state: function () {
+          return {
+            hasSample: !!(sampleState.pcm && sampleState.pcm.duration > 0),
+            duration: sampleState.pcm ? sampleState.pcm.duration : 0,
+            status: sampleState.status,
+            recording: !!sampleRec.recording
+          };
+        },
+        loadPcm: function (channels, sr, persist, selectVoice) {
+          var chs = channels.map(function (c) { return c instanceof Float32Array ? c : new Float32Array(c); });
+          var rec = { channels: chs, sampleRate: sr, duration: chs[0].length / sr };
+          return applySamplePcm(rec, persist !== false, selectVoice !== false);
+        },
+        clear: function () { return clearSavedSample(); }
+      },
       renderVoice: function (voiceId, profileId, notes, vel, dur) {
         if (!soundDataReady) return Promise.reject(new Error(soundLoadError || "sound.json not loaded"));
         var prof = soundProfile(profileId), sr = 44100;
