@@ -2828,6 +2828,45 @@ try {
       const selected = document.querySelector('#play-song [role="option"][aria-selected="true"]');
       return { selected: selected && selected.getAttribute("data-value"), state: window.__pfTest.play.state().song };
     });
+    const rowStyle = () => p.evaluate(() => {
+      const probe = document.createElement("span");
+      document.body.appendChild(probe);
+      const tok = (v) => { probe.style.backgroundColor = ""; probe.style.backgroundColor = v; return getComputedStyle(probe).backgroundColor; };
+      probe.style.color = "var(--text)";
+      const text = getComputedStyle(probe).color;
+      const accent = tok("var(--accent)"), elev = tok("var(--bg-elev)"), soft = tok("var(--accent-soft)");
+      probe.remove();
+      const list = [...document.querySelectorAll(".play-song-list")].find((l) => !l.hidden);
+      const sel = list.querySelector('[role="option"][aria-selected="true"]');
+      const other = list.querySelector('[role="option"]:not([aria-selected="true"])');
+      const st = getComputedStyle(sel);
+      const rc = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.right, r.top, r.height].map((v) => Math.round(v * 10) / 10).join(","); };
+      const lr = list.getBoundingClientRect();
+      const sr = sel.getBoundingClientRect();
+      return {
+        fill: window.__pfTest.color.fill(), accent, elev, soft, text,
+        bg: st.backgroundColor, color: st.color, shadow: st.boxShadow, weight: st.fontWeight,
+        otherBg: other ? getComputedStyle(other).backgroundColor : null,
+        selRect: rc(sel), otherRect: other ? rc(other) : null,
+        inside: sr.left >= lr.left + 1 && sr.right <= lr.right - 1,
+        toggleBg: getComputedStyle(document.getElementById("play-toggle")).backgroundColor
+      };
+    });
+    await p.evaluate(() => { window.__pfTest.play.sheetTab("music"); window.__pfTest.color.setFill("plain", true); });
+    const rowPlain = await rowStyle();
+    await p.evaluate(() => window.__pfTest.color.setFill("tinted", true));
+    const rowTinted = await rowStyle();
+    await p.evaluate(() => window.__pfTest.color.setFill("plain", true));
+    const rowOutlined = (x) => x.shadow.includes(x.accent) && x.shadow.includes("inset") && x.color === x.text && x.weight === "650";
+    check("play: selected song row uses the colored outline, bright text, and Plain / Tinted fill like the pill toggles, stays inside the list, and Play stays solid",
+      rowPlain.fill === "plain" && rowOutlined(rowPlain) && rowPlain.bg === rowPlain.elev && rowPlain.inside
+        && rowTinted.fill === "tinted" && rowOutlined(rowTinted) && rowTinted.bg === rowTinted.soft && rowTinted.inside
+        && rowPlain.selRect === rowTinted.selRect && rowPlain.toggleBg === rowPlain.accent && rowTinted.toggleBg === rowTinted.accent,
+      JSON.stringify({ rowPlain, rowTinted }));
+    await p.evaluate(() => {
+      document.getElementById("play-song").focus();
+      document.getElementById("play-song").dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    });
     check("play: Home in the song list selects the first song from the keyboard",
       songKey.selected === "mary-had-a-little-lamb" && songKey.state === "mary-had-a-little-lamb",
       JSON.stringify(songKey));

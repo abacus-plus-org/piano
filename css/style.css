@@ -1085,9 +1085,12 @@ body.mode-play .play-sheet .pane-switch [role="tab"][aria-selected="true"] {
   cursor: pointer;
   line-height: 1.3;
 }
+/* Selected song / beat row: same colored outline and Plain | Tinted fill as the active pill toggles.
+   The outline is an inset shadow, so rows keep their size. */
 .play-song-list [role="option"][aria-selected="true"] {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--pill-active-bg, var(--bg-elev));
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: var(--text);
   font-weight: 650;
 }
 .play-song-list:focus-visible {
