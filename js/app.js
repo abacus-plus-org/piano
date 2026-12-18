@@ -4225,6 +4225,8 @@
       var pct = Math.round(audio.volume * 100);
       els.soundVolume.value = String(pct);
       els.soundVolume.setAttribute("aria-valuetext", pct + " percent.");
+      var out = document.getElementById("sound-volume-out");
+      if (out) out.textContent = pct + "%";
     }
     if (els.soundControls) {
       els.soundControls.hidden = !audio.supported;
@@ -4345,7 +4347,9 @@
     els.soundVolume.addEventListener("click", function (e) { e.stopPropagation(); });
     els.soundVolume.addEventListener("input", function (e) {
       e.stopPropagation();
-      setSoundVolume((parseInt(els.soundVolume.value, 10) || 0) / 100);
+      var v = (parseInt(els.soundVolume.value, 10) || 0) / 100;
+      setSoundVolume(v);
+      if (v > 0 && !audio.enabled) setSoundEnabled(true);
     });
   }
   if (els.soundControls) {

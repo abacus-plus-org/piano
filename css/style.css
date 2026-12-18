@@ -225,10 +225,28 @@ h1 span {
 .sound-toggle .sound-slash { display: none; }
 .sound-toggle[aria-pressed="false"] .sound-waves { opacity: 0.35; }
 .sound-toggle[aria-pressed="false"] .sound-slash { display: block; }
-.sound-toggle[aria-pressed="true"] {
-  color: var(--accent);
-  background: var(--accent-soft);
+/* Speaker mute toggle uses the outlined pill on/off language (fullscreen keeps the plain icon). */
+#btn-sound {
+  border: 1px solid var(--border);
+  background: var(--bg-elev);
+  color: var(--text-dim);
 }
+#btn-sound[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--pill-active-bg, var(--bg-elev));
+  color: var(--text);
+}
+.sound-volume-out {
+  flex-shrink: 0;
+  width: 4.5ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+  color: var(--text);
+}
+#btn-sound[aria-pressed="false"] ~ .sound-volume { accent-color: var(--text-dim); opacity: 0.55; }
+#btn-sound[aria-pressed="false"] ~ .sound-volume-out { color: var(--text-dim); }
 .sound-toggle:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
@@ -1288,14 +1306,13 @@ body.mode-play .play-sheet:not([hidden]) {
 .play-sheet-panel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 .play-sheet-panel[hidden] { display: none; }
 .play-sheet-panel .sound-controls { width: 100%; gap: 10px; }
-.play-sheet-panel .sound-toggle {
-  width: 32px;
-  height: 32px;
-  padding: 5px;
-  border: 0;
-  background: transparent;
+.play-sheet-panel #btn-sound {
+  width: 40px;
+  min-width: 40px;
+  height: 36px;
+  padding: 6px;
+  border-radius: 8px;
 }
-.play-sheet-panel .sound-toggle[aria-pressed="true"] { background: var(--accent-soft); }
 .play-sheet-panel .sound-volume { flex: 1 1 auto; width: auto; min-width: 50px; }
 #play-panel-sound .play-keys { width: 100%; margin-top: 2px; }
 /* The Tones | Samples selector names each view, so the Tone / Samples legends stay for screen readers only. */

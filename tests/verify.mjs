@@ -419,6 +419,53 @@ try {
     soundPersisted.pressed === "true" && soundPersisted.enabled === true
       && soundPersisted.stored && soundPersisted.stored.on === true,
     JSON.stringify(soundPersisted));
+  // Speaker mute toggle follows the outlined pill on/off language, with a % readout.
+  await openPlaySheet(page, "sound");
+  const soundLook = async () => page.evaluate(() => {
+    const btn = document.getElementById("btn-sound");
+    const vol = document.getElementById("sound-volume");
+    const out = document.getElementById("sound-volume-out");
+    const root = getComputedStyle(document.documentElement);
+    const probe = document.createElement("span");
+    document.body.appendChild(probe);
+    const resolve = (v) => { probe.style.color = v; return getComputedStyle(probe).color; };
+    const colors = { accent: resolve(root.getPropertyValue("--accent").trim()), border: resolve(root.getPropertyValue("--border").trim()),
+      bgElev: resolve(root.getPropertyValue("--bg-elev").trim()), dim: resolve(root.getPropertyValue("--text-dim").trim()), text: resolve(root.getPropertyValue("--text").trim()) };
+    probe.remove();
+    const cs = getComputedStyle(btn), vs = getComputedStyle(vol);
+    return { pressed: btn.getAttribute("aria-pressed"), border: cs.borderTopColor, shadow: cs.boxShadow, bg: cs.backgroundColor,
+      color: cs.color, volAccent: vs.accentColor, volOpacity: vs.opacity, out: out ? out.textContent : null,
+      outColor: out ? getComputedStyle(out).color : null, value: vol.value, enabled: window.__pfTest.sound.enabled(), colors };
+  });
+  await page.evaluate(() => { window.__pfTest.sound.setEnabled(false); window.__pfTest.sound.setVolume(0.7); });
+  const lookOff = await soundLook();
+  await page.evaluate(() => window.__pfTest.sound.setEnabled(true));
+  const lookOn = await soundLook();
+  await page.evaluate(() => document.documentElement.setAttribute("data-pill-fill", "tinted"));
+  const lookTint = await soundLook();
+  await page.evaluate(() => document.documentElement.removeAttribute("data-pill-fill"));
+  check("speaker mute toggle reads off when muted and outlined on when on, with a % readout",
+    lookOff.pressed === "false" && lookOff.border === lookOff.colors.border && lookOff.bg === lookOff.colors.bgElev
+      && lookOff.color === lookOff.colors.dim && lookOff.shadow === "none"
+      && lookOff.volAccent === lookOff.colors.dim && Number(lookOff.volOpacity) < 1
+      && lookOff.out === "70%" && lookOff.outColor === lookOff.colors.dim
+      && lookOn.pressed === "true" && lookOn.border === lookOn.colors.accent && lookOn.shadow.includes(lookOn.colors.accent)
+      && lookOn.bg === lookOn.colors.bgElev && lookOn.color === lookOn.colors.text
+      && lookOn.volAccent === lookOn.colors.accent && lookOn.volOpacity === "1"
+      && lookOn.out === "70%" && lookOn.outColor === lookOn.colors.text
+      && lookTint.bg !== lookOn.bg && lookTint.bg.startsWith("rgba"),
+    JSON.stringify({ lookOff, lookOn, lookTint }));
+
+  // Moving the slider while muted changes the level, updates the readout, and turns sound back on.
+  await page.evaluate(() => { window.__pfTest.sound.setEnabled(false); window.__pfTest.sound.setVolume(0.7); });
+  const volBox = await page.evaluate(() => { const r = document.getElementById("sound-volume").getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  await page.mouse.click(volBox.x + volBox.w * 0.4, volBox.y + volBox.h / 2);
+  await new Promise((r) => setTimeout(r, 80));
+  const lookDrag = await soundLook();
+  check("moving the volume slider while muted updates the % readout and unmutes",
+    lookDrag.enabled === true && lookDrag.pressed === "true" && lookDrag.out === lookDrag.value + "%" && lookDrag.value !== "70",
+    JSON.stringify(lookDrag));
+
   // Leave the shared page and storage in the default off state for later tests.
   await page.evaluate(() => window.__pfTest.sound.setEnabled(false));
 
