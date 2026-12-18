@@ -76,6 +76,7 @@ class MainActivity : Activity() {
     @Volatile private var visible = false
     private var callbackRegistered = false
     private var pendingMicRequest: PermissionRequest? = null
+    private var micAskedFromPage = false
 
     // Tap-to-connect USB fallback for keyboards MidiManager doesn't list (e.g. Casio CTK-720).
     private var usbLink: UsbMidiLink? = null
@@ -144,6 +145,11 @@ class MainActivity : Activity() {
                 NativeSound.beatStart(id, bpm).also { if (it) askNotificationsOnce() }
             @JavascriptInterface fun beatStop() = NativeSound.beatStop()
             @JavascriptInterface fun beatBpm(bpm: Double) = NativeSound.beatBpm(bpm)
+            // Sample recorder: ask for the app mic permission before the page calls getUserMedia,
+            // so the system dialog does not cancel the WebView permission request.
+            @JavascriptInterface fun micPermission(): String =
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "granted" else "prompt"
+            @JavascriptInterface fun requestMicPermission() { main.post { requestMicFromPage() } }
         }, "AplusNative")
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
@@ -163,9 +169,8 @@ class MainActivity : Activity() {
             }
 
             override fun onPermissionRequestCanceled(request: PermissionRequest) {
-                main.post {
-                    if (pendingMicRequest === request) pendingMicRequest = null
-                }
+                // Keep the pending request while the system permission dialog is up.
+                // The dialog can cancel the WebView request; the result callback still grants or denies.
             }
         }
         web.webViewClient = object : WebViewClient() {
@@ -288,6 +293,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun requestMicFromPage() {
+        if (isFinishing) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            tellPageMic(true)
+            return
+        }
+        micAskedFromPage = true
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_REQ)
+    }
+
+    private fun tellPageMic(granted: Boolean) {
+        if (!::web.isInitialized) return
+        web.evaluateJavascript("window.aplusMicPermission && aplusMicPermission(" + granted + ")", null)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
         when (requestCode) {
@@ -296,8 +316,16 @@ class MainActivity : Activity() {
                 val req = pendingMicRequest
                 pendingMicRequest = null
                 if (req != null) {
-                    if (granted) req.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-                    else req.deny()
+                    try {
+                        if (granted) req.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                        else req.deny()
+                    } catch (e: Exception) {
+                        // The WebView request may already have been canceled by the permission dialog.
+                    }
+                }
+                if (micAskedFromPage) {
+                    micAskedFromPage = false
+                    tellPageMic(granted)
                 }
             }
         }
