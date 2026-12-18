@@ -3328,6 +3328,63 @@ try {
         && T2.attr === "tinted" && T2.fill === "tinted"
         && T3.checked === "tinted" && T3.oct.bg === T3.soft && outlined(T3.oct, T3),
       JSON.stringify({ T1, T2, T3 }));
+    // View tabs (Songs | Beats, Tones | Samples, Stats | Log | Help) are underline tabs; setting toggles stay outlined pills.
+    const viewTabs = () => p.evaluate(() => {
+      const probe = document.createElement("span");
+      document.body.appendChild(probe);
+      const tok = (v, prop) => { probe.style[prop] = ""; probe.style[prop] = v; return getComputedStyle(probe)[prop]; };
+      const accent = tok("var(--accent)", "backgroundColor"), text = tok("var(--text)", "color"), dim = tok("var(--text-dim)", "color");
+      probe.remove();
+      const bar = (sel, itemSel, activeSel) => {
+        const b = document.querySelector(sel), bs = getComputedStyle(b);
+        const items = [...b.querySelectorAll(itemSel)].map((el) => {
+          const st = getComputedStyle(el), r = el.getBoundingClientRect();
+          return { active: el.matches(activeSel), color: st.color, bg: st.backgroundColor, borders: st.borderTopWidth + st.borderLeftWidth + st.borderRightWidth + st.borderBottomWidth, shadow: st.boxShadow, radius: st.borderRadius, h: Math.round(r.height), w: Math.round(r.width), top: Math.round(r.top) };
+        });
+        return { box: bs.borderTopWidth + bs.borderLeftWidth + bs.borderRightWidth, hairline: bs.borderBottomWidth, bg: bs.backgroundColor, items };
+      };
+      const pill = (sel) => { const el = document.querySelector(sel); if (!el) return null; const st = getComputedStyle(el); return st.borderTopColor + " " + st.borderTopWidth + " " + st.boxShadow; };
+      return {
+        accent, text, dim,
+        lib: bar("#play-lib-row", "label", "label:has(input:checked)"),
+        sound: bar("#play-sound-tab-row", "label", "label:has(input:checked)"),
+        pane: bar("#pane-switch", '[role="tab"]', '[aria-selected="true"]'),
+        oct: pill('#play-keys label:has(input:checked)'),
+        wait: pill('#play-wait-row label:has(input:checked)'),
+      };
+    });
+    const showTab = async (name) => { await p.evaluate((n) => { window.__pfTest.play.setSheet(true); window.__pfTest.play.sheetTab(n); }, name); await new Promise((r) => setTimeout(r, 150)); };
+    const tabsOk = (b, t) => b.box === "0px0px0px" && b.hairline === "1px" && b.bg === "rgba(0, 0, 0, 0)"
+      && b.items.filter((i) => i.active).length === 1
+      && b.items.every((i) => i.bg === "rgba(0, 0, 0, 0)" && i.borders === "0px0px0px0px" && i.radius === "0px" && i.h >= 38
+        && (i.active ? i.color === t.text && i.shadow === t.accent + " 0px -2px 0px 0px inset" : i.color === t.dim && !i.shadow.includes(t.accent)));
+    const pillOk = (v, t) => !!v && v.includes(t.accent);
+    const VT = {};
+    for (const fill of ["plain", "tinted"]) {
+      await showTab("display");
+      await p.click('#play-pill-fill label:has(input[value="' + fill + '"])');
+      await showTab("music");
+      const libA = await viewTabs();
+      await p.click('#play-lib-row label:has(input[value="beats"])');
+      await new Promise((r) => setTimeout(r, 150));
+      const libB = await viewTabs();
+      await p.click('#play-lib-row label:has(input[value="songs"])');
+      await showTab("sound");
+      const sound = await viewTabs();
+      await showTab("test");
+      const pane = await viewTabs();
+      VT[fill] = { libA, libB, sound, pane };
+    }
+    await showTab("display");
+    await p.click('#play-pill-fill label:has(input[value="plain"])');
+    const shift = (a, b) => a.items.every((i, k) => i.w === b.items[k].w && i.top === b.items[k].top && i.h === b.items[k].h);
+    check("play: Songs | Beats, Tones | Samples, and Stats | Log | Help are underline view tabs (transparent, accent bottom underline, no pill box) in Plain and Tinted, with no layout shift; setting toggles stay outlined pills",
+      ["plain", "tinted"].every((f) => {
+        const v = VT[f], t = v.libA;
+        return tabsOk(v.libA.lib, t) && tabsOk(v.libB.lib, t) && tabsOk(v.sound.sound, t) && tabsOk(v.pane.pane, t)
+          && shift(v.libA.lib, v.libB.lib) && pillOk(v.libA.wait, t) && pillOk(v.pane.oct, t);
+      }),
+      JSON.stringify(VT));
     // Slider moves keep Tinted.
     await p.evaluate(() => { const e = document.getElementById("play-hue"); e.value = "200"; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); });
     const T4 = await pillInfo();

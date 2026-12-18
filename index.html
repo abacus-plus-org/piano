@@ -164,8 +164,8 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797622499">
-  <link rel="preload" href="data/sound.json?v=1797622499" as="fetch">
+  <link rel="stylesheet" href="css/style.css?v=1797623311">
+  <link rel="preload" href="data/sound.json?v=1797623311" as="fetch">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -226,7 +226,7 @@
           </ul>
         </nav>
         <div id="play-panel-music" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
-        <div class="play-keys" id="play-lib-row" role="radiogroup" aria-label="Songs or Beats">
+        <div class="play-keys view-tabs" id="play-lib-row" role="radiogroup" aria-label="Songs or Beats">
           <label title="Play along with songs."><input type="radio" name="play-lib" value="songs" aria-pressed="true" checked> Songs</label>
           <label title="Loop a drum beat to play over."><input type="radio" name="play-lib" value="beats" aria-pressed="false"> Beats</label>
         </div>
@@ -333,7 +333,7 @@
         </div>
         </div>
         <div id="play-panel-sound" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
-          <div class="play-keys" id="play-sound-tab-row" role="radiogroup" aria-label="Tones or Samples">
+          <div class="play-keys view-tabs" id="play-sound-tab-row" role="radiogroup" aria-label="Tones or Samples">
             <label title="Built-in tones."><input type="radio" name="play-sound-tab" value="tones" aria-pressed="true" checked> Tones</label>
             <label title="Record your own sounds and play saved samples."><input type="radio" name="play-sound-tab" value="samples" aria-pressed="false"> Samples</label>
           </div>
@@ -374,7 +374,7 @@
         </div>
         <div id="play-panel-test" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
 <div class="lower">
-    <div id="pane-switch" class="pane-switch" role="tablist" aria-label="Stats, Log, and Help">
+    <div id="pane-switch" class="pane-switch view-tabs" role="tablist" aria-label="Stats, Log, and Help">
       <button type="button" role="tab" id="tab-stats" aria-controls="panel-stats" aria-selected="true" tabindex="0">Stats</button>
       <button type="button" role="tab" id="tab-log" aria-controls="panel-log" aria-selected="false" tabindex="-1">Log</button>
       <button type="button" role="tab" id="tab-help" aria-controls="panel-help" aria-selected="false" tabindex="-1">Help</button>
@@ -440,12 +440,12 @@
 
   <script>
   /* Start loading shared sound data (voices, beats, drums) before app.js runs. */
-  window.__apSound = fetch("data/sound.json?v=1797622499").then(function (r) {
+  window.__apSound = fetch("data/sound.json?v=1797623311").then(function (r) {
     if (!r.ok) throw new Error("sound.json " + r.status);
     return r.json();
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797622499" defer></script>
+  <script src="js/app.js?v=1797623311" defer></script>
 </body>
 </html>
