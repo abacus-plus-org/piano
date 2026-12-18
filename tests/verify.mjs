@@ -107,8 +107,8 @@ try {
     const st = window.__pfTest.play.state();
     return { low: st.rangeLow, high: st.rangeHigh, keys: document.querySelectorAll("#keyboard .key").length };
   });
-  check("Play piano shows the song's keys (Mary A3-B4, 15 keys)",
-    playRange.low === 57 && playRange.high === 71 && playRange.keys === 15,
+  check("Play piano shows the song's keys (Mary, default Octaves C4-C5, 13 keys)",
+    playRange.low === 60 && playRange.high === 72 && playRange.keys === 13,
     JSON.stringify(playRange));
 
   const playChrome = await page.evaluate(() => {
@@ -3733,7 +3733,7 @@ try {
         $("play-sample-name-row").requestSubmit();
         await wait(150);
         const saved2 = ui();
-        const saved2Play = await playKey(57);
+        const saved2Play = await playKey(62);
         pickSample(0);
         const firstAgain = ui();
         const firstAgainPlay = await playKey(60);
@@ -3881,7 +3881,7 @@ try {
         && savedLib.toneKeepsDraft.save === true && savedLib.toneKeepsDraft.samples.length === 0
         && savedLib.default2 === "Sample 2"
         && savedLib.saved2.names.join(",") === "Sample 1,Bell" && savedLib.saved2.samples.join(",") === "Bell" && savedLib.saved2.del === true
-        && savedLib.saved2Play.buffer === 1 && Math.abs(savedLib.saved2Play.rate - Math.pow(2, -3 / 12)) < 1e-6
+        && savedLib.saved2Play.buffer === 1 && Math.abs(savedLib.saved2Play.rate - Math.pow(2, 2 / 12)) < 1e-6
         && savedLib.firstAgain.samples.join(",") === "Sample 1" && savedLib.firstAgain.tones.length === 0
         && savedLib.firstAgainPlay.buffer === 1 && Math.abs(savedLib.firstAgainPlay.len - savedLib.saved1Play.len) < 1e-6,
       JSON.stringify({ d2: savedLib.draft2, keep: savedLib.toneKeepsDraft, def2: savedLib.default2, s2: savedLib.saved2, p2: savedLib.saved2Play, first: savedLib.firstAgain, fp: savedLib.firstAgainPlay, p1: savedLib.saved1Play }));
@@ -4117,9 +4117,10 @@ try {
       const landNow = matchMedia("(orientation: landscape) and (max-height: 540px)").matches;
       const cap = landNow ? d.whiteHLand : d.whiteHPort;
       window.__pfTest.play.sheetTab("display");
-      const tight = document.querySelector('#play-keys input[value="tight"]');
+      const tight = document.querySelector('#play-keys input[value="keys"]');
       tight.checked = true;
       tight.dispatchEvent(new Event("change", { bubbles: true }));
+      document.getElementById("play-range-left-inc").click();
       window.__pfTest.color.set("blue", true);
       const h = document.getElementById("play-white-h");
       const b = document.getElementById("play-black-len");
@@ -4148,6 +4149,8 @@ try {
       return {
         dirty,
         mode: window.__pfTest.play.keysMode(),
+        pref: window.__pfTest.play.keysPref(),
+        steps: [document.getElementById("play-range-left-out").textContent, document.getElementById("play-range-right-out").textContent].join("/"),
         radio: (document.querySelector('#play-keys input[name="play-keys"]:checked') || {}).value,
         keysSaved: localStorage.getItem("aplus.playkeys.v1"),
         color: window.__pfTest.color.id(),
@@ -4175,10 +4178,11 @@ try {
         }
       };
     });
-    check("play: Reset All restores Range, Color, and Dimensions in both orientations",
-      resetAllMap.dirty.mode === "tight" && resetAllMap.dirty.color === "blue"
+    check("play: Reset All restores Range (Octaves 0 / 0), Color, and Dimensions in both orientations",
+      resetAllMap.dirty.mode === "keys" && resetAllMap.dirty.color === "blue"
         && Math.abs(resetAllMap.dirty.blackLen - 0.5) < 1e-9
-        && resetAllMap.mode === "octave" && resetAllMap.radio === "octave" && resetAllMap.keysSaved === "octave"
+        && resetAllMap.mode === "octaves" && resetAllMap.radio === "octaves" && resetAllMap.keysSaved === JSON.stringify({ mode: "octaves", left: 0, right: 0 })
+        && resetAllMap.pref.left === 0 && resetAllMap.pref.right === 0 && resetAllMap.steps === "0/0"
         && resetAllMap.color === "amber" && resetAllMap.colorSaved === "amber"
         && resetAllMap.colorOut === "Amber" && resetAllMap.valuetext === "Amber"
         && resetAllMap.meta === "#14110e" && resetAllMap.data === "amber"
@@ -4716,11 +4720,32 @@ try {
         rightAligned: Math.abs(last.right - tr.right) <= 1,
         oneRow: labels.every((l) => Math.abs(mid(l.getBoundingClientRect()) - mid(last)) <= 1) && lr.bottom <= last.top };
     });
-    check("play: Range choice is a labelled group of five options in one row under the label, aligned with the sheet, Octave by default",
-      keysRow.legend === "Range" && keysRow.values.join(",") === "tight,plus,groups,coctave,octave"
-        && keysRow.names.join(",") === "Tight,Plus One,Groups,C Octave,Octave" && keysRow.checked.join(",") === "octave"
+    const stepsRow = await p.evaluate(() => {
+      const fs = document.getElementById("play-keys"), row = document.getElementById("play-range-steps");
+      const modes = fs.querySelector(".play-keys-modes").getBoundingClientRect(), rr = row.getBoundingClientRect();
+      const groups = [...row.querySelectorAll(".play-range-step")];
+      const mid = (r) => (r.top + r.bottom) / 2;
+      const btns = [...row.querySelectorAll("button")];
+      return { inFieldset: row.parentElement === fs, below: rr.top >= modes.bottom - 1,
+        groups: groups.length, order: [...row.children].flatMap((g) => [...g.children].map((e) => e.tagName === "SPAN" ? e.textContent.trim() : e.tagName === "OUTPUT" ? e.textContent.trim() : e.textContent.trim())).join(" "),
+        oneRow: groups.length === 2 && Math.abs(mid(groups[0].getBoundingClientRect()) - mid(groups[1].getBoundingClientRect())) <= 1,
+        sideBySide: groups.length === 2 && groups[0].getBoundingClientRect().right <= groups[1].getBoundingClientRect().left + 1,
+        inside: rr.left >= fs.getBoundingClientRect().left - 1 && rr.right <= fs.getBoundingClientRect().right + 1,
+        labels: btns.map((b) => b.getAttribute("aria-label")).join("|"),
+        disabled: btns.map((b) => b.disabled ? 1 : 0).join(""),
+        outs: [...row.querySelectorAll("output")].map((o) => o.textContent.trim()).join("/") };
+    });
+    check("play: Range choice is a labelled group of three options (Keys, Groups, Octaves) in one row under the label, aligned with the sheet, Octaves by default",
+      keysRow.legend === "Range" && keysRow.values.join(",") === "keys,groups,octaves"
+        && keysRow.names.join(",") === "Keys,Groups,Octaves" && keysRow.checked.join(",") === "octaves"
         && keysRow.sameName && keysRow.leftAligned && keysRow.rightAligned && keysRow.oneRow,
       JSON.stringify(keysRow));
+    check("play: Range has Left and Right steppers side by side under the pills, labelled, showing 0 / 0 with both minus buttons disabled",
+      stepsRow.inFieldset && stepsRow.below && stepsRow.groups === 2 && stepsRow.order === "Left − 0 + Right − 0 +"
+        && stepsRow.oneRow && stepsRow.sideBySide && stepsRow.inside
+        && stepsRow.labels === "Decrease left range|Increase left range|Decrease right range|Increase right range"
+        && stepsRow.disabled === "1010" && stepsRow.outs === "0/0",
+      JSON.stringify(stepsRow));
     await showPlaySheetTab("test");
     const fsState = () => p.evaluate(() => {
       const b = document.getElementById("play-fullscreen"), r = b.getBoundingClientRect();
@@ -4751,8 +4776,9 @@ try {
       JSON.stringify({ fs0, fs1, fs2 }));
     check("play: the play area runs edge to edge and the keys fill its width (4px inset kept)", fs0.edgeToEdge && fs0.keysFull && fs2.edgeToEdge, JSON.stringify(fs0));
     const keysUnit = await p.evaluate(() => {
-      const f = (lo, hi, m) => { const r = window.__pfTest.play.keysRange(lo, hi, m); return r.low + "-" + r.high; };
-      const all = (lo, hi) => ["octave", "coctave", "tight", "plus", "groups"].map((m) => f(lo, hi, m)).join(" ");
+      const K = window.__pfTest.play.keysRange;
+      const f = (lo, hi, m, l, r) => { const x = K(lo, hi, m, l, r); return x.low + "-" + x.high; };
+      const all = (lo, hi) => ["keys", "groups", "octaves"].map((m) => f(lo, hi, m)).join(" ");
       return {
         maryRh: all(60, 67),        // C4-G4
         blackEnds: all(61, 66),     // C#4-F#4
@@ -4760,19 +4786,37 @@ try {
         twoKeys: all(64, 65),       // E4-F4
         wide: all(59, 72),          // B3-C5
         bassFull: all(48, 69),      // C3-A4
-        edges: ["octave", "coctave", "tight", "plus", "groups"].map((m) => window.__pfTest.play.keysRange(60, 67, m).edges).join(","),
-        cOct: f(60, 60, "coctave") + " " + f(60, 72, "coctave") + " " + f(59, 73, "coctave") // single C, exact C-C, past both Cs
+        edges: ["keys", "groups", "octaves"].map((m) => K(60, 67, m).edges).join(","),
+        cOct: f(60, 60, "octaves") + " " + f(60, 72, "octaves") + " " + f(59, 73, "octaves"), // single C, exact C-C, past both Cs
+        keysL: [1, 2, 3].map((n) => f(60, 67, "keys", n, 0)).join(" "),
+        keysR: [1, 2, 3].map((n) => f(60, 67, "keys", 0, n)).join(" "),
+        keysBlackL: f(64, 67, "keys", 1, 0) + " " + f(60, 65, "keys", 0, 1),
+        groupsL: [1, 2, 3].map((n) => f(60, 67, "groups", n, 0)).join(" "),
+        groupsR: [1, 2, 3].map((n) => f(60, 67, "groups", 0, n)).join(" "),
+        octL: [1, 2].map((n) => f(60, 67, "octaves", n, 0)).join(" "),
+        octR: [1, 2].map((n) => f(60, 67, "octaves", 0, n)).join(" "),
+        both: f(60, 67, "keys", 2, 1) + " " + f(60, 67, "groups", 1, 2) + " " + f(60, 67, "octaves", 1, 1),
+        bounds: f(0, 4, "keys", 3, 0) + " " + f(0, 4, "groups", 3, 0) + " " + f(0, 4, "octaves", 3, 0)
+          + " " + f(108, 120, "octaves", 0, 3) + " " + f(113, 119, "groups", 0, 3) + " " + f(120, 127, "keys", 0, 3)
       };
     });
-    check("play: Keys ranges: C octave runs C to C (both included, at least an octave) with no half key past the top C, tight covers the notes, plus one adds a white key past each end, groups take whole C-E / F-B groups",
-      keysUnit.maryRh === "57-71 60-72 60-67 59-69 60-71"
-        && keysUnit.blackEnds === "57-71 60-72 60-67 59-69 60-71"
-        && keysUnit.blackEnds2 === "60-74 60-72 62-71 60-72 60-71"
-        && keysUnit.twoKeys === "59-71 60-72 64-65 62-67 60-71"
-        && keysUnit.wide === "59-72 48-72 59-72 57-74 53-76"
-        && keysUnit.bassFull === "48-69 48-72 48-69 47-71 48-71"
+    check("play: Range bases at 0 / 0: Keys covers the notes' white keys, Groups takes whole C-E / F-B groups, Octaves runs C to C (both included, at least an octave)",
+      keysUnit.maryRh === "60-67 60-71 60-72"
+        && keysUnit.blackEnds === "60-67 60-71 60-72"
+        && keysUnit.blackEnds2 === "62-71 60-71 60-72"
+        && keysUnit.twoKeys === "64-65 60-71 60-72"
+        && keysUnit.wide === "59-72 53-76 48-72"
+        && keysUnit.bassFull === "48-69 48-71 48-72"
         && keysUnit.cOct === "60-72 60-72 48-84"
-        && keysUnit.edges === "true,false,true,true,false",
+        && keysUnit.edges === "true,false,false",
+      JSON.stringify(keysUnit));
+    check("play: Range Left and Right increments step independently by white key, group, or octave, and stop at the keyboard ends",
+      keysUnit.keysL === "59-67 57-67 55-67" && keysUnit.keysR === "60-69 60-71 60-72"
+        && keysUnit.keysBlackL === "62-67 60-67"
+        && keysUnit.groupsL === "53-71 48-71 41-71" && keysUnit.groupsR === "60-76 60-83 60-88"
+        && keysUnit.octL === "48-72 36-72" && keysUnit.octR === "60-84 60-96"
+        && keysUnit.both === "57-69 53-83 48-84"
+        && keysUnit.bounds === "0-4 0-4 0-12 108-120 113-124 120-127",
       JSON.stringify(keysUnit));
     check("play: tempo slider has a visible Tempo label on its row, aligned with the sheet, and keeps the % readout",
       tempoLabel.text === "Tempo" && tempoLabel.forId === "play-tempo" && tempoLabel.visible && tempoLabel.sameRow
@@ -4841,9 +4885,9 @@ try {
           && info.hi - info.lo >= 12,
         JSON.stringify(info));
     }
-    // Mary RH is C4–G4 (span 7); the default Octave choice pads to an octave and snaps to white keys → A3–B4.
-    checkPlayRange("play: Mary right-hand keyboard matches the padded song range and lanes align",
-      57, 71, 15, await playKeyboardFit());
+    // Mary RH is C4–G4 (span 7); the default Octaves choice runs C4 to C5.
+    checkPlayRange("play: Mary right-hand keyboard matches the default Octaves range and lanes align",
+      60, 72, 13, await playKeyboardFit());
 
     await p.evaluate(() => { const t = document.getElementById("play-tempo"); t.value = 150; t.dispatchEvent(new Event("input")); });
     const areaBeforeStart = await playAreaBox();
@@ -4934,28 +4978,28 @@ try {
       JSON.stringify(st.stepNotes[0]));
     // Mary full/roots are already C3–G4, more than an octave, snapped to white keys.
     checkPlayRange("play: Mary full keyboard matches the song range and lanes align",
-      48, 67, 20, await playKeyboardFit());
+      48, 72, 25, await playKeyboardFit());
 
     await selectPlaySong("over-in-the-meadow");
     await p.waitForFunction(() => window.__pfTest.play.state().song === "over-in-the-meadow" &&
       window.__pfTest.play.state().rung === "rh" && window.__pfTest.play.state().steps > 0, { timeout: 8000 });
     await p.waitForFunction(() => {
       const notes = [...document.querySelectorAll("#keyboard .key")].map((k) => +k.dataset.note);
-      return notes.length > 0 && Math.min(...notes) === 59 && Math.max(...notes) === 71;
+      return notes.length > 0 && Math.min(...notes) === 60 && Math.max(...notes) === 72;
     }, { timeout: 8000 });
-    // Meadow RH is C4–A4 (span 9); pad to an octave and snap to white keys → B3–B4.
-    checkPlayRange("play: Meadow right-hand keyboard matches the padded song range and lanes align",
-      59, 71, 13, await playKeyboardFit());
+    // Meadow RH is B3–B4; the default Octaves choice runs C4 to C5.
+    checkPlayRange("play: Meadow right-hand keyboard matches the default Octaves range and lanes align",
+      60, 72, 13, await playKeyboardFit());
     await p.select("#play-rung", "full");
     await p.waitForFunction(() => window.__pfTest.play.state().rung === "full" &&
       window.__pfTest.play.state().song === "over-in-the-meadow", { timeout: 8000 });
     await p.waitForFunction(() => {
       const notes = [...document.querySelectorAll("#keyboard .key")].map((k) => +k.dataset.note);
-      return notes.length > 0 && Math.min(...notes) === 48 && Math.max(...notes) === 69;
+      return notes.length > 0 && Math.min(...notes) === 48 && Math.max(...notes) === 72;
     }, { timeout: 8000 });
-    // Meadow full/roots are already C3–A4.
-    checkPlayRange("play: Meadow full keyboard matches the song range and lanes align",
-      48, 69, 22, await playKeyboardFit());
+    // Meadow full/roots are C3–A4; the default Octaves choice runs C3 to C5.
+    checkPlayRange("play: Meadow full keyboard matches the default Octaves range and lanes align",
+      48, 72, 25, await playKeyboardFit());
 
     for (const [w, h] of [[915, 412], [412, 915]]) {
       await p.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -5076,7 +5120,7 @@ try {
       await p.waitForFunction(() => !window.__pfTest.play.state().playing && !document.getElementById("play-sheet").hidden, { timeout: 8000 });
       await p.evaluate(() => window.__pfTest.play.sheetTab("music"));
     }
-    for (const [song, rung, lo, hi] of [["mary-had-a-little-lamb", "rh", 57, 71], ["over-in-the-meadow", "full", 48, 69]]) {
+    for (const [song, rung, lo, hi] of [["mary-had-a-little-lamb", "rh", 60, 72], ["over-in-the-meadow", "full", 48, 72]]) {
       await pauseToSheet();
       await selectPlaySong(song);
       await p.waitForFunction((s) => window.__pfTest.play.state().song === s && window.__pfTest.play.state().steps > 0, { timeout: 8000 }, song);
@@ -5190,7 +5234,9 @@ try {
       for (const rung of ["rh", "roots", "full"]) {
         await pauseToSheet();
         if (await p.evaluate(() => window.__pfTest.play.state().rung) !== rung) await p.select("#play-rung", rung);
-        const [lo, hi] = ranges[rung];
+        const [pLo, pHi] = ranges[rung];
+        // Default Octaves: the C at or below the part's lowest note to the C at or above its highest.
+        const lo = pLo - pLo % 12, hi = Math.max(lo + 12, pHi + (12 - pHi % 12) % 12);
         await p.waitForFunction((r, lo, hi) => {
           const n = [...document.querySelectorAll("#keyboard .key")].map((k) => +k.dataset.note);
           return window.__pfTest.play.state().rung === r && Math.min(...n) === lo && Math.max(...n) === hi;
@@ -5202,8 +5248,8 @@ try {
           return { keys: keys.length, lo: Math.min(...keys), hi: Math.max(...keys), pLo: Math.min(...played), pHi: Math.max(...played),
             rangeLow: st.rangeLow, rangeHigh: st.rangeHigh };
         });
-        check("play: " + song + " " + rung + " shows exactly the part's keys (" + lo + "-" + hi + ")",
-          kr.lo === lo && kr.hi === hi && kr.keys === hi - lo + 1 && kr.pLo === lo && kr.pHi === hi
+        check("play: " + song + " " + rung + " shows the part's keys (" + pLo + "-" + pHi + ") in the default Octaves range (" + lo + "-" + hi + ")",
+          kr.lo === lo && kr.hi === hi && kr.keys === hi - lo + 1 && kr.pLo === pLo && kr.pHi === pHi
             && kr.rangeLow === lo && kr.rangeHigh === hi, JSON.stringify(kr));
       }
       await pauseToSheet();
@@ -5241,11 +5287,30 @@ try {
     if (await p.evaluate(() => window.__pfTest.play.state().rung) !== "rh") await p.select("#play-rung", "rh");
     await p.waitForFunction(() => window.__pfTest.play.state().rung === "rh", { timeout: 8000 });
 
-    // Keys choice on Mary RH (C4-G4): each mode's range, edge silhouettes, full width, key height and saving.
-    for (const [mode, lo, hi, silL, silR] of [["tight", 60, 67, null, 68], ["plus", 59, 69, 58, 70], ["groups", 60, 71, null, null], ["octave", 57, 71, 56, null], ["coctave", 60, 72, null, null]]) {
-      await pauseToSheet();
+    // Range on Mary RH (C4-G4): each mode and its Left / Right increments, edge silhouettes, full width, key height and saving.
+    const rangeState = () => p.evaluate(() => {
+      const st = window.__pfTest.play.state();
+      return { mode: window.__pfTest.play.keysMode(), pref: window.__pfTest.play.keysPref(), saved: localStorage.getItem("aplus.playkeys.v1"),
+        rangeLow: st.rangeLow, rangeHigh: st.rangeHigh,
+        outs: document.getElementById("play-range-left-out").textContent + "/" + document.getElementById("play-range-right-out").textContent,
+        disabled: ["left-dec", "left-inc", "right-dec", "right-inc"].map((id) => document.getElementById("play-range-" + id).disabled ? 1 : 0).join("") };
+    });
+    const pickRangeMode = async (mode) => {
       await showPlaySheetTab("display");
+      // Re-picking the same pill fires no change, so go via another pill to start from 0 / 0.
+      if (await p.evaluate(() => window.__pfTest.play.keysMode()) === mode) await p.click('#play-keys input[value="' + (mode === "keys" ? "groups" : "keys") + '"]');
       await p.click('#play-keys input[value="' + mode + '"]');
+    };
+    const stepRange = async (side, n) => { for (let i = 0; i < n; i++) await p.click("#play-range-" + side + "-inc"); };
+    for (const [mode, left, right, lo, hi, silL, silR] of [
+      ["keys", 0, 0, 60, 67, null, 68], ["keys", 1, 1, 59, 69, 58, 70], ["keys", 2, 0, 57, 67, 56, 68], ["keys", 0, 3, 60, 72, null, 73],
+      ["groups", 0, 0, 60, 71, null, null], ["groups", 1, 0, 53, 71, null, null], ["groups", 0, 2, 60, 83, null, null],
+      ["octaves", 0, 0, 60, 72, null, null], ["octaves", 1, 0, 48, 72, null, null], ["octaves", 0, 1, 60, 84, null, null]
+    ]) {
+      await pauseToSheet();
+      await pickRangeMode(mode);
+      await stepRange("left", left);
+      await stepRange("right", right);
       await p.waitForFunction((lo, hi) => {
         const n = [...document.querySelectorAll("#keyboard .key")].map((k) => +k.dataset.note);
         return Math.min(...n) === lo && Math.max(...n) === hi;
@@ -5276,20 +5341,74 @@ try {
         const bw = blackFront;
         const st = window.__pfTest.play.state(), kh = window.__pfTest.play.keyHeight();
         const keys = kb.querySelectorAll(".key").length;
-        return { mode: window.__pfTest.play.keysMode(), saved: localStorage.getItem("aplus.playkeys.v1"), keys, rangeLow: st.rangeLow, rangeHigh: st.rangeHigh,
+        return { mode: window.__pfTest.play.keysMode(), pref: window.__pfTest.play.keysPref(), saved: localStorage.getItem("aplus.playkeys.v1"), keys, rangeLow: st.rangeLow, rangeHigh: st.rangeHigh,
           sil, blackW: bw, kbW: Math.round(kbr.width), fillW: Math.round(sc.getBoundingClientRect().width - 8), tilt: st.tilt,
           keyH: Math.round(kh.now), shownH: Math.round(innerHeight - kbr.top - 7), playing: st.playing };
       });
       const wantSil = [silL != null ? silL + "L" : null, silR != null ? silR + "R" : null].filter(Boolean).join(",");
-      check("play: Keys " + mode + " on Mary RH shows " + lo + "-" + hi + " with edge half keys [" + wantSil + "] colored like the black keys, full width, key height kept, saved",
-        km.mode === mode && km.saved === mode && km.keys === hi - lo + 1 && km.rangeLow === lo && km.rangeHigh === hi
+      const label = mode + " " + left + "/" + right;
+      check("play: Range " + label + " on Mary RH shows " + lo + "-" + hi + " with edge half keys [" + wantSil + "] colored like the black keys, full width, key height kept, saved",
+        km.mode === mode && km.pref.left === left && km.pref.right === right && km.saved === JSON.stringify({ mode, left, right })
+          && km.keys === hi - lo + 1 && km.rangeLow === lo && km.rangeHigh === hi
           && km.sil.map((x) => x.note + x.side).join(",") === wantSil
           && km.sil.every((x) => x.hidden === "true" && x.inside && x.look && Math.abs(x.w - km.blackW / 2) <= 1)
           && km.kbW >= km.fillW - 1 && Math.abs(km.shownH - km.keyH) <= 2 && km.playing,
         JSON.stringify(km));
     }
+
+    // Stepper buttons: minus steps back, switching mode resets to 0 / 0, caps disable plus.
+    await pauseToSheet();
+    await pickRangeMode("keys");
+    await stepRange("left", 2);
+    await stepRange("right", 1);
+    const st1 = await rangeState();
+    await p.click("#play-range-left-dec");
+    await p.click("#play-range-right-dec");
+    const st2 = await rangeState();
+    await stepRange("right", 1);
+    await p.click('#play-keys input[value="octaves"]');
+    const st3 = await rangeState();
+    await stepRange("left", 3);
+    await stepRange("right", 3);
+    const st4 = await rangeState();
+    await pickRangeMode("groups");
+    await stepRange("left", 6);
+    const st5 = await rangeState();
+    await pickRangeMode("keys");
+    await stepRange("left", 14);
+    const st6 = await rangeState();
+    check("play: Range steppers step back with minus, switching Keys / Groups / Octaves resets to 0 / 0, and plus disables at each mode's cap",
+      st1.outs === "2/1" && st1.rangeLow === 57 && st1.rangeHigh === 69 && st1.disabled === "0000"
+        && st2.outs === "1/0" && st2.rangeLow === 59 && st2.rangeHigh === 67 && st2.disabled === "0010"
+        && st3.mode === "octaves" && st3.outs === "0/0" && st3.rangeLow === 60 && st3.rangeHigh === 72 && st3.disabled === "1010"
+        && st4.outs === "3/3" && st4.rangeLow === 24 && st4.rangeHigh === 108 && st4.disabled === "0101"
+        && st5.outs === "6/0" && st5.disabled === "0110"
+        && st6.outs === "14/0" && st6.disabled === "0110",
+      JSON.stringify({ st1, st2, st3, st4, st5, st6 }));
+
+    // Older saved choices migrate; corrupt or missing values fall back to Octaves 0 / 0.
+    const migrated = {};
+    for (const [raw, want] of [["tight", "keys 0/0"], ["plus", "keys 1/1"], ["groups", "groups 0/0"], ["coctave", "octaves 0/0"], ["octave", "octaves 0/0"],
+      ["{bad json", "octaves 0/0"], ['{"mode":"wide","left":2}', "octaves 0/0"], [null, "octaves 0/0"],
+      ['{"mode":"keys","left":2,"right":1}', "keys 2/1"]]) {
+      await p.evaluate((raw) => { if (raw == null) localStorage.removeItem("aplus.playkeys.v1"); else localStorage.setItem("aplus.playkeys.v1", raw); }, raw);
+      await p.reload({ waitUntil: "networkidle0" });
+      await p.waitForFunction(() => window.__pfTest && window.__pfTest.play && window.__pfTest.play.state().steps > 0, { timeout: 8000 });
+      await showPlaySheetTab("display");
+      const m = await rangeState();
+      const radio = await p.evaluate(() => (document.querySelector('#play-keys input[name="play-keys"]:checked') || {}).value);
+      migrated[String(raw)] = m.mode + " " + m.outs + (radio === m.mode ? "" : " radio=" + radio) + " range " + m.rangeLow + "-" + m.rangeHigh;
+    }
+    check("play: saved Range migrates old Tight, Plus One, Groups, C Octave and Octave choices, and falls back to Octaves 0 / 0",
+      migrated.tight === "keys 0/0 range 60-67" && migrated.plus === "keys 1/1 range 59-69" && migrated.groups === "groups 0/0 range 60-71"
+        && migrated.coctave === "octaves 0/0 range 60-72" && migrated.octave === "octaves 0/0 range 60-72"
+        && migrated["{bad json"] === "octaves 0/0 range 60-72" && migrated['{"mode":"wide","left":2}'] === "octaves 0/0 range 60-72"
+        && migrated.null === "octaves 0/0 range 60-72" && migrated['{"mode":"keys","left":2,"right":1}'] === "keys 2/1 range 57-69",
+      JSON.stringify(migrated));
     await pauseToSheet();
     await p.evaluate(() => localStorage.removeItem("aplus.playkeys.v1"));
+    await p.reload({ waitUntil: "networkidle0" });
+    await p.waitForFunction(() => window.__pfTest && window.__pfTest.play && window.__pfTest.play.state().steps > 0, { timeout: 8000 });
 
     // Tilted keys and straight lanes: notes land on the keys' top edge.
     await pauseToSheet();

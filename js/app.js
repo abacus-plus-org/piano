@@ -4361,7 +4361,8 @@
     var r = displayedRange();
     var mode = (play && typeof playKeysMode === "function") ? playKeysMode() : "";
     var w = els.kbScroll ? els.kbScroll.clientWidth : 0;
-    return [r.low, r.high, mode, Math.round(w), Math.round(window.innerHeight || 0)].join("|");
+    var pref = (play && typeof playKeysPref === "function") ? playKeysPref() : { left: 0, right: 0 };
+    return [r.low, r.high, mode, pref.left, pref.right, Math.round(w), Math.round(window.innerHeight || 0)].join("|");
   }
   function rebuildKeyboard() {
     if (building || playLayoutLock || playAdjusting) return;
@@ -4806,47 +4807,90 @@
     return { ppq: ppq, bpm: 60000000 / tempo, beatsPerBar: bpb, notes: raw };
   }
 
-  // Play "Keys" choices for a part whose notes run lo..hi (MIDI). Ends are always white keys.
-  //   tight:  the white keys that cover every note (a black end note takes its outer white neighbour);
-  //   plus:   one more white key on each side (past the adjacent black key, if any);
-  //   groups: whole C-D-E and F-G-A-B groups holding any note (black keys count toward their group).
-  // "octave" (the default, songKeyboardRange) pads to at least an octave.
-  // Octave, Tight and Plus one draw a black key just outside either end as a half silhouette (see buildKeyboard);
-  // Groups ends on whatever it ends on, and C octave ends on a clean C with no C# past it.
-  function playKeyEdges(mode) { return mode === "octave" || mode === "tight" || mode === "plus"; }
-  function playKeyRange(lo, hi, mode) {
-    var low = snapLow(lo), high = snapHigh(hi);
-    if (mode === "coctave") {
-      // The C at or below the lowest note to the C at or above the highest, at least one octave.
-      low = lo - lo % 12;
-      high = Math.max(low + 12, hi + (12 - hi % 12) % 12);
-    } else if (mode === "plus") {
-      low = snapLow(low - 1);
-      high = snapHigh(high + 1);
+  // Play "Range" choices for a part whose notes run lo..hi (MIDI), plus Left / Right increments.
+  //   keys:    base = the white keys that cover every note (old Tight); each +1 steps one white key further out.
+  //   groups:  base = whole C-D-E and F-G-A-B groups holding any note; each +1 steps one group further out.
+  //   octaves: base = the C at or below the lowest note to the C at or above the highest, at least one octave
+  //            (old C Octave); each +1 steps one octave further out.
+  // Keys draws a black key just outside either end as a half silhouette (see buildKeyboard);
+  // Groups ends on group boundaries and Octaves on a clean C, with no half key past either end.
+  function playKeyEdges(mode) { return mode === "keys"; }
+  function playKeyRange(lo, hi, mode, left, right) {
+    var low, high, i;
+    left = Math.max(0, left | 0);
+    right = Math.max(0, right | 0);
+    if (mode === "keys") {
+      low = snapLow(lo);
+      high = snapHigh(hi);
+      for (i = 0; i < left && low > 0; i++) low = snapLow(low - 1);
+      for (i = 0; i < right && high < 127; i++) high = snapHigh(high + 1);
     } else if (mode === "groups") {
       var pl = lo % 12, ph = hi % 12;
       low = lo - pl + (pl >= 5 ? 5 : 0);
       high = hi - ph + (ph >= 5 ? 11 : 4);
+      for (i = 0; i < left; i++) {
+        var nl = low % 12 === 5 ? low - 5 : low - 7;
+        if (nl < 0) break;
+        low = nl;
+      }
+      for (i = 0; i < right; i++) {
+        var nh = high % 12 === 4 ? high + 7 : high + 5;
+        if (nh > 127) break;
+        high = nh;
+      }
+    } else {
+      mode = "octaves";
+      low = lo - lo % 12;
+      high = Math.max(low + 12, hi + (12 - hi % 12) % 12);
+      for (i = 0; i < left && low - 12 >= 0; i++) low -= 12;
+      for (i = 0; i < right && high + 12 <= 120; i++) high += 12;
     }
     return { low: Math.max(0, low), high: Math.min(127, high), edges: playKeyEdges(mode) };
   }
   var PLAY_KEYS_STORE_KEY = "aplus.playkeys.v1";
-  var PLAY_KEYS_MODES = ["octave", "coctave", "tight", "plus", "groups"];
-  function playKeysMode() {
-    try { var m = localStorage.getItem(PLAY_KEYS_STORE_KEY); return PLAY_KEYS_MODES.indexOf(m) >= 0 ? m : "octave"; }
-    catch (e) { return "octave"; }
+  var PLAY_KEYS_MODES = ["keys", "groups", "octaves"];
+  var PLAY_KEYS_MAX = { keys: 14, groups: 6, octaves: 3 };
+  var PLAY_KEYS_OLD = { tight: ["keys", 0, 0], plus: ["keys", 1, 1], groups: ["groups", 0, 0], coctave: ["octaves", 0, 0], octave: ["octaves", 0, 0] };
+  function playKeysDefault() { return { mode: "octaves", left: 0, right: 0 }; }
+  function playKeysClean(mode, left, right) {
+    if (PLAY_KEYS_MODES.indexOf(mode) < 0) return playKeysDefault();
+    var max = PLAY_KEYS_MAX[mode];
+    left = Math.round(+left); right = Math.round(+right);
+    if (!isFinite(left)) left = 0;
+    if (!isFinite(right)) right = 0;
+    return { mode: mode, left: Math.max(0, Math.min(max, left)), right: Math.max(0, Math.min(max, right)) };
   }
+  // Stored as JSON { mode, left, right }; older plain-string choices migrate.
+  function playKeysPref() {
+    var raw;
+    try { raw = localStorage.getItem(PLAY_KEYS_STORE_KEY); } catch (e) { return playKeysDefault(); }
+    if (raw == null) return playKeysDefault();
+    if (Object.prototype.hasOwnProperty.call(PLAY_KEYS_OLD, raw)) {
+      var o = PLAY_KEYS_OLD[raw];
+      return { mode: o[0], left: o[1], right: o[2] };
+    }
+    try {
+      var j = JSON.parse(raw);
+      if (j && typeof j === "object") return playKeysClean(j.mode, j.left, j.right);
+    } catch (e) {}
+    return playKeysDefault();
+  }
+  function savePlayKeysPref(pref) {
+    try { localStorage.setItem(PLAY_KEYS_STORE_KEY, JSON.stringify(pref)); } catch (e) {}
+  }
+  function playKeysMode() { return playKeysPref().mode; }
   function applyPlayRange() {
-    var r = play.midi ? songKeyboardRange(play.midi.notes, playKeysMode()) : null;
+    var pref = playKeysPref();
+    var r = play.midi ? songKeyboardRange(play.midi.notes, pref.mode, pref.left, pref.right) : null;
     play.rangeLow = r ? r.low : null;
     play.rangeHigh = r ? r.high : null;
+    if (typeof syncPlayKeysUI === "function") syncPlayKeysUI();
     if (document.body.classList.contains("mode-play")) rebuildKeyboard();
   }
 
   // Notes that start together form one step; wait mode holds at each step until all its keys are pressed.
-  // Lowest–highest notes of the current rung, snapped to white keys and
-  // padded to at least an octave so a short phrase doesn't make giant keys.
-  function songKeyboardRange(notes, mode) {
+  // Lowest–highest notes of the current rung, turned into the chosen Range (Keys, Groups or Octaves).
+  function songKeyboardRange(notes, mode, left, right) {
     if (!notes || !notes.length) return null;
     var lo = Infinity, hi = -Infinity, i, n;
     for (i = 0; i < notes.length; i++) {
@@ -4854,20 +4898,7 @@
       if (n < lo) lo = n;
       if (n > hi) hi = n;
     }
-    if (mode && mode !== "octave") return playKeyRange(lo, hi, mode);
-    lo = snapLow(Math.max(0, lo));
-    hi = snapHigh(Math.min(127, hi));
-    if (hi - lo < 12) {
-      var need = 12 - (hi - lo);
-      var down = Math.floor(need / 2);
-      lo = snapLow(Math.max(0, lo - down));
-      hi = snapHigh(Math.min(127, hi + (need - down)));
-      while (hi - lo < 12 && (lo > 0 || hi < 127)) {
-        if (lo > 0) lo = snapLow(lo - 1);
-        if (hi - lo < 12 && hi < 127) hi = snapHigh(hi + 1);
-      }
-    }
-    return { low: lo, high: hi, edges: true };
+    return playKeyRange(lo, hi, mode, left, right);
   }
 
   function buildSteps(notes) {
@@ -5818,16 +5849,57 @@
     try { localStorage.setItem(PLAY_WAIT_STORE_KEY, play.wait ? "wait" : "real"); } catch (e) {}
   });
 
+  function syncPlayKeysUI() {
+    var pref = playKeysPref();
+    if (pe.keys) {
+      Array.prototype.forEach.call(pe.keys.querySelectorAll('input[name="play-keys"]'), function (r) {
+        r.checked = r.value === pref.mode;
+      });
+    }
+    var notes = play.midi && play.midi.notes;
+    ["left", "right"].forEach(function (side) {
+      var dec = document.getElementById("play-range-" + side + "-dec");
+      var inc = document.getElementById("play-range-" + side + "-inc");
+      var out = document.getElementById("play-range-" + side + "-out");
+      var v = pref[side];
+      if (out) out.textContent = String(v);
+      if (dec) dec.disabled = v <= 0;
+      if (inc) {
+        var stop = v >= PLAY_KEYS_MAX[pref.mode];
+        if (!stop && notes && notes.length) {
+          var now = songKeyboardRange(notes, pref.mode, pref.left, pref.right);
+          var next = songKeyboardRange(notes, pref.mode, pref.left + (side === "left" ? 1 : 0), pref.right + (side === "right" ? 1 : 0));
+          stop = now.low === next.low && now.high === next.high;
+        }
+        inc.disabled = stop;
+      }
+    });
+  }
+  function setPlayKeysPref(pref) {
+    savePlayKeysPref(playKeysClean(pref.mode, pref.left, pref.right));
+    syncPlayKeysUI();
+    applyPlayRange();
+  }
   if (pe.keys) {
-    var keysMode = playKeysMode();
     Array.prototype.forEach.call(pe.keys.querySelectorAll('input[name="play-keys"]'), function (r) {
-      r.checked = r.value === keysMode;
       r.addEventListener("change", function () {
         if (!r.checked) return;
-        try { localStorage.setItem(PLAY_KEYS_STORE_KEY, r.value); } catch (e) {}
-        applyPlayRange();
+        // Switching Keys / Groups / Octaves starts again from 0 / 0.
+        setPlayKeysPref({ mode: r.value, left: 0, right: 0 });
       });
     });
+    ["left", "right"].forEach(function (side) {
+      [["dec", -1], ["inc", 1]].forEach(function (d) {
+        var b = document.getElementById("play-range-" + side + "-" + d[0]);
+        if (!b) return;
+        b.addEventListener("click", function () {
+          var pref = playKeysPref();
+          pref[side] += d[1];
+          setPlayKeysPref(pref);
+        });
+      });
+    });
+    syncPlayKeysUI();
   }
   function syncKeyPropSliders() {
     var land = !!(playKeyH && playKeyH.land);
@@ -5962,16 +6034,6 @@
     syncKeyPropSliders();
     if (document.body.classList.contains("mode-play")) apply2dKeyProps();
   }
-  function setPlayKeysMode(mode) {
-    if (PLAY_KEYS_MODES.indexOf(mode) < 0) mode = "octave";
-    try { localStorage.setItem(PLAY_KEYS_STORE_KEY, mode); } catch (e) {}
-    if (pe.keys) {
-      Array.prototype.forEach.call(pe.keys.querySelectorAll('input[name="play-keys"]'), function (r) {
-        r.checked = r.value === mode;
-      });
-    }
-    applyPlayRange();
-  }
   function atSongStart() {
     return !play.playing && play.step === 0 && play.beat <= -effectiveLeadInBeats();
   }
@@ -6009,7 +6071,7 @@
   }
 
   function resetDisplayAll() {
-    setPlayKeysMode("octave");
+    setPlayKeysPref(playKeysDefault());
     setColor(COLOR_DEFAULT, true);
     resetKeyPropsAllOrientations();
     var atStart = atSongStart();
@@ -6362,8 +6424,9 @@
       },
       parse: function (buf) { return parseMidi(buf); },
       keyFit: function (w, n, h) { return playKeyFit(w, n, h); },
-      keysRange: function (lo, hi, mode) { return songKeyboardRange([{ note: lo }, { note: hi }], mode); },
+      keysRange: function (lo, hi, mode, left, right) { return songKeyboardRange([{ note: lo }, { note: hi }], mode, left, right); },
       keysMode: function () { return playKeysMode(); },
+      keysPref: function () { return playKeysPref(); },
       keyRange: function (w, n, v) { return playKeyHeightRange(w, n, v); },
       keyHeight: function () { return { now: playKeyH.now, min: playKeyH.min, max: playKeyH.max, land: playKeyH.land, pad: playKeyH.pad }; },
       keyFace: function () { return { now: playFaceH.now, min: playFaceH.min, max: playFaceH.max, white: playFaceH.white, black: playFaceH.black }; },

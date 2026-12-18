@@ -1493,6 +1493,35 @@ body.mode-play .play-sheet:not([hidden]) {
 .play-keys-modes input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
 .play-keys-modes label:has(input:checked) { background: var(--accent); border-color: transparent; color: #1a120a; font-weight: 650; }
 .play-keys-modes label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Range: Left / Right steppers under Keys | Groups | Octaves. */
+.play-range-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  width: 100%;
+  margin-top: 2px;
+}
+.play-range-step { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.play-range-step-label { font-size: 0.86rem; color: var(--text); margin-right: 2px; }
+.play-sheet .play-range-step button {
+  flex: 0 0 auto;
+  width: 36px;
+  min-width: 36px;
+  min-height: 32px;
+  padding: 4px 0;
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.play-range-step button:disabled { opacity: 0.4; cursor: default; }
+.play-range-step output {
+  min-width: 2.5ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  font-size: 0.86rem;
+}
 .play-prop-row {
   display: flex;
   align-items: center;
