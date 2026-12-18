@@ -1,5 +1,8 @@
 /* A+Piano styles */
+/* Tinted: active pill toggles get a faint accent wash inside the colored outline. */
+html[data-pill-fill="tinted"] { --pill-active-bg: var(--accent-soft); }
 :root {
+  --pill-active-bg: var(--bg-elev);
   --bg: #14110e;
   --bg-elev: #1c1814;
   --surface: #241e19;
@@ -815,8 +818,9 @@ button.key.black.sustained:not(.held) {
   cursor: pointer;
 }
 .pane-switch [role="tab"][aria-selected="true"] {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--pill-active-bg, var(--bg-elev));
+  box-shadow: inset 0 0 0 2px var(--accent);
+  color: var(--text);
 }
 .pane-switch [role="tab"]:focus-visible {
   outline: 2px solid var(--accent);
@@ -1026,7 +1030,7 @@ button.key.black.sustained:not(.held) {
   font-weight: 650;
   line-height: 1.2;
 }
-.mode-switch [role="tab"][aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+.mode-switch [role="tab"][aria-selected="true"] { background: var(--pill-active-bg, var(--bg-elev)); box-shadow: inset 0 0 0 2px var(--accent); color: var(--text); }
 .mode-switch [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 539px) { h1 span { display: none; } }
 
@@ -1058,8 +1062,8 @@ body.mode-play .play-sheet .pane-switch [role="tab"] {
   font-weight: 650;
 }
 body.mode-play .play-sheet .pane-switch [role="tab"][aria-selected="true"] {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--pill-active-bg, var(--bg-elev));
+  color: var(--text);
 }
 #play-panel-music, #play-panel-test { min-height: 0; flex: 1 1 auto; }
 #play-panel-music .play-actions { margin-top: auto; flex-shrink: 0; }
@@ -1275,8 +1279,8 @@ body.mode-play .play-sheet:not([hidden]) {
   font-weight: 650;
 }
 .play-sheet .pane-switch [role="tab"][aria-selected="true"] {
-  background: var(--accent);
-  color: var(--accent-ink);
+  background: var(--pill-active-bg, var(--bg-elev));
+  color: var(--text);
 }
 .play-sheet-panel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 .play-sheet-panel[hidden] { display: none; }
@@ -1473,7 +1477,7 @@ body.mode-play .play-sheet:not([hidden]) {
   white-space: nowrap;
 }
 .play-keys input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
-.play-keys label:not(.play-prop-label):has(input:checked) { background: var(--accent); border-color: transparent; color: var(--accent-ink); font-weight: 650; }
+.play-keys label:not(.play-prop-label):has(input:checked) { background: var(--pill-active-bg, var(--bg-elev)); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); font-weight: 650; }
 .play-keys label:not(.play-prop-label):has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .play-keys-modes {
   display: flex;
@@ -1497,7 +1501,7 @@ body.mode-play .play-sheet:not([hidden]) {
   white-space: nowrap;
 }
 .play-keys-modes input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
-.play-keys-modes label:has(input:checked) { background: var(--accent); border-color: transparent; color: var(--accent-ink); font-weight: 650; }
+.play-keys-modes label:has(input:checked) { background: var(--pill-active-bg, var(--bg-elev)); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); font-weight: 650; }
 .play-keys-modes label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Range: Left / Right steppers under Keys | Groups | Octaves. */
 .play-range-steps {
@@ -1543,7 +1547,8 @@ body.mode-play .play-sheet:not([hidden]) {
 .play-color-row output { width: 5.5ch; }
 .play-beats-row output { width: 10ch; }
 #play-panel-display .play-unit { margin-top: 8px; }
-#play-panel-display .play-unit .play-keys-modes label { flex: 0 1 7em; }
+#play-panel-display .play-unit .play-keys-modes label, #play-pill-fill label { flex: 0 1 7em; }
+#play-pill-fill { width: 100%; margin-top: 2px; }
 /* Colors: Hue (rainbow), Saturation and Brightness (previews set from the current accent by the color script). */
 #play-hue, #play-sat, #play-bright {
   -webkit-appearance: none;

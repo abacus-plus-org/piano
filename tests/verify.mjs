@@ -3111,6 +3111,29 @@ try {
       let minAccentBg = 99, minInk = 99, worst = null;
       const inkSeen = new Set();
       const pill = document.querySelector('#play-keys input[value="octaves"]').closest("label");
+      const playBtn = document.getElementById("play-toggle");
+      // Composite a possibly translucent fill over the opaque color painted behind it.
+      const over = (top, under) => {
+        const T = hexToRgb(top), U = hexToRgb(under);
+        const m = /rgba\([^)]*,\s*([0-9.]+)\)/.exec(String(top || ""));
+        const a = m ? +m[1] : 1;
+        return T.map((v, i) => Math.round(v * a + U[i] * (1 - a)));
+      };
+      const rgbStr = (rgb) => "rgb(" + rgb.join(", ") + ")";
+      const behind = (el) => {
+        for (let n = el.parentElement; n; n = n.parentElement) {
+          const b = getComputedStyle(n).backgroundColor;
+          if (b && b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return rgbStr(over(b, bg));
+        }
+        return bg;
+      };
+      const pillContrast = () => {
+        const st = getComputedStyle(pill);
+        const fill = rgbStr(over(st.backgroundColor, behind(pill)));
+        return contrast(st.color, fill);
+      };
+      let minPillPlain = 99, minPillTinted = 99, minToggleInk = 99;
+      const fillBefore = C.fill();
       for (const c of combos) {
         C.set(c, true);
         const accent = cs("--accent"), ink = cs("--accent-ink");
@@ -3118,20 +3141,29 @@ try {
         const a = contrast(accent, bg), i = contrast(ink, accent);
         if (a < minAccentBg) { minAccentBg = a; worst = { c, accent, kind: "accent/bg" }; }
         if (i < minInk) { minInk = i; if (i < 4.5) worst = { c, accent, ink, kind: "ink" }; }
+        // Active outlined pill text on Plain and Tinted fills; Play keeps --accent-ink on solid accent.
+        C.setFill("plain", false);
+        minPillPlain = Math.min(minPillPlain, pillContrast());
+        C.setFill("tinted", false);
+        minPillTinted = Math.min(minPillTinted, pillContrast());
+        minToggleInk = Math.min(minToggleInk, contrast(getComputedStyle(playBtn).color, rgbStr(over(getComputedStyle(playBtn).backgroundColor, behind(playBtn)))));
       }
-      // Pill ink as actually rendered for a deep blue and for default amber.
+      C.setFill(fillBefore, false);
+      // Pill text as actually rendered for a deep blue and for default amber.
       C.set({ h: 240, s: 100, b: 45 }, true);
       const deepBlue = { accent: cs("--accent"), ink: getComputedStyle(pill).color, pillBg: getComputedStyle(pill).backgroundColor };
       C.set({ h: 32, s: 60, b: 88 }, true);
       const amberPill = { accent: cs("--accent"), ink: getComputedStyle(pill).color };
       C.set(C.defaults(), true);
+      const pillSweep = { minPillPlain: Math.round(minPillPlain * 100) / 100, minPillTinted: Math.round(minPillTinted * 100) / 100, minToggleInk: Math.round(minToggleInk * 100) / 100 };
       return {
         order, start, before, hueMove, satMove, briMove,
         fixedSame: fixedBefore.join("|") === fixedAfter.join("|"), fixedBefore,
         defaults: C.defaults(),
         sweep: { n: combos.length, minAccentBg: Math.round(minAccentBg * 100) / 100, minInk: Math.round(minInk * 100) / 100, worst, inks: Array.from(inkSeen) },
         deepBlue, amberPill,
-        restored: { hsb: C.hsb(), accent: cs("--accent") }
+        restored: { hsb: C.hsb(), accent: cs("--accent") },
+        pillSweep
       };
     });
     const O = colorMap.order;
@@ -3156,11 +3188,12 @@ try {
         && B.hsb.b === 60 && B.accent !== S.accent && B.out === "60%" && B.saved.b === 60 && B.bri !== S.bri
         && colorMap.fixedSame,
       JSON.stringify({ H, S, B, fixedSame: colorMap.fixedSame }));
-    check("play: accent and pill ink stay readable across Hue/Saturation/Brightness (deep blue/violet, bright yellow, gray)",
+    check("play: accent stays readable across Hue/Saturation/Brightness; active outlined pill text readable on Plain and Tinted fills; Play keeps readable --accent-ink (deep blue/violet, bright yellow, gray)",
       colorMap.sweep.minAccentBg >= 3 && colorMap.sweep.minInk >= 4.5
+        && colorMap.pillSweep.minPillPlain >= 4.5 && colorMap.pillSweep.minPillTinted >= 4.5 && colorMap.pillSweep.minToggleInk >= 4.5
         && colorMap.deepBlue.accent !== "" && colorMap.amberPill.accent.toLowerCase() === "#e0a15a"
         && colorMap.restored.accent.toLowerCase() === "#e0a15a",
-      JSON.stringify({ sweep: colorMap.sweep, deepBlue: colorMap.deepBlue, amberPill: colorMap.amberPill }));
+      JSON.stringify({ sweep: colorMap.sweep, pillSweep: colorMap.pillSweep, deepBlue: colorMap.deepBlue, amberPill: colorMap.amberPill }));
 
     // Migration of old saved Color presets and corrupt/missing fallback (fresh loads).
     const mig = {};
@@ -3191,6 +3224,81 @@ try {
         && mig.lowB.hsb.b === 45
         && isAmber(mig.corrupt) && isAmber(mig.unknown) && isAmber(mig.missing),
       JSON.stringify(mig));
+
+    // Plain | Tinted: active pill toggles use a colored outline; Plain (default) keeps the dark fill, Tinted adds a faint accent wash.
+    const pillInfo = () => p.evaluate(() => {
+      const root = document.documentElement;
+      const probe = document.createElement("span");
+      document.body.appendChild(probe);
+      const tok = (v) => { probe.style.backgroundColor = ""; probe.style.backgroundColor = v; const c = getComputedStyle(probe).backgroundColor; return c; };
+      const accent = tok("var(--accent)"), elev = tok("var(--bg-elev)"), soft = tok("var(--accent-soft)"), text = (() => { probe.style.color = "var(--text)"; return getComputedStyle(probe).color; })();
+      probe.remove();
+      const info = (el) => {
+        const st = getComputedStyle(el);
+        return { bg: st.backgroundColor, color: st.color, border: st.borderTopColor + " " + st.borderTopWidth, shadow: st.boxShadow, w: Math.round(el.getBoundingClientRect().width * 10) / 10 };
+      };
+      const oct = document.querySelector('#play-keys input[value="octaves"]').closest("label");
+      const keys = document.querySelector('#play-keys input[value="keys"]').closest("label");
+      const measures = document.querySelector('#play-unit input[value="measures"]').closest("label");
+      const plain = document.querySelector('#play-pill-fill input[value="plain"]').closest("label");
+      const tinted = document.querySelector('#play-pill-fill input[value="tinted"]').closest("label");
+      const toggle = document.getElementById("play-toggle");
+      const bar = document.getElementById("play-pill-fill");
+      const legend = document.querySelector("#play-colors legend");
+      const hueRow = document.getElementById("play-hue").closest(".play-prop-row");
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem("aplus.color.v1") || "null"); } catch (e) { saved = "corrupt"; }
+      return {
+        accent, elev, soft, text,
+        attr: root.getAttribute("data-pill-fill"),
+        fill: window.__pfTest.color.fill(),
+        checked: (document.querySelector('#play-pill-fill input:checked') || {}).value,
+        labels: [...bar.querySelectorAll("label")].map((l) => l.textContent.trim()).join("|"),
+        underLegend: legend.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING ? bar.compareDocumentPosition(hueRow) & Node.DOCUMENT_POSITION_FOLLOWING ? true : false : false,
+        barRight: Math.round(bar.getBoundingClientRect().right), panelRight: Math.round(document.getElementById("play-panel-display").getBoundingClientRect().right),
+        overflow: document.getElementById("play-panel-display").scrollWidth > document.getElementById("play-panel-display").clientWidth + 1,
+        oct: info(oct), keys: info(keys), measures: info(measures), plain: info(plain), tinted: info(tinted),
+        toggle: { bg: getComputedStyle(toggle).backgroundColor, color: getComputedStyle(toggle).color },
+        saved
+      };
+    });
+    await p.evaluate(() => { window.__pfTest.play.setSheet(true); window.__pfTest.play.sheetTab("display"); });
+    const outlined = (x, t) => x.border.startsWith(t.accent) && x.shadow.includes(t.accent) && x.color === t.text;
+    const P0 = await pillInfo();
+    check("play: default Plain — active pill toggles have a colored outline, dark --bg-elev fill, and bright text; Plain | Tinted sits under Colors before Hue; Play stays solid",
+      P0.attr === "plain" && P0.fill === "plain" && P0.checked === "plain" && P0.labels === "Plain|Tinted" && P0.underLegend
+        && outlined(P0.oct, P0) && P0.oct.bg === P0.elev
+        && outlined(P0.measures, P0) && P0.measures.bg === P0.elev
+        && outlined(P0.plain, P0) && P0.plain.bg === P0.elev
+        && P0.keys.bg !== P0.accent && !P0.keys.shadow.includes(P0.accent)
+        && P0.toggle.bg === P0.accent
+        && !P0.overflow && P0.barRight <= P0.panelRight,
+      JSON.stringify(P0));
+    await p.click('#play-pill-fill label:has(input[value="tinted"])');
+    const T1 = await pillInfo();
+    await p.reload({ waitUntil: "load" });
+    await p.waitForFunction(() => window.__pfTest && window.__pfTest.color, { timeout: 8000 });
+    const T2 = await pillInfo();
+    await p.evaluate(() => { window.__pfTest.play.setSheet(true); window.__pfTest.play.sheetTab("display"); });
+    const T3 = await pillInfo();
+    check("play: Tinted gives active pill toggles the --accent-soft wash inside the colored outline, keeps the Hue/Saturation/Brightness save, and persists across reload",
+      T1.attr === "tinted" && T1.fill === "tinted" && T1.checked === "tinted"
+        && outlined(T1.tinted, T1) && T1.tinted.bg === T1.soft && T1.oct.bg === T1.soft && T1.measures.bg === T1.soft
+        && T1.saved && T1.saved.fill === "tinted" && T1.saved.h === 32 && T1.saved.s === 60 && T1.saved.b === 88
+        && T1.toggle.bg === T1.accent
+        && T2.attr === "tinted" && T2.fill === "tinted"
+        && T3.checked === "tinted" && T3.oct.bg === T3.soft && outlined(T3.oct, T3),
+      JSON.stringify({ T1, T2, T3 }));
+    // Slider moves keep Tinted.
+    await p.evaluate(() => { const e = document.getElementById("play-hue"); e.value = "200"; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); });
+    const T4 = await pillInfo();
+    await p.click("#play-display-reset-all");
+    const R1 = await pillInfo();
+    check("play: moving Hue keeps Tinted; Reset All restores Plain with default Amber",
+      T4.saved && T4.saved.h === 200 && T4.saved.fill === "tinted" && T4.attr === "tinted"
+        && R1.attr === "plain" && R1.fill === "plain" && R1.checked === "plain" && R1.oct.bg === R1.elev
+        && R1.saved && R1.saved.fill === "plain" && R1.saved.h === 32 && R1.saved.s === 60 && R1.saved.b === 88,
+      JSON.stringify({ T4, R1 }));
     await p.click("#play-menu-back");
     await p.click("#play-menu-sound");
     const tabS = await sheetTabInfo();
@@ -4188,7 +4296,7 @@ try {
         && Math.abs(resetAllMap.dirty.blackLen - 0.5) < 1e-9
         && resetAllMap.mode === "octaves" && resetAllMap.radio === "octaves" && resetAllMap.keysSaved === JSON.stringify({ mode: "octaves", left: 0, right: 0 })
         && resetAllMap.pref.left === 0 && resetAllMap.pref.right === 0 && resetAllMap.steps === "0/0"
-        && resetAllMap.color === JSON.stringify({ h: 32, s: 60, b: 88 }) && resetAllMap.colorSaved === JSON.stringify({ h: 32, s: 60, b: 88 })
+        && resetAllMap.color === JSON.stringify({ h: 32, s: 60, b: 88 }) && resetAllMap.colorSaved === JSON.stringify({ h: 32, s: 60, b: 88, fill: "plain" })
         && resetAllMap.colorOut === "32° 60% 88%" && resetAllMap.valuetext === "32° 60% 88%"
         && resetAllMap.meta === "#14110e" && resetAllMap.data === "amber"
         && resetAllMap.accent.toLowerCase() === "#e0a15a"

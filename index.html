@@ -118,7 +118,24 @@
       "--bri-track": "linear-gradient(to right, " + bri.join(", ") + ")"
     };
   }
+  function readFill() {
+    try {
+      var o = JSON.parse(localStorage.getItem(KEY));
+      if (o && typeof o === "object" && o.fill === "tinted") return "tinted";
+    } catch (e) {}
+    return "plain";
+  }
+  var fill = readFill();
   var current = read();
+  function saveAll() {
+    try { localStorage.setItem(KEY, JSON.stringify({ h: current.h, s: current.s, b: current.b, fill: fill })); } catch (e) {}
+  }
+  function applyFill(next, save) {
+    fill = next === "tinted" ? "tinted" : "plain";
+    document.documentElement.setAttribute("data-pill-fill", fill);
+    if (save) saveAll();
+    return fill;
+  }
   function apply(next, save) {
     var c = typeof next === "string" || typeof next === "number" ? norm(preset(next)) : norm(next);
     if (!c) c = norm(DEFAULT);
@@ -127,12 +144,11 @@
     r.setAttribute("data-color", "amber");
     for (k in v) r.style.setProperty(k, v[k]);
     for (k in t) r.style.setProperty(k, t[k]);
-    if (save) {
-      try { localStorage.setItem(KEY, JSON.stringify({ h: c.h, s: c.s, b: c.b })); } catch (e) {}
-    }
+    if (save) saveAll();
     return { h: c.h, s: c.s, b: c.b };
   }
   apply(current, false);
+  applyFill(fill, false);
   window.__apColor = {
     KEY: KEY,
     DEFAULT: DEFAULT,
@@ -142,12 +158,14 @@
     current: function () { return { h: current.h, s: current.s, b: current.b }; },
     accent: function (c) { return hex(accentRgb(norm(c) || DEFAULT)); },
     preset: preset,
-    apply: apply
+    apply: apply,
+    fill: function () { return fill; },
+    applyFill: applyFill
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797617817">
-  <link rel="preload" href="data/sound.json?v=1797617817" as="fetch">
+  <link rel="stylesheet" href="css/style.css?v=1797620316">
+  <link rel="preload" href="data/sound.json?v=1797620316" as="fetch">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -271,6 +289,10 @@
         </fieldset>
         <fieldset class="play-keys play-section" id="play-colors">
           <legend>Colors</legend>
+          <div class="play-keys-modes" id="play-pill-fill" role="radiogroup" aria-label="Active toggle fill">
+            <label title="Active toggles keep the dark fill inside the colored outline."><input type="radio" name="play-pill-fill" value="plain" checked> Plain</label>
+            <label title="Active toggles get a faint wash of the accent color inside the colored outline."><input type="radio" name="play-pill-fill" value="tinted"> Tinted</label>
+          </div>
         <div class="play-prop-row play-color-row">
           <label for="play-hue" class="play-prop-label">Hue</label>
           <input type="range" id="play-hue" min="0" max="360" step="1" value="32" aria-valuetext="32°">
@@ -418,12 +440,12 @@
 
   <script>
   /* Start loading shared sound data (voices, beats, drums) before app.js runs. */
-  window.__apSound = fetch("data/sound.json?v=1797617817").then(function (r) {
+  window.__apSound = fetch("data/sound.json?v=1797620316").then(function (r) {
     if (!r.ok) throw new Error("sound.json " + r.status);
     return r.json();
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797617817" defer></script>
+  <script src="js/app.js?v=1797620316" defer></script>
 </body>
 </html>

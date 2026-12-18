@@ -6073,6 +6073,7 @@
   function resetDisplayAll() {
     setPlayKeysPref(playKeysDefault());
     setColor(COLOR_DEFAULT, true);
+    setFill("plain", true);
     resetKeyPropsAllOrientations();
     var atStart = atSongStart();
     highwayUnit = DEFAULT_HIGHWAY_UNIT;
@@ -6182,6 +6183,26 @@
     el.addEventListener("change", onColorChange);
   });
   syncColorUI();
+  /* Plain | Tinted: fill inside the colored outline of active pill toggles. */
+  function currentFill() {
+    var api = colorApi();
+    return api && api.fill ? api.fill() : "plain";
+  }
+  function syncFillUI() {
+    var f = currentFill();
+    Array.prototype.forEach.call(document.querySelectorAll('#play-pill-fill input[name="play-pill-fill"]'), function (r) {
+      r.checked = r.value === f;
+    });
+  }
+  function setFill(value, save) {
+    if (colorApi() && colorApi().applyFill) colorApi().applyFill(value, save !== false);
+    syncFillUI();
+    return currentFill();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#play-pill-fill input[name="play-pill-fill"]'), function (r) {
+    r.addEventListener("change", function () { if (r.checked) setFill(r.value, true); });
+  });
+  syncFillUI();
   if (keyPropReset) {
     keyPropReset.addEventListener("click", resetKeyPropsForOrientation);
   }
@@ -6292,7 +6313,9 @@
       set: function (value, save) { return setColor(value, save); },
       accent: function (hsb) { return colorApi() ? colorApi().accent(hsb) : ""; },
       presets: function () { return colorApi() ? colorApi().PRESETS.slice() : []; },
-      defaults: function () { return { h: COLOR_DEFAULT.h, s: COLOR_DEFAULT.s, b: COLOR_DEFAULT.b, bMin: 45, bMax: 100 }; }
+      defaults: function () { return { h: COLOR_DEFAULT.h, s: COLOR_DEFAULT.s, b: COLOR_DEFAULT.b, bMin: 45, bMax: 100 }; },
+      fill: function () { return currentFill(); },
+      setFill: function (value, save) { return setFill(value, save); }
     },
     sound: {
       enabled: function () { return audio.enabled; },
