@@ -63,6 +63,11 @@ async function openPlaySheet(page, tab) {
   }, tab || null);
 }
 
+// Display view tabs: Theme (default) | Keyboard | Notes.
+async function openDisplayTab(page, name) {
+  await page.evaluate((name) => { const b = document.getElementById("play-display-tab-" + name); if (b) b.click(); }, name);
+}
+
 const browser = await puppeteer.launch({
   executablePath: chromePath,
   headless: "new",
@@ -3145,6 +3150,7 @@ try {
         challenge: vis(document.getElementById("play-challenge")),
         tempo: vis(document.getElementById("play-tempo")),
         keys: vis(document.getElementById("play-keys")),
+        colors: vis(document.getElementById("play-colors")),
         soundBtn: vis(document.getElementById("btn-sound")),
         soundVol: vis(document.getElementById("sound-volume")),
         stats: vis(document.getElementById("panel-stats")),
@@ -3164,11 +3170,12 @@ try {
         && tab0.song === false && tab0.play === false && tab0.testSwitch === true && tab0.labelled,
       JSON.stringify(tab0));
     await p.click("#play-menu-display");
+    await new Promise((r) => setTimeout(r, 180)); // let the 140ms press semi-fill fade finish before reading colors
     const tabD = await sheetTabInfo();
     check("play: Display opens only the Display section, with Back",
       tabD.selected === "display" && tabD.saved === null && tabD.menu === false && tabD.back === true && tabD.title === "Display"
         && tabD.panels.music === false && tabD.panels.display === true && tabD.panels.sound === false && tabD.panels.keyboard === false && tabD.panels.test === false
-        && tabD.song === false && tabD.keys === true && tabD.soundBtn === false && tabD.midi === false && tabD.play === false,
+        && tabD.song === false && tabD.colors === true && tabD.keys === false && tabD.soundBtn === false && tabD.midi === false && tabD.play === false,
       JSON.stringify(tabD));
     const colorMap = await p.evaluate(async () => {
       const C = window.__pfTest.color;
@@ -3388,6 +3395,7 @@ try {
     });
     await p.evaluate(() => { window.__pfTest.play.setSheet(true); window.__pfTest.play.sheetTab("display"); });
     const outlined = (x, t) => x.border.startsWith(t.accent) && x.shadow.includes(t.accent) && x.color === t.text;
+    await new Promise((r) => setTimeout(r, 250)); // let color transitions from the sweep above settle before reading pill colors
     const P0 = await pillInfo();
     check("play: default Plain — active pill toggles have a colored outline, dark --bg-elev fill, and bright text; Plain | Tinted sits under Colors before Hue; Play stays solid",
       P0.attr === "plain" && P0.fill === "plain" && P0.checked === "plain" && P0.labels === "Plain|Tinted" && P0.underLegend
@@ -3399,6 +3407,7 @@ try {
         && !P0.overflow && P0.barRight <= P0.panelRight,
       JSON.stringify(P0));
     await p.click('#play-pill-fill label:has(input[value="tinted"])');
+    await new Promise((r) => setTimeout(r, 180)); // let the 140ms press semi-fill fade finish before reading colors
     const T1 = await pillInfo();
     await p.reload({ waitUntil: "load" });
     await p.waitForFunction(() => window.__pfTest && window.__pfTest.color, { timeout: 8000 });
@@ -3452,9 +3461,11 @@ try {
     for (const fill of ["plain", "tinted"]) {
       await showTab("display");
       await p.click('#play-pill-fill label:has(input[value="' + fill + '"])');
+      await new Promise((r) => setTimeout(r, 180)); // let the 140ms press semi-fill fade finish before reading colors
       await showTab("music");
       const libA = await viewTabs();
       await p.click('#play-lib-row label:has(input[value="beats"])');
+      await new Promise((r) => setTimeout(r, 180)); // let the 140ms press semi-fill fade finish before reading colors
       await new Promise((r) => setTimeout(r, 150));
       const libB = await viewTabs();
       await p.click('#play-lib-row label:has(input[value="songs"])');
@@ -3466,6 +3477,7 @@ try {
     }
     await showTab("display");
     await p.click('#play-pill-fill label:has(input[value="plain"])');
+    await new Promise((r) => setTimeout(r, 180)); // let the 140ms press semi-fill fade finish before reading colors
     const shift = (a, b) => a.items.every((i, k) => i.w === b.items[k].w && i.top === b.items[k].top && i.h === b.items[k].h);
     check("play: Songs | Beats, Tones | Samples, and Stats | Log | Help are underline view tabs (transparent, accent bottom underline, no pill box) in Plain and Tinted, with no layout shift; setting toggles stay outlined pills",
       ["plain", "tinted"].every((f) => {
@@ -3478,12 +3490,52 @@ try {
     await p.evaluate(() => { const e = document.getElementById("play-hue"); e.value = "200"; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); });
     const T4 = await pillInfo();
     await p.click("#play-display-reset-all");
+    await new Promise((r) => setTimeout(r, 180)); // let the 140ms press semi-fill fade finish before reading colors
     const R1 = await pillInfo();
     check("play: moving Hue keeps Tinted; Reset All restores Plain with default Amber",
       T4.saved && T4.saved.h === 200 && T4.saved.fill === "tinted" && T4.attr === "tinted"
         && R1.attr === "plain" && R1.fill === "plain" && R1.checked === "plain" && R1.oct.bg === R1.elev && R1.keys.bg === R1.surf2
         && R1.saved && R1.saved.fill === "plain" && R1.saved.h === 32 && R1.saved.s === 60 && R1.saved.b === 88,
       JSON.stringify({ T4, R1 }));
+    // Display view tabs: Theme | Keyboard | Notes, Theme active by default, Reset All below every tab.
+    const dispTabs = await p.evaluate(async () => {
+      const vis = (el) => !!(el && !el.closest("[hidden]") && el.getBoundingClientRect().height > 0 && getComputedStyle(el).display !== "none");
+      const row = document.getElementById("play-display-tab-row");
+      const tabs = [...row.querySelectorAll('[role="tab"]')];
+      const reset = document.getElementById("play-display-reset-all");
+      const snap = () => ({
+        selected: tabs.filter((t) => t.getAttribute("aria-selected") === "true").map((t) => t.textContent.trim()).join(","),
+        theme: vis(document.getElementById("play-colors")), keyboard: vis(document.getElementById("play-keys")) && vis(document.getElementById("play-dims")),
+        notes: vis(document.getElementById("play-highway-section")), reset: vis(reset),
+        resetBelow: ["play-display-theme", "play-display-keyboard", "play-display-notes"].every((id) => !!(document.getElementById(id).compareDocumentPosition(reset) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        panels: ["theme", "keyboard", "notes"].map((n) => { const t = document.getElementById("play-display-tab-" + n); const pn = document.getElementById(t.getAttribute("aria-controls")); return pn.getAttribute("role") === "tabpanel" && pn.getAttribute("aria-labelledby") === t.id; }).every(Boolean)
+      });
+      const lib = document.getElementById("play-lib-row");
+      const look = (b) => { const st = getComputedStyle(b); return [st.backgroundColor, st.boxShadow, st.borderTopWidth, st.borderRadius, Math.round(b.getBoundingClientRect().height)].join("|"); };
+      const out = { labels: tabs.map((t) => t.textContent.trim()), rowRole: row.getAttribute("role"), rowCls: row.className,
+        controls: tabs.map((t) => t.getAttribute("aria-controls")).join(","),
+        sameRow: ["display", "borderBottomWidth", "backgroundColor"].every((k) => getComputedStyle(row)[k] === getComputedStyle(lib)[k]),
+        sections: { theme: [...document.querySelectorAll("#play-display-theme fieldset")].map((f) => f.id).join(","), keyboard: [...document.querySelectorAll("#play-display-keyboard > fieldset")].map((f) => f.id).join(","), notes: [...document.querySelectorAll("#play-display-notes > fieldset")].map((f) => f.id).join(",") },
+        divider: getComputedStyle(document.getElementById("play-dims")).borderTopWidth,
+        firstBorders: ["play-colors", "play-keys", "play-highway-section"].map((id) => getComputedStyle(document.getElementById(id)).borderTopWidth).join(",") };
+      out.theme = snap();
+      tabs[1].click(); out.keyboard = snap();
+      tabs[2].click(); out.notes = snap();
+      out.activeLook = look(tabs[2]);
+      tabs[0].click(); out.back = snap();
+      return out;
+    });
+    const dt = dispTabs;
+    check("play: Display has Theme | Keyboard | Notes underline view tabs, Theme active by default, each tab shows only its sections, and Reset All stays below every tab",
+      dt.labels.join("|") === "Theme|Keyboard|Notes" && dt.rowRole === "tablist" && dt.controls === "play-display-theme,play-display-keyboard,play-display-notes"
+        && dt.sections.theme === "play-colors" && dt.sections.keyboard === "play-keys,play-dims" && dt.sections.notes === "play-highway-section"
+        && dt.theme.selected === "Theme" && dt.theme.theme && !dt.theme.keyboard && !dt.theme.notes && dt.theme.reset
+        && dt.keyboard.selected === "Keyboard" && !dt.keyboard.theme && dt.keyboard.keyboard && !dt.keyboard.notes && dt.keyboard.reset
+        && dt.notes.selected === "Notes" && !dt.notes.theme && !dt.notes.keyboard && dt.notes.notes && dt.notes.reset
+        && dt.back.selected === "Theme" && dt.back.theme
+        && [dt.theme, dt.keyboard, dt.notes].every((x) => x.resetBelow && x.panels)
+        && dt.divider === "1px" && dt.firstBorders === "0px,0px,0px",
+      JSON.stringify(dt));
     await p.click("#play-menu-back");
     await p.click("#play-menu-sound");
     const tabS = await sheetTabInfo();
@@ -4468,6 +4520,7 @@ try {
       const landNow = matchMedia("(orientation: landscape) and (max-height: 540px)").matches;
       const cap = landNow ? d.whiteHLand : d.whiteHPort;
       window.__pfTest.play.sheetTab("display");
+      document.getElementById("play-display-tab-keyboard").click();
       const tight = document.querySelector('#play-keys input[value="keys"]');
       tight.checked = true;
       tight.dispatchEvent(new Event("change", { bubbles: true }));
@@ -5100,6 +5153,7 @@ try {
         readout: out.textContent.trim() };
     });
     await showPlaySheetTab("display");
+    await openDisplayTab(p, "keyboard");
     const keysRow = await p.evaluate(() => {
       const fs = document.getElementById("play-keys"), lg = fs.querySelector("legend");
       const labels = [...fs.querySelectorAll(".play-keys-modes label")], radios = [...fs.querySelectorAll('input[name="play-keys"]')];
@@ -5689,6 +5743,7 @@ try {
     });
     const pickRangeMode = async (mode) => {
       await showPlaySheetTab("display");
+      await openDisplayTab(p, "keyboard");
       // Re-picking the same pill fires no change, so go via another pill to start from 0 / 0.
       if (await p.evaluate(() => window.__pfTest.play.keysMode()) === mode) await p.click('#play-keys input[value="' + (mode === "keys" ? "groups" : "keys") + '"]');
       await p.click('#play-keys input[value="' + mode + '"]');
@@ -5787,6 +5842,7 @@ try {
       await p.reload({ waitUntil: "networkidle0" });
       await p.waitForFunction(() => window.__pfTest && window.__pfTest.play && window.__pfTest.play.state().steps > 0, { timeout: 8000 });
       await showPlaySheetTab("display");
+      await openDisplayTab(p, "keyboard");
       const m = await rangeState();
       const radio = await p.evaluate(() => (document.querySelector('#play-keys input[name="play-keys"]:checked') || {}).value);
       migrated[String(raw)] = m.mode + " " + m.outs + (radio === m.mode ? "" : " radio=" + radio) + " range " + m.rangeLow + "-" + m.rangeHigh;
@@ -6000,6 +6056,7 @@ try {
     const menu = await press("#play-menu-music");
     await open("#play-menu-display");
     const back = await press("#play-menu-back");
+    await openDisplayTab(p, "keyboard");
     const groups = await press('.play-keys-modes label:has(input[value="groups"])');
     const octaves = await press('.play-keys-modes label:has(input:checked)');
     const plus = await press("#play-range-left-inc");

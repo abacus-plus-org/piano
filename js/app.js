@@ -6269,6 +6269,38 @@
   }
   var displayResetAll = document.getElementById("play-display-reset-all");
   if (displayResetAll) displayResetAll.addEventListener("click", resetDisplayAll);
+  // Display: Theme | Keyboard | Notes only switch which Display sections show; Reset All stays below all three.
+  (function bindDisplayTabs() {
+    var row = document.getElementById("play-display-tab-row");
+    if (!row) return;
+    var tabs = Array.prototype.slice.call(row.querySelectorAll('[role="tab"]'));
+    function setDisplayTab(name) {
+      tabs.forEach(function (t) {
+        var on = t.getAttribute("data-display-tab") === name;
+        t.setAttribute("aria-selected", on ? "true" : "false");
+        t.tabIndex = on ? 0 : -1;
+        var panel = document.getElementById(t.getAttribute("aria-controls"));
+        if (panel) panel.hidden = !on;
+      });
+    }
+    row.addEventListener("click", function (e) {
+      var tab = e.target && e.target.closest && e.target.closest('[role="tab"]');
+      if (tab && row.contains(tab)) setDisplayTab(tab.getAttribute("data-display-tab"));
+    });
+    row.addEventListener("keydown", function (e) {
+      var idx = tabs.indexOf(document.activeElement), dir = 0;
+      if (idx < 0) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowDown") dir = 1;
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") dir = -1;
+      else if (e.key === "Home") idx = 0;
+      else if (e.key === "End") idx = tabs.length - 1;
+      else return;
+      e.preventDefault();
+      if (dir) idx = (idx + dir + tabs.length) % tabs.length;
+      setDisplayTab(tabs[idx].getAttribute("data-display-tab"));
+      focusEl(tabs[idx]);
+    });
+  })();
   (function bindHighwaySliders() {
     var h = document.getElementById("play-highway-len"), l = document.getElementById("play-lead-in");
     if (h) h.addEventListener("input", function () { setHighwayBeats(h.value); });

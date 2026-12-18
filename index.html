@@ -164,8 +164,8 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797632931">
-  <link rel="preload" href="data/sound.json?v=1797632931" as="fetch">
+  <link rel="stylesheet" href="css/style.css?v=1797636329">
+  <link rel="preload" href="data/sound.json?v=1797636329" as="fetch">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -252,83 +252,94 @@
         </div>
         </div>
         <div id="play-panel-display" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
-        <fieldset class="play-keys" id="play-keys">
-          <legend>Range</legend>
-          <div class="play-keys-modes">
-            <label title="The white keys the part uses, plus any extra white keys on each side."><input type="radio" name="play-keys" value="keys"> Keys</label>
-            <label title="Whole C–E and F–B groups, plus any extra groups on each side."><input type="radio" name="play-keys" value="groups"> Groups</label>
-            <label title="The C-to-C octave or octaves that cover the part, plus any extra octaves on each side."><input type="radio" name="play-keys" value="octaves" checked> Octaves</label>
-          </div>
-          <div class="play-range-steps" id="play-range-steps">
-            <div class="play-range-step" role="group" aria-label="Left range">
-              <span class="play-range-step-label" aria-hidden="true">Left</span>
-              <button type="button" id="play-range-left-dec" aria-label="Decrease left range" disabled>−</button>
-              <output id="play-range-left-out" aria-label="Left range">0</output>
-              <button type="button" id="play-range-left-inc" aria-label="Increase left range">+</button>
+        <div id="play-display-tab-row" class="pane-switch view-tabs" role="tablist" aria-label="Theme, Keyboard, and Notes">
+          <button type="button" role="tab" id="play-display-tab-theme" data-display-tab="theme" aria-controls="play-display-theme" aria-selected="true" tabindex="0">Theme</button>
+          <button type="button" role="tab" id="play-display-tab-keyboard" data-display-tab="keyboard" aria-controls="play-display-keyboard" aria-selected="false" tabindex="-1">Keyboard</button>
+          <button type="button" role="tab" id="play-display-tab-notes" data-display-tab="notes" aria-controls="play-display-notes" aria-selected="false" tabindex="-1">Notes</button>
+        </div>
+        <div id="play-display-theme" class="play-display-tabpanel" role="tabpanel" aria-labelledby="play-display-tab-theme">
+          <fieldset class="play-keys play-section" id="play-colors">
+            <legend>Colors</legend>
+            <div class="play-keys-modes" id="play-pill-fill" role="radiogroup" aria-label="Active toggle fill">
+              <label title="Active toggles keep the dark fill inside the colored outline."><input type="radio" name="play-pill-fill" value="plain" checked> Plain</label>
+              <label title="Inactive toggles get an extra-subtle wash of the accent color."><input type="radio" name="play-pill-fill" value="tinted"> Tinted</label>
             </div>
-            <div class="play-range-step" role="group" aria-label="Right range">
-              <span class="play-range-step-label" aria-hidden="true">Right</span>
-              <button type="button" id="play-range-right-dec" aria-label="Decrease right range" disabled>−</button>
-              <output id="play-range-right-out" aria-label="Right range">0</output>
-              <button type="button" id="play-range-right-inc" aria-label="Increase right range">+</button>
+          <div class="play-prop-row play-color-row">
+            <label for="play-hue" class="play-prop-label">Hue</label>
+            <input type="range" id="play-hue" min="0" max="360" step="1" value="32" aria-valuetext="32°">
+            <output id="play-hue-out" for="play-hue">32°</output>
+          </div>
+          <div class="play-prop-row play-color-row">
+            <label for="play-sat" class="play-prop-label">Saturation</label>
+            <input type="range" id="play-sat" min="0" max="100" step="1" value="60" aria-valuetext="60%">
+            <output id="play-sat-out" for="play-sat">60%</output>
+          </div>
+          <div class="play-prop-row play-color-row">
+            <label for="play-bright" class="play-prop-label">Brightness</label>
+            <input type="range" id="play-bright" min="45" max="100" step="1" value="88" aria-valuetext="88%">
+            <output id="play-bright-out" for="play-bright">88%</output>
+          </div>
+          </fieldset>
+        </div>
+        <div id="play-display-keyboard" class="play-display-tabpanel" role="tabpanel" aria-labelledby="play-display-tab-keyboard" hidden>
+          <fieldset class="play-keys" id="play-keys">
+            <legend>Range</legend>
+            <div class="play-keys-modes">
+              <label title="The white keys the part uses, plus any extra white keys on each side."><input type="radio" name="play-keys" value="keys"> Keys</label>
+              <label title="Whole C–E and F–B groups, plus any extra groups on each side."><input type="radio" name="play-keys" value="groups"> Groups</label>
+              <label title="The C-to-C octave or octaves that cover the part, plus any extra octaves on each side."><input type="radio" name="play-keys" value="octaves" checked> Octaves</label>
             </div>
-          </div>
-        </fieldset>
-        <fieldset class="play-keys" id="play-dims">
-          <legend>Dimensions</legend>
-          <div class="play-prop-row">
-            <label for="play-white-h" class="play-prop-label">White Key Length</label>
-            <input type="range" id="play-white-h" min="0.10" max="0.33" step="0.005" value="0.33">
-            <output id="play-white-h-out" for="play-white-h"></output>
-          </div>
-          <div class="play-prop-row">
-            <label for="play-black-len" class="play-prop-label">Black Key Length</label>
-            <input type="range" id="play-black-len" min="0.45" max="0.80" step="0.005" value="0.633">
-            <output id="play-black-len-out" for="play-black-len"></output>
-          </div>
-          <button type="button" id="play-key-prop-reset" class="play-prop-reset">Reset</button>
-        </fieldset>
-        <fieldset class="play-keys play-section" id="play-colors">
-          <legend>Colors</legend>
-          <div class="play-keys-modes" id="play-pill-fill" role="radiogroup" aria-label="Active toggle fill">
-            <label title="Active toggles keep the dark fill inside the colored outline."><input type="radio" name="play-pill-fill" value="plain" checked> Plain</label>
-            <label title="Inactive toggles get an extra-subtle wash of the accent color."><input type="radio" name="play-pill-fill" value="tinted"> Tinted</label>
-          </div>
-        <div class="play-prop-row play-color-row">
-          <label for="play-hue" class="play-prop-label">Hue</label>
-          <input type="range" id="play-hue" min="0" max="360" step="1" value="32" aria-valuetext="32°">
-          <output id="play-hue-out" for="play-hue">32°</output>
+            <div class="play-range-steps" id="play-range-steps">
+              <div class="play-range-step" role="group" aria-label="Left range">
+                <span class="play-range-step-label" aria-hidden="true">Left</span>
+                <button type="button" id="play-range-left-dec" aria-label="Decrease left range" disabled>−</button>
+                <output id="play-range-left-out" aria-label="Left range">0</output>
+                <button type="button" id="play-range-left-inc" aria-label="Increase left range">+</button>
+              </div>
+              <div class="play-range-step" role="group" aria-label="Right range">
+                <span class="play-range-step-label" aria-hidden="true">Right</span>
+                <button type="button" id="play-range-right-dec" aria-label="Decrease right range" disabled>−</button>
+                <output id="play-range-right-out" aria-label="Right range">0</output>
+                <button type="button" id="play-range-right-inc" aria-label="Increase right range">+</button>
+              </div>
+            </div>
+          </fieldset>
+          <fieldset class="play-keys" id="play-dims">
+            <legend>Dimensions</legend>
+            <div class="play-prop-row">
+              <label for="play-white-h" class="play-prop-label">White Key Length</label>
+              <input type="range" id="play-white-h" min="0.10" max="0.33" step="0.005" value="0.33">
+              <output id="play-white-h-out" for="play-white-h"></output>
+            </div>
+            <div class="play-prop-row">
+              <label for="play-black-len" class="play-prop-label">Black Key Length</label>
+              <input type="range" id="play-black-len" min="0.45" max="0.80" step="0.005" value="0.633">
+              <output id="play-black-len-out" for="play-black-len"></output>
+            </div>
+            <button type="button" id="play-key-prop-reset" class="play-prop-reset">Reset</button>
+          </fieldset>
         </div>
-        <div class="play-prop-row play-color-row">
-          <label for="play-sat" class="play-prop-label">Saturation</label>
-          <input type="range" id="play-sat" min="0" max="100" step="1" value="60" aria-valuetext="60%">
-          <output id="play-sat-out" for="play-sat">60%</output>
-        </div>
-        <div class="play-prop-row play-color-row">
-          <label for="play-bright" class="play-prop-label">Brightness</label>
-          <input type="range" id="play-bright" min="45" max="100" step="1" value="88" aria-valuetext="88%">
-          <output id="play-bright-out" for="play-bright">88%</output>
-        </div>
-        </fieldset>
-        <fieldset class="play-keys play-section" id="play-highway-section">
-          <legend>Note Highway</legend>
-        <fieldset class="play-keys play-unit" id="play-unit" aria-label="Highway units">
-          <div class="play-keys-modes" role="radiogroup" aria-label="Highway units">
-            <label><input type="radio" name="play-unit" value="beats"> Beats</label>
-            <label><input type="radio" name="play-unit" value="measures" checked> Measures</label>
+        <div id="play-display-notes" class="play-display-tabpanel" role="tabpanel" aria-labelledby="play-display-tab-notes" hidden>
+          <fieldset class="play-keys play-section" id="play-highway-section">
+            <legend>Note Highway</legend>
+          <fieldset class="play-keys play-unit" id="play-unit" aria-label="Highway units">
+            <div class="play-keys-modes" role="radiogroup" aria-label="Highway units">
+              <label><input type="radio" name="play-unit" value="beats"> Beats</label>
+              <label><input type="radio" name="play-unit" value="measures" checked> Measures</label>
+            </div>
+          </fieldset>
+          <div class="play-prop-row play-beats-row">
+            <label for="play-highway-len" class="play-prop-label">Highway Horizon</label>
+            <input type="range" id="play-highway-len" min="1" max="4" step="1" value="1">
+            <output id="play-highway-len-out" for="play-highway-len">1 measure</output>
           </div>
-        </fieldset>
-        <div class="play-prop-row play-beats-row">
-          <label for="play-highway-len" class="play-prop-label">Highway Horizon</label>
-          <input type="range" id="play-highway-len" min="1" max="4" step="1" value="1">
-          <output id="play-highway-len-out" for="play-highway-len">1 measure</output>
+          <div class="play-prop-row play-beats-row">
+            <label for="play-lead-in" class="play-prop-label">Lead-in Length</label>
+            <input type="range" id="play-lead-in" min="1" max="4" step="1" value="1">
+            <output id="play-lead-in-out" for="play-lead-in">1 measure</output>
+          </div>
+          </fieldset>
         </div>
-        <div class="play-prop-row play-beats-row">
-          <label for="play-lead-in" class="play-prop-label">Lead-in Length</label>
-          <input type="range" id="play-lead-in" min="1" max="4" step="1" value="1">
-          <output id="play-lead-in-out" for="play-lead-in">1 measure</output>
-        </div>
-        </fieldset>
         <div class="play-display-reset-row">
         <button type="button" id="play-display-reset-all" class="play-prop-reset">Reset All</button>
         </div>
@@ -442,12 +453,12 @@
 
   <script>
   /* Start loading shared sound data (voices, beats, drums) before app.js runs. */
-  window.__apSound = fetch("data/sound.json?v=1797632931").then(function (r) {
+  window.__apSound = fetch("data/sound.json?v=1797636329").then(function (r) {
     if (!r.ok) throw new Error("sound.json " + r.status);
     return r.json();
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797632931" defer></script>
+  <script src="js/app.js?v=1797636329" defer></script>
 </body>
 </html>
