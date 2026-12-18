@@ -2451,6 +2451,44 @@ try {
       && /Permission:/.test(dbg.copied)
       && /Sound profile: (Small speaker|Full range)$/m.test(dbg.copied),
     (dbg.copied || "").slice(0, 400));
+  // Scan now / Copy report: no stuck hover border after a touch tap, and Copied keeps Copy report's size.
+  {
+    const p = await browser.newPage();
+    await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await p.goto(URL + "?play=1", { waitUntil: "networkidle0" });
+    await p.tap("#play-menu-test");
+    await new Promise((r) => setTimeout(r, 300));
+    await p.tap("#tab-help");
+    await new Promise((r) => setTimeout(r, 400));
+    const look = (id) => p.evaluate((id) => {
+      const b = document.getElementById(id);
+      const r = b.getBoundingClientRect();
+      const probe = document.createElement("span");
+      probe.style.color = "var(--border)";
+      document.body.appendChild(probe);
+      const border = getComputedStyle(probe).color;
+      probe.remove();
+      return { text: b.textContent, border: getComputedStyle(b).borderTopColor, rest: border, w: r.width, h: r.height };
+    }, id);
+    await p.tap("#btn-debug-scan");
+    await new Promise((r) => setTimeout(r, 500));
+    const scan = await look("btn-debug-scan");
+    const copyBefore = await look("btn-debug-copy");
+    await p.evaluate(() => {
+      if (navigator.clipboard) navigator.clipboard.writeText = () => Promise.resolve();
+    });
+    await p.tap("#btn-debug-copy");
+    await new Promise((r) => setTimeout(r, 500));
+    const copyAfter = await look("btn-debug-copy");
+    check("Help: Scan now and Copy report borders return to rest after a touch tap, and Copied keeps Copy report's exact size",
+      scan.border === scan.rest
+        && copyBefore.text === "Copy report" && copyAfter.text === "Copied"
+        && copyAfter.border === copyAfter.rest
+        && copyAfter.w === copyBefore.w && copyAfter.h === copyBefore.h,
+      JSON.stringify({ scan, copyBefore, copyAfter }));
+    await p.close();
+  }
+
   check("troubleshooting panel updates when a statechange adds an input",
     /Inputs \(0\)/.test(dbg.emptyOpen.report)
       && /Browser sees no MIDI keyboard/.test(dbg.emptyOpen.report)

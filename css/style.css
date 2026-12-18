@@ -669,7 +669,12 @@ button.key.black.sustained:not(.held) {
   color: var(--text);
   cursor: pointer;
 }
-.debug-actions button:hover { border-color: var(--accent); }
+@media (hover: hover) and (pointer: fine) {
+  .debug-actions button:hover { border-color: var(--accent); }
+}
+/* Keep Copy report's width while it briefly shows "Copied". */
+#btn-debug-copy { display: inline-grid; justify-items: center; }
+#btn-debug-copy::after { content: "Copy report"; grid-area: 1 / 1; visibility: hidden; height: 0; }
 .debug-actions button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
