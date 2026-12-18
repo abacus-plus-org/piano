@@ -3356,13 +3356,13 @@ try {
         && isAmber(mig.corrupt) && isAmber(mig.unknown) && isAmber(mig.missing),
       JSON.stringify(mig));
 
-    // Plain | Tinted: pill toggles use a colored outline when active; Plain (default) keeps inactive pills dark, Tinted gives inactive pills an extra-subtle accent wash.
+    // Plain | Tinted: pill toggles use a colored outline when active; Plain (default) keeps inactive pills flat dark --bg-elev, Tinted gives inactive pills a clear 20% accent tint.
     const pillInfo = () => p.evaluate(() => {
       const root = document.documentElement;
       const probe = document.createElement("span");
       document.body.appendChild(probe);
       const tok = (v) => { probe.style.backgroundColor = ""; probe.style.backgroundColor = v; const c = getComputedStyle(probe).backgroundColor; return c; };
-      const accent = tok("var(--accent)"), elev = tok("var(--bg-elev)"), soft = tok("var(--accent-soft)"), surf2 = tok("var(--surface-2)"), wash = tok("color-mix(in srgb, var(--accent) 9%, var(--bg-elev))"), text = (() => { probe.style.color = "var(--text)"; return getComputedStyle(probe).color; })();
+      const accent = tok("var(--accent)"), elev = tok("var(--bg-elev)"), soft = tok("var(--accent-soft)"), surf2 = tok("var(--surface-2)"), wash = tok("color-mix(in srgb, var(--accent) 20%, var(--bg-elev))"), text = (() => { probe.style.color = "var(--text)"; return getComputedStyle(probe).color; })();
       probe.remove();
       const info = (el) => {
         const st = getComputedStyle(el);
@@ -3414,10 +3414,10 @@ try {
     const T2 = await pillInfo();
     await p.evaluate(() => { window.__pfTest.play.setSheet(true); window.__pfTest.play.sheetTab("display"); });
     const T3 = await pillInfo();
-    check("play: default Plain keeps inactive pill toggles on --surface-2",
-      P0.keys.bg === P0.surf2 && P0.tinted.bg === P0.surf2,
-      JSON.stringify({ keys: P0.keys, tinted: P0.tinted, surf2: P0.surf2 }));
-    check("play: Tinted keeps active pill toggles dark --bg-elev inside the colored outline and gives inactive pills the subtle 9% accent wash, keeps the Hue/Saturation/Brightness save, and persists across reload",
+    check("play: default Plain keeps inactive pill toggles flat dark on --bg-elev",
+      P0.keys.bg === P0.elev && P0.tinted.bg === P0.elev,
+      JSON.stringify({ keys: P0.keys, tinted: P0.tinted, elev: P0.elev }));
+    check("play: Tinted keeps active pill toggles dark --bg-elev inside the colored outline and gives inactive pills the clear 20% accent tint, keeps the Hue/Saturation/Brightness save, and persists across reload",
       T1.attr === "tinted" && T1.fill === "tinted" && T1.checked === "tinted"
         && outlined(T1.tinted, T1) && T1.tinted.bg === T1.elev && T1.oct.bg === T1.elev && T1.measures.bg === T1.elev
         && T1.keys.bg === T1.wash && T1.plain.bg === T1.wash && T1.wash !== T1.elev && T1.wash !== T1.surf2
@@ -3494,7 +3494,7 @@ try {
     const R1 = await pillInfo();
     check("play: moving Hue keeps Tinted; Reset All restores Plain with default Amber",
       T4.saved && T4.saved.h === 200 && T4.saved.fill === "tinted" && T4.attr === "tinted"
-        && R1.attr === "plain" && R1.fill === "plain" && R1.checked === "plain" && R1.oct.bg === R1.elev && R1.keys.bg === R1.surf2
+        && R1.attr === "plain" && R1.fill === "plain" && R1.checked === "plain" && R1.oct.bg === R1.elev && R1.keys.bg === R1.elev
         && R1.saved && R1.saved.fill === "plain" && R1.saved.h === 32 && R1.saved.s === 60 && R1.saved.b === 88,
       JSON.stringify({ T4, R1 }));
     // Display view tabs: Theme | Keyboard | Notes, Theme active by default, Reset All below every tab.

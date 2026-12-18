@@ -1,6 +1,9 @@
 /* A+Piano styles */
-/* Tinted: inactive pill toggles get an extra-subtle accent wash; active ones stay dark inside the colored outline. */
-html[data-pill-fill="tinted"] { --pill-inactive-bg: color-mix(in srgb, var(--accent) 9%, var(--bg-elev)); }
+/* Plain | Tinted resting look for inactive pill toggles and resting buttons.
+   Plain: flat dark --bg-elev with the neutral --border. Tinted: a clear 20% accent fill with a lightly tinted 1px border.
+   Active ones stay dark --bg-elev inside the full 2px accent outline in both. */
+:root { --btn-rest-bg: var(--bg-elev); --btn-rest-border: var(--border); }
+html[data-pill-fill="tinted"] { --btn-rest-bg: color-mix(in srgb, var(--accent) 20%, var(--bg-elev)); --btn-rest-border: color-mix(in srgb, var(--accent) 32%, var(--border)); }
 :root {
   --bg: #14110e;
   --bg-elev: #1c1814;
@@ -236,7 +239,7 @@ h1 span {
   background: var(--bg-elev);
   color: var(--text);
 }
-.play-sheet-panel #btn-sound[aria-pressed="false"] { background: var(--pill-inactive-bg, var(--bg-elev)); }
+.play-sheet-panel #btn-sound[aria-pressed="false"] { background: var(--btn-rest-bg); border-color: var(--btn-rest-border); }
 .sound-volume-out {
   flex-shrink: 0;
   width: 4.5ch;
@@ -1055,7 +1058,7 @@ button.key.black.sustained:not(.held) {
 }
 .mode-switch [role="tab"][aria-selected="true"] { background: var(--bg-elev); box-shadow: inset 0 0 0 2px var(--accent); color: var(--text); }
 .mode-switch [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-html[data-pill-fill="tinted"] .mode-switch [role="tab"][aria-selected="false"] { background: var(--pill-inactive-bg); }
+html[data-pill-fill="tinted"] .mode-switch [role="tab"][aria-selected="false"] { background: var(--btn-rest-bg); }
 @media (max-width: 539px) { h1 span { display: none; } }
 
 .play-sheet, .play-pause, .highway, .highway-slot { display: none; }
@@ -1265,8 +1268,8 @@ body.mode-play .play-sheet:not([hidden]) {
   font-weight: 650;
   text-align: center;
   border-radius: 10px;
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
+  background: var(--btn-rest-bg);
+  border: 1px solid var(--btn-rest-border);
   color: var(--text);
   cursor: pointer;
 }
@@ -1444,10 +1447,21 @@ body.mode-play .play-sheet:not([hidden]) {
   font-size: 0.8rem;
 }
 .play-sheet .sound-toggle { width: 32px; }
-.play-sheet select, .play-sheet button {
+.play-sheet select {
   appearance: none;
   background: var(--surface-2);
   border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.86rem;
+  color: var(--text);
+  min-width: 0;
+  width: 100%;
+}
+.play-sheet button {
+  appearance: none;
+  background: var(--btn-rest-bg);
+  border: 1px solid var(--btn-rest-border);
   border-radius: 8px;
   padding: 8px 10px;
   font-size: 0.86rem;
@@ -1497,9 +1511,9 @@ body.mode-play .play-sheet:not([hidden]) {
   flex: 1 1 auto;
   text-align: center;
   padding: 5px 3px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--btn-rest-border);
   border-radius: 8px;
-  background: var(--pill-inactive-bg, var(--surface-2));
+  background: var(--btn-rest-bg);
   font-size: 0.8rem;
   color: var(--text-dim);
   cursor: pointer;
@@ -1521,9 +1535,9 @@ body.mode-play .play-sheet:not([hidden]) {
   flex: 1 1 auto;
   text-align: center;
   padding: 5px 3px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--btn-rest-border);
   border-radius: 8px;
-  background: var(--pill-inactive-bg, var(--surface-2));
+  background: var(--btn-rest-bg);
   font-size: 0.8rem;
   color: var(--text-dim);
   cursor: pointer;
@@ -1933,4 +1947,21 @@ body.mode-play .play-sheet .pane-switch.view-tabs [role="tab"][aria-selected="tr
   .play-keys-modes label,
   .play-song-list [role="option"],
   #play-toggle { transition: none; }
+}
+/* Resting buttons outside the play sheet follow the same Plain | Tinted resting look. */
+.kb-bar button, .log-bar button, .debug-actions button { background: var(--btn-rest-bg); border-color: var(--btn-rest-border); }
+/* Tinted: inactive pill labels use the bright text so they stay readable (>= 4.5:1) on the tint, even with a near-white accent. */
+html[data-pill-fill="tinted"] .play-keys label:not(.play-prop-label):not(:has(input:checked)),
+html[data-pill-fill="tinted"] .play-keys-modes label:not(:has(input:checked)) { color: var(--text); }
+/* Tinted: pressed buttons and pills go a step stronger than the 20% resting tint so the press still shows. */
+html[data-pill-fill="tinted"] .play-menu-list button:not(:disabled):active,
+html[data-pill-fill="tinted"] .play-sheet button:not(#play-toggle):not(.play-sample-record):not(:disabled):not([aria-disabled="true"]):active,
+html[data-pill-fill="tinted"] .play-sheet .sound-toggle:active,
+html[data-pill-fill="tinted"] .play-sample-record:not(.recording):active,
+html[data-pill-fill="tinted"] .log-bar button:not(:disabled):active,
+html[data-pill-fill="tinted"] .debug-actions button:not(:disabled):active,
+html[data-pill-fill="tinted"] .sound-toggle:not(:disabled):active,
+html[data-pill-fill="tinted"] .play-keys label:not(.play-prop-label):active,
+html[data-pill-fill="tinted"] .play-keys-modes label:active {
+  background: color-mix(in srgb, var(--accent) 34%, var(--bg-elev));
 }
