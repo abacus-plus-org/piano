@@ -1629,6 +1629,8 @@ html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .key.
 #play-highway-section > .play-unit { width: 100%; }
 .play-display-reset-row { display: flex; }
 #play-display-reset-all { margin-top: 0; }
+/* Display section titles stand out a little from the slider labels below them. */
+#play-panel-display .play-keys > legend { font-weight: 650; letter-spacing: 0.02em; color: color-mix(in srgb, var(--text), white 35%); }
 /* Black key just outside the shown range: half of it at the edge, colored like the black keys, not playable. */
 .key-silhouette {
   position: absolute;
