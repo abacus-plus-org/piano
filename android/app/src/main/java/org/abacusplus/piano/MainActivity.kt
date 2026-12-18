@@ -29,6 +29,8 @@ import android.view.WindowManager
 import android.Manifest
 import android.webkit.JavascriptInterface
 import android.webkit.MimeTypeMap
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -54,6 +56,7 @@ private const val THEME_BG_KEY = "bg"
 private const val THEME_BG_DEFAULT = "#14110e"
 private const val NOTIFY_ASKED_KEY = "notifyAsked"
 private const val NOTIFY_REQ = 1
+private const val MIC_REQ = 2
 private const val ACTION_USB_PERMISSION = "org.abacusplus.piano.USB_PERMISSION"
 private const val CASIO_VENDOR = 0x07cf // class-vendor-specific MIDI (Linux reads them as plain USB-MIDI packets)
 private const val USB_LOG_MAX = 50
@@ -72,6 +75,7 @@ class MainActivity : Activity() {
     private val THEME_COLOR_HEX = Regex("^#[0-9a-fA-F]{6}$")
     @Volatile private var visible = false
     private var callbackRegistered = false
+    private var pendingMicRequest: PermissionRequest? = null
 
     // Tap-to-connect USB fallback for keyboards MidiManager doesn't list (e.g. Casio CTK-720).
     private var usbLink: UsbMidiLink? = null
@@ -141,6 +145,29 @@ class MainActivity : Activity() {
             @JavascriptInterface fun beatStop() = NativeSound.beatStop()
             @JavascriptInterface fun beatBpm(bpm: Double) = NativeSound.beatBpm(bpm)
         }, "AplusNative")
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                main.post {
+                    if (isFinishing || PermissionRequest.RESOURCE_AUDIO_CAPTURE !in request.resources) {
+                        request.deny()
+                        return@post
+                    }
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    } else {
+                        pendingMicRequest?.deny()
+                        pendingMicRequest = request
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_REQ)
+                    }
+                }
+            }
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                main.post {
+                    if (pendingMicRequest === request) pendingMicRequest = null
+                }
+            }
+        }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
                 if (req.isForMainFrame && req.method == "GET" && isLiveDocument(req.url)) {
@@ -262,9 +289,17 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        if (requestCode != NOTIFY_REQ) return
-        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            PlaybackService.refresh(this)
+        val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+        when (requestCode) {
+            NOTIFY_REQ -> if (granted) PlaybackService.refresh(this)
+            MIC_REQ -> {
+                val req = pendingMicRequest
+                pendingMicRequest = null
+                if (req != null) {
+                    if (granted) req.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    else req.deny()
+                }
+            }
         }
     }
 
@@ -276,6 +311,8 @@ class MainActivity : Activity() {
         NativeSound.onResumed = null
         PlaybackService.stop(this)
         releaseBackground()
+        pendingMicRequest?.deny()
+        pendingMicRequest = null
         unregisterReceiver(usbReceiver)
         web.destroy()
         super.onDestroy()
