@@ -4213,8 +4213,8 @@ try {
       JSON.stringify({ load: cueIdle.load, menu: cueIdle.menu, display: cueIdle.display, playing: cueIdle.playing, paused: cueIdle.paused, resumed: cueIdle.resumed }));
     const D = cueIdle.defaults, C = cueIdle.changed;
     check("play: Display has Highway (2–12) and Lead-in (0–12) sliders defaulting to 5 beats, before Reset All",
-      D.inPanel && D.highway.min === "2" && D.highway.max === "12" && D.highway.step === "1" && D.highway.value === "5" && D.highway.label.trim() === "Highway"
-        && D.lead.min === "0" && D.lead.max === "12" && D.lead.step === "1" && D.lead.value === "5" && D.lead.label.trim() === "Lead-in"
+      D.inPanel && D.highway.min === "2" && D.highway.max === "12" && D.highway.step === "1" && D.highway.value === "5" && D.highway.label.trim() === "Highway Horizon"
+        && D.lead.min === "0" && D.lead.max === "12" && D.lead.step === "1" && D.lead.value === "5" && D.lead.label.trim() === "Lead-in Length"
         && D.highwayOut === "5 beats" && D.leadOut === "5 beats" && D.beat === -5
         && D.order.indexOf("play-highway-len") > D.order.indexOf("play-color") && D.order[D.order.length - 1] === "play-display-reset-all",
       JSON.stringify(D));
