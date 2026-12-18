@@ -611,8 +611,8 @@ button.key.black.sustained:not(.held) {
 .log .d .dc { overflow: visible; text-align: left; white-space: nowrap; }
 .log .val { text-align: right; }
 .log .c { text-align: center; }
-.log .row.touch .hex { color: var(--accent); }
-.log .hex { color: var(--accent); }
+.log .row.touch .hex { color: #e0a15a; }
+.log .hex { color: #e0a15a; }
 .log .src-touch { color: #8eb8e0; }
 .log .row.event { color: var(--ok); }
 .log .row.event.off { color: var(--warn); }
