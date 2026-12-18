@@ -3238,11 +3238,11 @@ try {
           && [48, 60, 72].every((n) => Math.abs(S.mixNorm(n, "small-speaker", "soft-piano") - classic(n, "small-speaker")) < 1e-12)
       };
     });
-    check("play: Voice choice defaults to Soft Piano, saves, clamps, and keeps today's piano mix",
+    check("play: Tone choice defaults to Soft Piano, saves, clamps, and keeps today's piano mix",
       voiceMap.def === "soft-piano" && voiceMap.ids.join(",") === "soft-piano,electric-piano,organ"
-        && voiceMap.legend === "Voice" && voiceMap.group === "radiogroup:Voice"
-        && voiceMap.labels.join(",") === "Soft Piano,Electric Piano,Organ,Sample"
-        && voiceMap.values.join(",") === "soft-piano,electric-piano,organ,sample"
+        && voiceMap.legend === "Tone" && voiceMap.group === "radiogroup:Tone"
+        && voiceMap.labels.join(",") === "Soft Piano,Electric Piano,Organ"
+        && voiceMap.values.join(",") === "soft-piano,electric-piano,organ"
         && voiceMap.softOsc === "triangle:-7:0.72,triangle:6:0.58"
         && voiceMap.softEnv === JSON.stringify({ attack: 0.008, points: [[0.67, 0.06], [0.3, 1.6], [0, 7.5]] })
         && voiceMap.softFilter.base === 700 && voiceMap.softFilter.vel === 4800 && voiceMap.softFilter.sweep === 0.42
@@ -3250,7 +3250,7 @@ try {
         && voiceMap.epBrighter
         && voiceMap.organSustain && voiceMap.mix
         && voiceMap.mid.voice === "electric-piano" && voiceMap.mid.saved === "electric-piano"
-        && voiceMap.mid.pressed.join(",") === "false,true,false,false"
+        && voiceMap.mid.pressed.join(",") === "false,true,false"
         && voiceMap.fallback === "soft-piano" && voiceMap.organSet === "organ" && voiceMap.restored === "soft-piano",
       JSON.stringify(voiceMap));
     const sampleCheck = await p.evaluate(async () => {
@@ -3290,7 +3290,7 @@ try {
       await new Promise((r) => setTimeout(r, 20));
       const permStatus = statusEl.textContent.trim();
       Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: origMD });
-      // Test loadPcm -> persists to IndexedDB, selects sample voice, shows Clear -> then Clear removes it
+      // Test loadPcm -> unsaved draft is active, shows Save + Clear -> then Clear discards it
       const tone = new Float32Array(4410); // 0.1s at 44100
       for (let i = 0; i < tone.length; i++) tone[i] = 0.4 * Math.sin(2 * Math.PI * 261.63 * i / 44100);
       await S.sample.loadPcm([tone], 44100, true, true);
@@ -3318,7 +3318,7 @@ try {
         afterLoad, afterClear
       };
     });
-    check("play: Voice list is vertical and scrollable, and Sample trim/pitch/permission/storage work",
+    check("play: Tone list is vertical and scrollable, and sample trim/pitch/permission/draft work",
       sampleCheck.dir === "column" && (sampleCheck.overflowY === "auto" || sampleCheck.overflowY === "scroll")
         && sampleCheck.maxH > 0 && sampleCheck.touchAction === "none"
         && sampleCheck.b1.start === 40 && sampleCheck.b1.end === 120
@@ -3333,10 +3333,10 @@ try {
         && sampleCheck.afterLoad.voice === "sample"
         && sampleCheck.afterLoad.state.hasSample === true
         && sampleCheck.afterLoad.clearHidden === false
-        && sampleCheck.afterLoad.status === "Sample saved (0.1s)"
+        && sampleCheck.afterLoad.status === "Recorded (0.1s) — tap Save to keep"
         && sampleCheck.afterClear.state.hasSample === false
         && sampleCheck.afterClear.clearHidden === true
-        && sampleCheck.afterClear.status === "No sample saved",
+        && sampleCheck.afterClear.status === "No saved samples yet",
       JSON.stringify(sampleCheck));
     const emptySample = await p.evaluate(async () => {
       const S = window.__pfTest.sound;
@@ -3346,8 +3346,7 @@ try {
         el.dispatchEvent(new Event("change", { bubbles: true }));
       };
       S.setVoice("organ");
-      pick("sample");
-      const afterPick = { voice: S.voice(), status: document.getElementById("play-sample-status").textContent.trim(),
+      const afterPick = { voice: S.voice(),
         checked: [...document.querySelectorAll('#play-voice input')].filter((r) => r.checked).map((r) => r.value) };
       const tone = new Float32Array(4410);
       for (let i = 0; i < tone.length; i++) tone[i] = 0.4 * Math.sin(2 * Math.PI * 261.63 * i / 44100);
@@ -3358,11 +3357,10 @@ try {
       S.setVoice("soft-piano");
       return { afterPick, afterLoad, afterClear };
     });
-    check("play: Sample with no recording keeps the previous voice, and Clear returns to it",
+    check("play: Clear discards an unsaved recording and returns to the previous tone",
       emptySample.afterPick.voice === "organ" && emptySample.afterPick.checked.join(",") === "organ"
-        && emptySample.afterPick.status === "No sample saved — hold Record to sample"
         && emptySample.afterLoad === "sample"
-        && emptySample.afterClear.voice === "organ" && emptySample.afterClear.status === "No sample saved",
+        && emptySample.afterClear.voice === "organ",
       JSON.stringify(emptySample));
     const androidMic = await p.evaluate(async () => {
       const recBtn = document.getElementById("play-sample-record");
@@ -3453,7 +3451,7 @@ try {
       S.setVoice("soft-piano");
       return { decoded, holding, released, saved, errored, gumCalls };
     });
-    check("play: Android native recorder decodes PCM, trims, saves to IndexedDB, selects Sample, and errors reset cleanly",
+    check("play: Android native recorder decodes PCM, trims, activates the unsaved clip, and errors reset cleanly",
       nativeSample.decoded.length === 5
         && Math.abs(nativeSample.decoded[0]) < 1e-9
         && Math.abs(nativeSample.decoded[1] - 0.5) < 1e-6
@@ -3468,11 +3466,371 @@ try {
         && nativeSample.saved.voice === "sample" && nativeSample.saved.state.hasSample === true
         && nativeSample.saved.state.duration > 0.1 && nativeSample.saved.state.duration < 0.2
         && nativeSample.saved.clearHidden === false
-        && /^Sample saved/.test(nativeSample.saved.status)
+        && /^Recorded \(0\.[12]s\) — tap Save to keep$/.test(nativeSample.saved.status)
         && nativeSample.errored.status === "Recording too short — hold Record a bit longer."
         && nativeSample.errored.recording === false && nativeSample.errored.hasSample === true
         && nativeSample.errored.voice === "sample" && nativeSample.errored.label === "Hold to record",
       JSON.stringify(nativeSample));
+    const savedLib = await (async () => {
+      const q = await browser.newPage();
+      await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await q.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.sound && window.__pfTest.sound.sample, { timeout: 8000 });
+      await q.evaluate(() => new Promise((resolve) => {
+        const req = indexedDB.deleteDatabase("aplus.sample.v1");
+        req.onsuccess = req.onerror = req.onblocked = () => resolve();
+      }));
+      await q.evaluate(() => { localStorage.removeItem("aplus.sound.v1"); });
+      await q.reload({ waitUntil: "domcontentloaded" });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.sound.sample.library().loaded, { timeout: 8000 });
+      await openPlaySheet(q, "sound");
+      const out = await q.evaluate(async () => {
+        const S = window.__pfTest.sound;
+        const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        const $ = (id) => document.getElementById(id);
+        const toneRadios = () => [...document.querySelectorAll('#play-voice input[name="play-voice"]')];
+        const sampleRadios = () => [...document.querySelectorAll('#play-samples-list input[name="play-samples"]')];
+        const ui = () => ({
+          voice: S.voice(),
+          lib: S.sample.library(),
+          tones: toneRadios().filter((r) => r.checked).map((r) => r.value),
+          samples: sampleRadios().filter((r) => r.checked).map((r) => r.parentElement.textContent.trim()),
+          names: sampleRadios().map((r) => r.parentElement.textContent.trim()),
+          empty: !$("play-samples-empty").hidden,
+          save: !$("play-sample-save").hidden,
+          clear: !$("play-sample-clear").hidden,
+          del: !$("play-sample-delete").hidden,
+          nameRow: !$("play-sample-name-row").hidden,
+          status: $("play-sample-status").textContent.trim()
+        });
+        const pickTone = (v) => { const el = document.querySelector('#play-voice input[value="' + v + '"]'); el.checked = true; el.dispatchEvent(new Event("change", { bubbles: true })); };
+        const pickSample = (i) => { const el = sampleRadios()[i]; el.checked = true; el.dispatchEvent(new Event("change", { bubbles: true })); };
+        const tone = (hz, sec, amp) => { const a = new Float32Array(Math.round(44100 * sec)); for (let i = 0; i < a.length; i++) a[i] = amp * Math.sin(2 * Math.PI * hz * i / 44100); return a; };
+        const idbAll = () => new Promise((resolve) => {
+          const req = indexedDB.open("aplus.sample.v1", 1);
+          req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction("samples", "readonly");
+            const store = tx.objectStore("samples");
+            const k = store.getAllKeys(), v = store.getAll();
+            tx.oncomplete = () => { db.close(); resolve(k.result.map((key, i) => ({ key, id: v.result[i].id, name: v.result[i].name, rate: v.result[i].sampleRate, pcm: !!(v.result[i].pcm && v.result[i].pcm.length), dur: v.result[i].duration, created: !!v.result[i].createdAt }))); };
+          };
+          req.onerror = () => resolve(null);
+        });
+        // Play a key and see what sounded: buffer source (sample) with its rate, or oscillators (synth).
+        if (!window.__ap60Spy) {
+          window.__ap60Spy = [];
+          const bs = AudioBufferSourceNode.prototype.start;
+          AudioBufferSourceNode.prototype.start = function (...a) {
+            window.__ap60Spy.push({ kind: "buffer", rate: this.__ap60Rate != null ? this.__ap60Rate : this.playbackRate.value, len: this.buffer ? this.buffer.duration : 0 });
+            return bs.apply(this, a);
+          };
+          const set = AudioParam.prototype.setValueAtTime;
+          AudioParam.prototype.setValueAtTime = function (v, at) {
+            // Remember the rate scheduled on a sample source's playbackRate.
+            if (window.__ap60Src && this === window.__ap60Src.playbackRate) window.__ap60Src.__ap60Rate = v;
+            return set.call(this, v, at);
+          };
+          const cbs = BaseAudioContext.prototype.createBufferSource;
+          BaseAudioContext.prototype.createBufferSource = function (...a) { const s = cbs.apply(this, a); window.__ap60Src = s; return s; };
+          const os = OscillatorNode.prototype.start;
+          OscillatorNode.prototype.start = function (...a) { window.__ap60Spy.push({ kind: "osc" }); return os.apply(this, a); };
+        }
+        const playKey = async (n) => {
+          window.__ap60Spy.length = 0;
+          const key = document.querySelector('#keyboard .key[data-note="' + n + '"]');
+          const pe = (type) => key.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 77, pointerType: "touch" }));
+          pe("pointerdown");
+          await wait(30);
+          pe("pointerup");
+          await wait(30);
+          const s = window.__ap60Spy.slice();
+          return { buffer: s.filter((x) => x.kind === "buffer").length, osc: s.filter((x) => x.kind === "osc").length,
+            rate: (s.find((x) => x.kind === "buffer") || {}).rate, len: (s.find((x) => x.kind === "buffer") || {}).len };
+        };
+        if ($("btn-sound").getAttribute("aria-pressed") !== "true") $("btn-sound").click();
+        const toneList = document.querySelector("#play-voice .play-voice-list");
+        const samplesList = $("play-samples-list");
+        const lists = {
+          toneLegend: document.querySelector("#play-voice legend").textContent.trim(),
+          samplesLegend: document.querySelector("#play-samples legend").textContent.trim(),
+          samplesRole: samplesList.getAttribute("role") + ":" + samplesList.getAttribute("aria-label"),
+          toneLabels: [...toneList.querySelectorAll("label")].map((l) => l.textContent.trim()),
+          sampleRadio: !!document.querySelector('#play-voice input[value="sample"]'),
+          samplesBelowTone: !!(document.getElementById("play-voice").compareDocumentPosition(document.getElementById("play-samples")) & Node.DOCUMENT_POSITION_FOLLOWING),
+          recorderBelowSamples: !!(document.getElementById("play-samples").compareDocumentPosition($("play-sample")) & Node.DOCUMENT_POSITION_FOLLOWING),
+          toneDir: getComputedStyle(toneList).flexDirection, toneScroll: getComputedStyle(toneList).overflowY, toneMax: parseFloat(getComputedStyle(toneList).maxHeight),
+          samplesScroll: getComputedStyle(samplesList).overflowY, samplesMax: parseFloat(getComputedStyle(samplesList).maxHeight)
+        };
+        const initial = ui();
+
+        // Native bridge recording -> unsaved draft is active and playable.
+        pickTone("organ");
+        const calls = [];
+        const origMD = navigator.mediaDevices;
+        let gum = 0;
+        Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: () => { gum++; return Promise.reject(new Error("no")); } } });
+        window.AplusNative = { micPermission: () => "granted", requestMicPermission: () => {},
+          sampleRecStart: () => { calls.push("start"); return true; }, sampleRecStop: () => { calls.push("stop"); }, sampleRecCancel: () => { calls.push("cancel"); } };
+        const recBtn = $("play-sample-record");
+        const ptr = (type, id) => recBtn.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: id, pointerType: "touch" }));
+        const nativePcm = (sec, hz) => {
+          const sr = 16000, n = Math.round(sr * (sec + 0.2)), bytes = new Uint8Array(n * 2);
+          for (let i = 0; i < n; i++) {
+            const ts = i / sr;
+            const v = (ts > 0.1 && ts < 0.1 + sec) ? Math.round(12000 * Math.sin(2 * Math.PI * hz * ts)) : 0;
+            bytes[i * 2] = v & 0xFF; bytes[i * 2 + 1] = (v >> 8) & 0xFF;
+          }
+          let bin = ""; for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+          return { sr, b64: btoa(bin) };
+        };
+        ptr("pointerdown", 201); ptr("pointerup", 201);
+        const a = nativePcm(0.8, 330);
+        window.aplusNativeSample(a.sr, a.b64);
+        await wait(150);
+        const nativeDraft = ui();
+        const nativeDraftPlay = await playKey(71);
+        const nativeIdb = await idbAll();
+
+        // Save opens the inline name row prefilled with the next default name.
+        $("play-sample-save").click();
+        const nameOpen = { ui: ui(), value: $("play-sample-name").value, focused: document.activeElement === $("play-sample-name"),
+          sel: [$("play-sample-name").selectionStart, $("play-sample-name").selectionEnd] };
+        $("play-sample-name-cancel").click();
+        const nameCancel = ui();
+        $("play-sample-save").click();
+        $("play-sample-name-row").requestSubmit();
+        await wait(150);
+        const saved1 = ui();
+        const saved1Idb = await idbAll();
+        const saved1Play = await playKey(60);
+
+        // Switching: built-in tone unselects the sample and hides Delete; selecting the sample again restores it.
+        pickTone("electric-piano");
+        const toneAfterSample = ui();
+        const tonePlay = await playKey(60);
+        pickSample(0);
+        const sampleAgain = ui();
+
+        // Browser path: getUserMedia + MediaRecorder -> draft -> Clear restores the previous tone.
+        delete window.AplusNative;
+        const wavBlob = (hz, sec) => {
+          const sr = 44100, n = Math.round(sr * sec), buf = new ArrayBuffer(44 + n * 2), dv = new DataView(buf);
+          const str = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+          str(0, "RIFF"); dv.setUint32(4, 36 + n * 2, true); str(8, "WAVE"); str(12, "fmt "); dv.setUint32(16, 16, true);
+          dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true);
+          dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, "data"); dv.setUint32(40, n * 2, true);
+          for (let i = 0; i < n; i++) { const ts = i / sr; const v = (ts > 0.05 && ts < sec - 0.05) ? 0.4 * Math.sin(2 * Math.PI * hz * ts) : 0; dv.setInt16(44 + i * 2, Math.round(v * 32767), true); }
+          return new Blob([buf], { type: "audio/wav" });
+        };
+        let stopped = 0;
+        Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: () => { gum++; return Promise.resolve({ getTracks: () => [{ stop: () => { stopped++; } }] }); } } });
+        const RealMR = window.MediaRecorder;
+        function FakeMR(stream) { this.stream = stream; this.state = "inactive"; this.mimeType = "audio/wav"; }
+        FakeMR.isTypeSupported = () => true;
+        FakeMR.prototype.start = function () { this.state = "recording"; };
+        FakeMR.prototype.stop = function () {
+          this.state = "inactive";
+          const self = this;
+          setTimeout(() => {
+            if (self.ondataavailable) self.ondataavailable({ data: wavBlob(520, 0.6) });
+            if (self.onstop) self.onstop();
+          }, 0);
+        };
+        window.MediaRecorder = FakeMR;
+        pickTone("organ");
+        ptr("pointerdown", 202);
+        await wait(80);
+        const browserHolding = S.sample.state().recording;
+        ptr("pointerup", 202);
+        await wait(400);
+        window.MediaRecorder = RealMR;
+        const browserDraft = ui();
+        const browserDraftPlay = await playKey(60);
+        $("play-sample-clear").click();
+        const browserCleared = ui();
+        const browserClearedPlay = await playKey(60);
+
+        // Second recording saved with a custom name.
+        await S.sample.loadPcm([tone(520, 0.3, 0.4)], 44100);
+        const draft2 = ui();
+        // Choosing a tone while a draft exists keeps the draft available.
+        pickTone("soft-piano");
+        const toneKeepsDraft = ui();
+        $("play-sample-save").click();
+        const default2 = $("play-sample-name").value;
+        $("play-sample-name").value = "Bell";
+        $("play-sample-name-row").requestSubmit();
+        await wait(150);
+        const saved2 = ui();
+        const saved2Play = await playKey(57);
+        pickSample(0);
+        const firstAgain = ui();
+        const firstAgainPlay = await playKey(60);
+        const gumCalls = gum;
+        Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: origMD });
+        return { lists, initial, nativeDraft, nativeDraftPlay, nativeIdb, nameOpen, nameCancel, saved1, saved1Idb, saved1Play,
+          toneAfterSample, tonePlay, sampleAgain, browserHolding, browserDraft, browserDraftPlay, browserCleared, browserClearedPlay,
+          draft2, toneKeepsDraft, default2, saved2, saved2Play, firstAgain, firstAgainPlay, gumCalls, calls };
+      });
+
+      // Reload: saved samples persist and the selected one stays active.
+      await q.reload({ waitUntil: "domcontentloaded" });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.sound.sample.library().loaded, { timeout: 8000 });
+      await openPlaySheet(q, "sound");
+      const readUi = () => q.evaluate(() => {
+        const S = window.__pfTest.sound;
+        return {
+          voice: S.voice(), lib: S.sample.library(),
+          tones: [...document.querySelectorAll('#play-voice input[name="play-voice"]')].filter((r) => r.checked).map((r) => r.value),
+          samples: [...document.querySelectorAll('#play-samples-list input[name="play-samples"]')].filter((r) => r.checked).map((r) => r.parentElement.textContent.trim()),
+          names: [...document.querySelectorAll('#play-samples-list input[name="play-samples"]')].map((r) => r.parentElement.textContent.trim()),
+          del: !document.getElementById("play-sample-delete").hidden,
+          save: !document.getElementById("play-sample-save").hidden,
+          status: document.getElementById("play-sample-status").textContent.trim(),
+          pref: JSON.parse(localStorage.getItem("aplus.sound.v1") || "{}")
+        };
+      });
+      const reloaded = await readUi();
+      const reloadPlay = await q.evaluate(async () => {
+        const key = document.querySelector('#keyboard .key[data-note="60"]');
+        if (document.getElementById("btn-sound").getAttribute("aria-pressed") !== "true") document.getElementById("btn-sound").click();
+        let buffers = 0;
+        const bs = AudioBufferSourceNode.prototype.start;
+        AudioBufferSourceNode.prototype.start = function (...a) { buffers++; return bs.apply(this, a); };
+        const pe = (type) => key.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: 78, pointerType: "touch" }));
+        pe("pointerdown");
+        await new Promise((r) => setTimeout(r, 40));
+        pe("pointerup");
+        AudioBufferSourceNode.prototype.start = bs;
+        return buffers;
+      });
+
+      // Delete the selected sample: removed from list and IndexedDB, previous tone (last built-in) returns.
+      const deleted = await q.evaluate(async () => {
+        document.getElementById("play-sample-delete").click();
+        await new Promise((r) => setTimeout(r, 150));
+        const S = window.__pfTest.sound;
+        const rows = await new Promise((resolve) => {
+          const req = indexedDB.open("aplus.sample.v1", 1);
+          req.onsuccess = () => { const db = req.result; const tx = db.transaction("samples", "readonly"); const v = tx.objectStore("samples").getAll(); tx.oncomplete = () => { db.close(); resolve(v.result.map((x) => x.name)); }; };
+        });
+        return { voice: S.voice(), lib: S.sample.library(), rows,
+          names: [...document.querySelectorAll('#play-samples-list input[name="play-samples"]')].map((r) => r.parentElement.textContent.trim()),
+          tones: [...document.querySelectorAll('#play-voice input[name="play-voice"]')].filter((r) => r.checked).map((r) => r.value),
+          del: !document.getElementById("play-sample-delete").hidden, hasSample: S.sample.state().hasSample };
+      });
+      await q.close();
+
+      // Migration: older single sample under key "main", and a missing persisted sample id falls back to Soft Piano.
+      const m = await browser.newPage();
+      await m.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+      await m.waitForFunction(() => window.__pfTest && window.__pfTest.sound.sample.library().loaded, { timeout: 8000 });
+      await m.evaluate(() => new Promise((resolve) => {
+        const del = indexedDB.deleteDatabase("aplus.sample.v1");
+        del.onsuccess = del.onerror = del.onblocked = () => {
+          const req = indexedDB.open("aplus.sample.v1", 1);
+          req.onupgradeneeded = () => { req.result.createObjectStore("samples"); };
+          req.onsuccess = () => {
+            const db = req.result, tx = db.transaction("samples", "readwrite");
+            const ch = new Float32Array(4410); for (let i = 0; i < ch.length; i++) ch[i] = 0.3 * Math.sin(2 * Math.PI * 261.63 * i / 44100);
+            tx.objectStore("samples").put({ channels: [ch], sampleRate: 44100, duration: 0.1 }, "main");
+            tx.oncomplete = () => { db.close(); localStorage.setItem("aplus.sound.v1", JSON.stringify({ on: true, volume: 0.8, voice: "sample" })); resolve(); };
+          };
+        };
+      }));
+      await m.reload({ waitUntil: "domcontentloaded" });
+      await m.waitForFunction(() => window.__pfTest && window.__pfTest.sound.sample.library().loaded, { timeout: 8000 });
+      const migrated = await m.evaluate(() => new Promise((resolve) => {
+        const S = window.__pfTest.sound;
+        const req = indexedDB.open("aplus.sample.v1", 1);
+        req.onsuccess = () => { const db = req.result; const tx = db.transaction("samples", "readonly"); const st = tx.objectStore("samples"); const k = st.getAllKeys(), v = st.getAll();
+          tx.oncomplete = () => { db.close(); resolve({ voice: S.voice(), lib: S.sample.library(), keys: k.result, names: v.result.map((x) => x.name),
+            listNames: [...document.querySelectorAll('#play-samples-list input')].map((r) => r.parentElement.textContent.trim()) }); }; };
+      }));
+      await m.evaluate(() => { localStorage.setItem("aplus.sound.v1", JSON.stringify({ on: true, volume: 0.8, voice: "sample", sampleId: "missing-id" })); });
+      await m.reload({ waitUntil: "domcontentloaded" });
+      await m.waitForFunction(() => window.__pfTest && window.__pfTest.sound.sample.library().loaded, { timeout: 8000 });
+      const missing = await m.evaluate(() => ({ voice: window.__pfTest.sound.voice(), lib: window.__pfTest.sound.sample.library(),
+        tones: [...document.querySelectorAll('#play-voice input[name="play-voice"]')].filter((r) => r.checked).map((r) => r.value),
+        names: [...document.querySelectorAll('#play-samples-list input')].map((r) => r.parentElement.textContent.trim()) }));
+      await m.close();
+      return { ...out, reloaded, reloadPlay, deleted, migrated, missing };
+    })();
+    const L = savedLib.lists;
+    check("play: Sound has separate Tone (built-ins) and Samples scrollable lists, recorder below",
+      L.toneLegend === "Tone" && L.samplesLegend === "Samples" && L.samplesRole === "radiogroup:Samples"
+        && L.toneLabels.join(",") === "Soft Piano,Electric Piano,Organ" && L.sampleRadio === false
+        && L.samplesBelowTone && L.recorderBelowSamples
+        && L.toneDir === "column" && (L.toneScroll === "auto" || L.toneScroll === "scroll") && L.toneMax > 0
+        && (L.samplesScroll === "auto" || L.samplesScroll === "scroll") && L.samplesMax > 0
+        && savedLib.initial.empty === true && savedLib.initial.names.length === 0 && savedLib.initial.save === false
+        && savedLib.initial.clear === false && savedLib.initial.del === false,
+      JSON.stringify({ L, initial: savedLib.initial }));
+    const nd = savedLib.nativeDraft;
+    check("play: native recording becomes an unsaved draft that plays on the keyboard, with no Tone or sample selected",
+      nd.voice === "sample" && nd.lib.draft === true && nd.lib.draftActive === true && nd.tones.length === 0 && nd.samples.length === 0
+        && nd.save === true && nd.clear === true && nd.del === false
+        && /^Recorded \(0\.[89]s\) — tap Save to keep$/.test(nd.status)
+        && savedLib.nativeDraftPlay.buffer === 1 && savedLib.nativeDraftPlay.osc === 0 && Math.abs(savedLib.nativeDraftPlay.rate - Math.pow(2, 11 / 12)) < 1e-6
+        && savedLib.nativeIdb.length === 0 && savedLib.gumCalls === 1,
+      JSON.stringify({ nd, play: savedLib.nativeDraftPlay, idb: savedLib.nativeIdb, gum: savedLib.gumCalls }));
+    check("play: Save opens an inline name field prefilled with Sample 1, focused and selected; Cancel keeps the draft",
+      savedLib.nameOpen.ui.nameRow === true && savedLib.nameOpen.value === "Sample 1" && savedLib.nameOpen.focused
+        && savedLib.nameOpen.sel[0] === 0 && savedLib.nameOpen.sel[1] === "Sample 1".length
+        && savedLib.nameCancel.nameRow === false && savedLib.nameCancel.lib.draft === true && savedLib.nameCancel.voice === "sample",
+      JSON.stringify({ open: savedLib.nameOpen, cancel: savedLib.nameCancel }));
+    check("play: saving the draft stores the named sample in IndexedDB, lists it, and selects it",
+      savedLib.saved1.names.join(",") === "Sample 1" && savedLib.saved1.samples.join(",") === "Sample 1" && savedLib.saved1.tones.length === 0
+        && savedLib.saved1.lib.draft === false && savedLib.saved1.voice === "sample" && savedLib.saved1.del === true
+        && savedLib.saved1.save === false && savedLib.saved1.clear === false && savedLib.saved1.empty === false
+        && savedLib.saved1Idb.length === 1 && savedLib.saved1Idb[0].name === "Sample 1" && savedLib.saved1Idb[0].id === savedLib.saved1Idb[0].key
+        && savedLib.saved1Idb[0].pcm && savedLib.saved1Idb[0].rate === 16000 && savedLib.saved1Idb[0].created
+        && savedLib.saved1Play.buffer === 1 && savedLib.saved1Play.osc === 0,
+      JSON.stringify({ saved1: savedLib.saved1, idb: savedLib.saved1Idb, play: savedLib.saved1Play }));
+    check("play: a built-in Tone unselects the saved sample and hides Delete; reselecting the sample plays it",
+      savedLib.toneAfterSample.voice === "electric-piano" && savedLib.toneAfterSample.tones.join(",") === "electric-piano"
+        && savedLib.toneAfterSample.samples.length === 0 && savedLib.toneAfterSample.del === false
+        && savedLib.tonePlay.osc > 0 && savedLib.tonePlay.buffer === 0
+        && savedLib.sampleAgain.voice === "sample" && savedLib.sampleAgain.samples.join(",") === "Sample 1"
+        && savedLib.sampleAgain.tones.length === 0 && savedLib.sampleAgain.del === true,
+      JSON.stringify({ tone: savedLib.toneAfterSample, tonePlay: savedLib.tonePlay, again: savedLib.sampleAgain }));
+    check("play: browser MediaRecorder recording makes a playable draft, and Clear returns to the previous tone",
+      savedLib.browserHolding === true
+        && savedLib.browserDraft.voice === "sample" && savedLib.browserDraft.lib.draft === true && savedLib.browserDraft.tones.length === 0
+        && savedLib.browserDraft.samples.length === 0 && savedLib.browserDraft.save && savedLib.browserDraft.clear
+        && /^Recorded \(0\.[3-6]s\) — tap Save to keep$/.test(savedLib.browserDraft.status)
+        && savedLib.browserDraftPlay.buffer === 1 && savedLib.browserDraftPlay.osc === 0
+        && savedLib.browserCleared.voice === "organ" && savedLib.browserCleared.tones.join(",") === "organ"
+        && savedLib.browserCleared.lib.draft === false && savedLib.browserCleared.save === false
+        && savedLib.browserCleared.samples.join(",") === ""
+        && savedLib.browserClearedPlay.osc > 0 && savedLib.browserClearedPlay.buffer === 0,
+      JSON.stringify({ holding: savedLib.browserHolding, draft: savedLib.browserDraft, play: savedLib.browserDraftPlay, cleared: savedLib.browserCleared, clearedPlay: savedLib.browserClearedPlay }));
+    check("play: second sample saves under a custom name; samples switch between each other",
+      savedLib.draft2.lib.draft === true && savedLib.toneKeepsDraft.voice === "soft-piano" && savedLib.toneKeepsDraft.lib.draft === true
+        && savedLib.toneKeepsDraft.save === true && savedLib.toneKeepsDraft.samples.length === 0
+        && savedLib.default2 === "Sample 2"
+        && savedLib.saved2.names.join(",") === "Sample 1,Bell" && savedLib.saved2.samples.join(",") === "Bell" && savedLib.saved2.del === true
+        && savedLib.saved2Play.buffer === 1 && Math.abs(savedLib.saved2Play.rate - Math.pow(2, -3 / 12)) < 1e-6
+        && savedLib.firstAgain.samples.join(",") === "Sample 1" && savedLib.firstAgain.tones.length === 0
+        && savedLib.firstAgainPlay.buffer === 1 && Math.abs(savedLib.firstAgainPlay.len - savedLib.saved1Play.len) < 1e-6,
+      JSON.stringify({ d2: savedLib.draft2, keep: savedLib.toneKeepsDraft, def2: savedLib.default2, s2: savedLib.saved2, p2: savedLib.saved2Play, first: savedLib.firstAgain, fp: savedLib.firstAgainPlay, p1: savedLib.saved1Play }));
+    check("play: saved samples and the selected sample persist across reload and play",
+      savedLib.reloaded.names.join(",") === "Sample 1,Bell" && savedLib.reloaded.samples.join(",") === "Sample 1"
+        && savedLib.reloaded.voice === "sample" && savedLib.reloaded.tones.length === 0 && savedLib.reloaded.del === true
+        && savedLib.reloadPlay >= 1,
+      JSON.stringify({ reloaded: savedLib.reloaded, play: savedLib.reloadPlay }));
+    check("play: Delete removes the selected saved sample from the list and IndexedDB and restores the previous tone",
+      savedLib.deleted.names.join(",") === "Bell" && savedLib.deleted.rows.join(",") === "Bell"
+        && savedLib.deleted.voice !== "sample" && savedLib.deleted.tones.length === 1 && savedLib.deleted.del === false
+        && savedLib.deleted.lib.activeId === null,
+      JSON.stringify(savedLib.deleted));
+    check("play: an older single stored sample migrates to Sample 1 and stays selected; a missing sample id falls back to Soft Piano",
+      savedLib.migrated.names.join(",") === "Sample 1" && savedLib.migrated.keys.indexOf("main") === -1
+        && savedLib.migrated.listNames.join(",") === "Sample 1" && savedLib.migrated.voice === "sample"
+        && savedLib.missing.voice === "soft-piano" && savedLib.missing.tones.join(",") === "soft-piano"
+        && savedLib.missing.names.join(",") === "Sample 1",
+      JSON.stringify({ migrated: savedLib.migrated, missing: savedLib.missing }));
     await p.click("#play-menu-back");
     await p.click("#play-menu-keyboard");
     const tabK = await sheetTabInfo();

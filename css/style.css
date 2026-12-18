@@ -1285,23 +1285,51 @@ body.mode-play .play-sheet:not([hidden]) {
 .play-sheet-panel .sound-toggle[aria-pressed="true"] { background: var(--accent-soft); }
 .play-sheet-panel .sound-volume { flex: 1 1 auto; width: auto; min-width: 50px; }
 #play-panel-sound .play-keys { width: 100%; margin-top: 2px; }
-#play-voice .play-voice-list {
+#play-voice .play-voice-list, #play-samples .play-voice-list {
   display: flex;
   flex-direction: column;
   flex-wrap: nowrap;
   align-items: stretch;
-  gap: 6px;
-  max-height: 210px;
+  gap: 4px;
+  max-height: 124px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding-right: 2px;
 }
-#play-voice .play-voice-list label {
+#play-samples .play-voice-list { max-height: 92px; }
+#play-samples .play-voice-list:empty { display: none; }
+#play-voice .play-voice-list label, #play-samples .play-voice-list label {
   flex: 0 0 auto;
   width: 100%;
   box-sizing: border-box;
   text-align: left;
-  padding: 10px 12px;
+  padding: 8px 12px;
+  font-size: 0.9rem;
+}
+.play-samples-empty {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+.play-samples-empty[hidden] { display: none; }
+.play-sample-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.play-sample-name[hidden] { display: none; }
+.play-sample-name-label { font-size: 0.86rem; color: var(--text); }
+.play-sample-name input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
   font-size: 0.9rem;
 }
 .play-sample {
@@ -1332,14 +1360,14 @@ body.mode-play .play-sheet:not([hidden]) {
   border-color: #d95448;
   color: #fff;
 }
-#play-sample-clear {
+#play-sample .play-sample-side {
   flex: 0 0 auto;
   width: auto;
   min-height: 44px;
   padding: 8px 14px;
   cursor: pointer;
 }
-#play-sample-clear[hidden] { display: none; }
+.play-sample-side[hidden] { display: none; }
 .play-sample-status {
   margin: 0;
   font-size: 0.8rem;

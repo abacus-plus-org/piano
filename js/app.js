@@ -3056,13 +3056,15 @@
           audio.volume = Math.max(0, Math.min(1, v.volume));
         }
         if (typeof v.voice === "string" && isValidVoice(v.voice)) audio.voice = v.voice;
+        if (typeof v.sampleId === "string") sampleLib.pendingId = v.sampleId;
       }
     } catch (e) {}
   }
 
   function saveSoundPref() {
     try {
-      localStorage.setItem(SOUND_STORE_KEY, JSON.stringify({ on: audio.enabled, volume: audio.volume, voice: audio.voice }));
+      localStorage.setItem(SOUND_STORE_KEY, JSON.stringify({ on: audio.enabled, volume: audio.volume, voice: audio.voice,
+        sampleId: audio.voice === SAMPLE_VOICE_ID && !sampleLib.draftActive ? sampleLib.activeId : null }));
     } catch (e) {}
   }
 
@@ -3336,7 +3338,7 @@
 
   /* ---------- recorded sample voice (local-only IndexedDB) ---------- */
 
-  var sampleState = { pcm: null, buffer: null, bufferCtx: null, status: "No sample saved" };
+  var sampleState = { pcm: null, buffer: null, bufferCtx: null, status: "No saved samples yet" };
   var sampleRec = {
     holding: false, pointerId: null, keyDown: false,
     requesting: false, recording: false, native: false,
@@ -3345,8 +3347,17 @@
   var sampleEls = {
     record: document.getElementById("play-sample-record"),
     clear: document.getElementById("play-sample-clear"),
-    status: document.getElementById("play-sample-status")
+    save: document.getElementById("play-sample-save"),
+    del: document.getElementById("play-sample-delete"),
+    status: document.getElementById("play-sample-status"),
+    list: document.getElementById("play-samples-list"),
+    empty: document.getElementById("play-samples-empty"),
+    nameRow: document.getElementById("play-sample-name-row"),
+    name: document.getElementById("play-sample-name"),
+    nameCancel: document.getElementById("play-sample-name-cancel")
   };
+  // Saved samples live in IndexedDB only. draft is an unsaved recording; activeId is the saved sample in use.
+  var sampleLib = { list: [], draft: null, activeId: null, pendingId: null, loaded: false };
 
   function samplePlaybackRate(midiNote) {
     return Math.pow(2, (midiNote - SAMPLE_REF_NOTE) / 12);
@@ -3454,19 +3465,6 @@
     if (sampleEls.status) sampleEls.status.textContent = text;
   }
 
-  function syncSampleUI() {
-    var has = !!(sampleState.pcm && sampleState.pcm.duration > 0);
-    if (sampleEls.clear) {
-      sampleEls.clear.hidden = !has;
-      sampleEls.clear.disabled = !has;
-    }
-    if (sampleEls.record) {
-      sampleEls.record.classList.toggle("recording", !!sampleRec.recording);
-      sampleEls.record.textContent = sampleRec.recording ? "Recording…" : "Hold to record";
-      sampleEls.record.setAttribute("aria-pressed", sampleRec.recording ? "true" : "false");
-    }
-    if (sampleEls.status) sampleEls.status.textContent = sampleState.status;
-  }
 
   function openSampleDb() {
     return new Promise(function (resolve, reject) {
@@ -3483,62 +3481,261 @@
     });
   }
 
-  function idbReadSample() {
+  function idbSampleTx(mode, run) {
     return openSampleDb().then(function (db) {
       return new Promise(function (resolve, reject) {
-        var tx = db.transaction(SAMPLE_STORE_NAME, "readonly");
-        var req = tx.objectStore(SAMPLE_STORE_NAME).get(SAMPLE_KEY);
-        req.onsuccess = function () { resolve(req.result || null); };
-        req.onerror = function () { reject(req.error); };
-        tx.oncomplete = function () { try { db.close(); } catch (e) {} };
-      });
-    }).catch(function () { return null; });
-  }
-
-  function idbWriteSample(rec) {
-    return openSampleDb().then(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction(SAMPLE_STORE_NAME, "readwrite");
-        tx.objectStore(SAMPLE_STORE_NAME).put(rec, SAMPLE_KEY);
-        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(); };
+        var tx = db.transaction(SAMPLE_STORE_NAME, mode);
+        var out = run(tx.objectStore(SAMPLE_STORE_NAME));
+        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(out && out.result !== undefined ? out.result : undefined); };
         tx.onerror = function () { try { db.close(); } catch (e) {} reject(tx.error); };
       });
     });
   }
 
-  function idbDeleteSample() {
-    return openSampleDb().then(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction(SAMPLE_STORE_NAME, "readwrite");
-        tx.objectStore(SAMPLE_STORE_NAME).delete(SAMPLE_KEY);
-        tx.oncomplete = function () { try { db.close(); } catch (e) {} resolve(); };
-        tx.onerror = function () { try { db.close(); } catch (e) {} reject(tx.error); };
-      });
-    }).catch(function () {});
+  function sampleChannels(rec) {
+    var ch = rec && (rec.pcm || rec.channels);
+    return ch && ch.length && ch[0] && ch[0].length ? ch : null;
   }
 
-  function applySamplePcm(rec, persist, selectVoice) {
+  function normalizeSavedSample(rec, key) {
+    var ch = sampleChannels(rec);
+    if (!ch || !(rec.sampleRate > 0)) return null;
+    var channels = [];
+    for (var i = 0; i < ch.length; i++) channels.push(ch[i] instanceof Float32Array ? ch[i] : new Float32Array(ch[i]));
+    return {
+      id: String(rec.id || key),
+      name: typeof rec.name === "string" && rec.name ? rec.name : "",
+      sampleRate: rec.sampleRate,
+      pcm: channels,
+      duration: rec.duration > 0 ? rec.duration : channels[0].length / rec.sampleRate,
+      createdAt: rec.createdAt || 0
+    };
+  }
+
+  function nextSampleName(list) {
+    var used = {}, n = 1;
+    list.forEach(function (s) { used[s.name] = true; });
+    while (used["Sample " + n]) n++;
+    return "Sample " + n;
+  }
+
+  // Reads all saved samples. An older single sample (key "main", no id) becomes "Sample 1".
+  function idbLoadSamples() {
+    return openSampleDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(SAMPLE_STORE_NAME, "readonly");
+        var store = tx.objectStore(SAMPLE_STORE_NAME);
+        var keysReq = store.getAllKeys();
+        var valsReq = store.getAll();
+        tx.oncomplete = function () {
+          try { db.close(); } catch (e) {}
+          var keys = keysReq.result || [], vals = valsReq.result || [], list = [], legacy = null;
+          for (var i = 0; i < vals.length; i++) {
+            if (keys[i] === SAMPLE_KEY && !(vals[i] && vals[i].id)) { legacy = vals[i]; continue; }
+            var s = normalizeSavedSample(vals[i], keys[i]);
+            if (s) list.push(s);
+          }
+          list.sort(function (a, b) { return (a.createdAt - b.createdAt) || (a.name < b.name ? -1 : 1); });
+          resolve({ list: list, legacy: legacy });
+        };
+        tx.onerror = function () { try { db.close(); } catch (e) {} reject(tx.error); };
+      });
+    }).catch(function () { return { list: [], legacy: null }; });
+  }
+
+  function idbPutSample(s) {
+    return idbSampleTx("readwrite", function (store) {
+      store.put({ id: s.id, name: s.name, sampleRate: s.sampleRate, pcm: s.pcm, duration: s.duration, createdAt: s.createdAt }, s.id);
+    });
+  }
+
+  function idbRemoveSample(id) {
+    return idbSampleTx("readwrite", function (store) { store.delete(id); }).catch(function () {});
+  }
+
+  function findSavedSample(id) {
+    for (var i = 0; i < sampleLib.list.length; i++) if (sampleLib.list[i].id === id) return sampleLib.list[i];
+    return null;
+  }
+
+  function savedAsPcm(s) {
+    return { channels: s.pcm, sampleRate: s.sampleRate, duration: s.duration };
+  }
+
+  function setActivePcm(rec) {
     sampleState.pcm = rec;
     sampleState.buffer = null;
     sampleState.bufferCtx = null;
-    setSampleStatus(rec ? ("Sample saved (" + formatSampleDuration(rec.duration) + ")") : "No sample saved");
+  }
+
+  function renderSamplesList() {
+    var list = sampleEls.list;
+    if (list) {
+      list.textContent = "";
+      sampleLib.list.forEach(function (s) {
+        var label = document.createElement("label");
+        label.title = "Play this saved sample across the keyboard.";
+        var input = document.createElement("input");
+        input.type = "radio";
+        input.name = "play-samples";
+        input.value = s.id;
+        var on = sampleLib.activeId === s.id && audio.voice === SAMPLE_VOICE_ID && !sampleLib.draftActive;
+        input.checked = on;
+        input.setAttribute("aria-pressed", on ? "true" : "false");
+        label.appendChild(input);
+        label.appendChild(document.createTextNode(" " + s.name));
+        input.addEventListener("change", function () { if (input.checked) selectSavedSample(s.id); });
+        list.appendChild(label);
+      });
+    }
+    if (sampleEls.empty) sampleEls.empty.hidden = sampleLib.list.length > 0;
+  }
+
+  function syncSampleUI() {
+    var draft = !!sampleLib.draft;
+    var savedActive = !!(sampleLib.activeId && audio.voice === SAMPLE_VOICE_ID && !sampleLib.draftActive);
+    if (sampleEls.save) sampleEls.save.hidden = !draft;
+    if (sampleEls.clear) { sampleEls.clear.hidden = !draft; sampleEls.clear.disabled = !draft; }
+    if (sampleEls.del) sampleEls.del.hidden = !savedActive;
+    if (!draft && sampleEls.nameRow) sampleEls.nameRow.hidden = true;
+    if (sampleEls.record) {
+      sampleEls.record.classList.toggle("recording", !!sampleRec.recording);
+      sampleEls.record.textContent = sampleRec.recording ? "Recording…" : "Hold to record";
+      sampleEls.record.setAttribute("aria-pressed", sampleRec.recording ? "true" : "false");
+    }
+    if (sampleEls.status) sampleEls.status.textContent = sampleState.status;
+    renderSamplesList();
+  }
+
+  function rememberSampleSelection() {
+    saveSoundPref();
+  }
+
+  // A finished recording becomes the unsaved draft and plays right away.
+  function applySamplePcm(rec) {
+    if (!rec) return Promise.resolve();
+    sampleLib.draft = rec;
+    sampleLib.draftActive = true;
+    sampleLib.activeId = null;
+    setActivePcm(rec);
+    setSampleStatus("Recorded (" + formatSampleDuration(rec.duration) + ") — tap Save to keep");
+    setVoice(SAMPLE_VOICE_ID);
     syncSampleUI();
-    if (selectVoice && rec) setVoice(SAMPLE_VOICE_ID);
-    if (persist && rec) return idbWriteSample(rec).catch(function () {});
     return Promise.resolve();
   }
 
-  function clearSavedSample() {
-    if (audio.voice === SAMPLE_VOICE_ID) {
-      Object.keys(audio.voices).forEach(function (n) { stopVoice(parseInt(n, 10), true); });
-    }
-    sampleState.pcm = null;
-    sampleState.buffer = null;
-    sampleState.bufferCtx = null;
-    setSampleStatus("No sample saved");
+  function activateDraft() {
+    if (!sampleLib.draft) return;
+    sampleLib.draftActive = true;
+    sampleLib.activeId = null;
+    setActivePcm(sampleLib.draft);
+    setVoice(SAMPLE_VOICE_ID);
     syncSampleUI();
-    dropEmptySampleVoice();
-    return idbDeleteSample();
+  }
+
+  function clearDraft() {
+    if (!sampleLib.draft) return;
+    var wasActive = sampleLib.draftActive;
+    sampleLib.draft = null;
+    sampleLib.draftActive = false;
+    if (sampleEls.nameRow) sampleEls.nameRow.hidden = true;
+    if (wasActive) {
+      setActivePcm(null);
+      setVoice(lastSynthVoice);
+    }
+    setSampleStatus(sampleLib.list.length ? "Recording discarded" : "No saved samples yet");
+    syncSampleUI();
+  }
+
+  function selectSavedSample(id) {
+    var s = findSavedSample(id);
+    if (!s) return;
+    sampleLib.draftActive = false;
+    sampleLib.activeId = id;
+    setActivePcm(savedAsPcm(s));
+    setVoice(SAMPLE_VOICE_ID);
+    setSampleStatus(s.name + " (" + formatSampleDuration(s.duration) + ")");
+    syncSampleUI();
+  }
+
+  function openNameRow() {
+    if (!sampleLib.draft || !sampleEls.nameRow || !sampleEls.name) return;
+    sampleEls.name.value = nextSampleName(sampleLib.list);
+    sampleEls.nameRow.hidden = false;
+    try { sampleEls.name.focus(); sampleEls.name.select(); } catch (e) {}
+  }
+
+  function saveDraft(name) {
+    var draft = sampleLib.draft;
+    if (!draft) return Promise.resolve();
+    name = String(name || "").trim() || nextSampleName(sampleLib.list);
+    var s = {
+      id: "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      name: name,
+      sampleRate: draft.sampleRate,
+      pcm: draft.channels,
+      duration: draft.duration,
+      createdAt: Date.now()
+    };
+    sampleLib.list.push(s);
+    sampleLib.draft = null;
+    sampleLib.draftActive = false;
+    if (sampleEls.nameRow) sampleEls.nameRow.hidden = true;
+    return idbPutSample(s).catch(function () {}).then(function () {
+      selectSavedSample(s.id);
+      setSampleStatus("Saved \u201c" + s.name + "\u201d (" + formatSampleDuration(s.duration) + ")");
+      syncSampleUI();
+    });
+  }
+
+  function deleteActiveSample() {
+    var id = sampleLib.activeId;
+    if (!id || audio.voice !== SAMPLE_VOICE_ID) return Promise.resolve();
+    sampleLib.list = sampleLib.list.filter(function (s) { return s.id !== id; });
+    sampleLib.activeId = null;
+    if (sampleLib.draft) {
+      activateDraft();
+    } else {
+      setActivePcm(null);
+      setVoice(lastSynthVoice);
+    }
+    setSampleStatus("Sample deleted");
+    syncSampleUI();
+    return idbRemoveSample(id);
+  }
+
+  function clearSavedSample() {
+    clearDraft();
+    return Promise.resolve();
+  }
+
+  function loadSampleLibrary() {
+    return idbLoadSamples().then(function (res) {
+      sampleLib.list = res.list;
+      var legacy = res.legacy ? normalizeSavedSample(res.legacy, SAMPLE_KEY) : null;
+      var migrated = Promise.resolve(false);
+      if (legacy) {
+        legacy.id = "s" + Date.now().toString(36) + "legacy";
+        legacy.name = nextSampleName(sampleLib.list);
+        legacy.createdAt = legacy.createdAt || Date.now();
+        sampleLib.list.push(legacy);
+        migrated = idbPutSample(legacy).then(function () { return idbRemoveSample(SAMPLE_KEY); }).then(function () { return true; }, function () { return true; });
+      }
+      return migrated.then(function (didMigrate) {
+        sampleLib.loaded = true;
+        if (sampleLib.draft) { syncSampleUI(); return; }
+        var wantId = sampleLib.pendingId;
+        if (audio.voice === SAMPLE_VOICE_ID || wantId || (didMigrate && audio.voice === SAMPLE_VOICE_ID)) {
+          var pick = wantId ? findSavedSample(wantId) : null;
+          if (!pick && didMigrate && !wantId) pick = legacy;
+          if (!pick && !wantId && sampleLib.list.length === 1 && audio.voice === SAMPLE_VOICE_ID) pick = sampleLib.list[0];
+          if (pick) selectSavedSample(pick.id);
+          else { setActivePcm(null); setVoice(lastSynthVoice); }
+        }
+        if (audio.voice !== SAMPLE_VOICE_ID) setSampleStatus(sampleLib.list.length ? "" : "No saved samples yet");
+        syncSampleUI();
+      });
+    });
   }
 
   function stopStreamTracks(stream) {
@@ -3676,7 +3873,7 @@
         syncSampleUI();
         var blob = new Blob(chunks, { type: recorder.mimeType || mime || "audio/webm" });
         if (!blob.size || elapsed < 40) {
-          setSampleStatus(sampleState.pcm ? ("Sample saved (" + formatSampleDuration(sampleState.pcm.duration) + ") — hold longer to replace") : "Hold longer to record a sample.");
+          setSampleStatus(sampleState.pcm ? ("Recorded (" + formatSampleDuration(sampleState.pcm.duration) + ") — hold longer to replace") : "Hold longer to record a sample.");
           syncSampleUI();
           return;
         }
@@ -3685,13 +3882,13 @@
         decodeBlobForSample(blob).then(function (buf) {
           var trimmed = trimAudioBuffer(buf);
           if (!trimmed) {
-            setSampleStatus(sampleState.pcm ? ("Sample saved (" + formatSampleDuration(sampleState.pcm.duration) + ") — no sound detected") : "No sound detected — try again.");
+            setSampleStatus(sampleState.pcm ? ("Recorded (" + formatSampleDuration(sampleState.pcm.duration) + ") — no sound detected") : "No sound detected — try again.");
             syncSampleUI();
             return;
           }
-          return applySamplePcm(trimmed, true, true);
+          applySamplePcm(trimmed);
         }).catch(function () {
-          setSampleStatus(sampleState.pcm ? ("Sample saved (" + formatSampleDuration(sampleState.pcm.duration) + ") — could not decode") : "Could not process recording — try again.");
+          setSampleStatus(sampleState.pcm ? ("Recorded (" + formatSampleDuration(sampleState.pcm.duration) + ") — could not decode") : "Could not process recording — try again.");
           syncSampleUI();
         });
       };
@@ -3779,11 +3976,11 @@
     }
     len = bounds.end - bounds.start;
     if (!(sampleRate > 0) || len <= 0) {
-      setSampleStatus(sampleState.pcm ? ("Sample saved (" + formatSampleDuration(sampleState.pcm.duration) + ") — no sound detected") : "No sound detected — try again.");
+      setSampleStatus(sampleState.pcm ? ("Recorded (" + formatSampleDuration(sampleState.pcm.duration) + ") — no sound detected") : "No sound detected — try again.");
       syncSampleUI();
       return;
     }
-    applySamplePcm({ channels: [samples.slice(bounds.start, bounds.end)], sampleRate: sampleRate, duration: len / sampleRate }, true, true);
+    applySamplePcm({ channels: [samples.slice(bounds.start, bounds.end)], sampleRate: sampleRate, duration: len / sampleRate });
   };
 
   window.aplusNativeSampleError = function (msg) {
@@ -3826,18 +4023,28 @@
       });
     }
     if (sampleEls.clear) {
-      sampleEls.clear.addEventListener("click", function () { clearSavedSample(); });
+      sampleEls.clear.addEventListener("click", function () { clearDraft(); });
+    }
+    if (sampleEls.save) {
+      sampleEls.save.addEventListener("click", function () { openNameRow(); });
+    }
+    if (sampleEls.del) {
+      sampleEls.del.addEventListener("click", function () { deleteActiveSample(); });
+    }
+    if (sampleEls.nameRow) {
+      sampleEls.nameRow.addEventListener("submit", function (e) {
+        e.preventDefault();
+        saveDraft(sampleEls.name ? sampleEls.name.value : "");
+      });
+    }
+    if (sampleEls.nameCancel) {
+      sampleEls.nameCancel.addEventListener("click", function () { sampleEls.nameRow.hidden = true; });
     }
     window.addEventListener("blur", function () {
       if (sampleRec.holding || sampleRec.recording) endSampleHold(true);
     });
     syncSampleUI();
-    idbReadSample().then(function (rec) {
-      if (rec && rec.channels && rec.channels.length && rec.sampleRate > 0 && rec.duration > 0) {
-        applySamplePcm(rec, false, false);
-      }
-      dropEmptySampleVoice();
-    });
+    loadSampleLibrary();
   }
 
   function startVoice(note, vel) {
@@ -4064,12 +4271,10 @@
   Array.prototype.forEach.call(voiceRadios(), function (r) {
     r.addEventListener("change", function () {
       if (!r.checked) return;
-      if (r.value === SAMPLE_VOICE_ID && !hasSample()) {
-        syncVoiceUI();
-        setSampleStatus("No sample saved — hold Record to sample");
-        return;
-      }
+      sampleLib.activeId = null;
+      sampleLib.draftActive = false;
       setVoice(r.value);
+      syncSampleUI();
     });
   });
   bindSampleControls();
@@ -5937,12 +6142,25 @@
             recording: !!sampleRec.recording
           };
         },
-        loadPcm: function (channels, sr, persist, selectVoice) {
+        loadPcm: function (channels, sr) {
           var chs = channels.map(function (c) { return c instanceof Float32Array ? c : new Float32Array(c); });
           var rec = { channels: chs, sampleRate: sr, duration: chs[0].length / sr };
-          return applySamplePcm(rec, persist !== false, selectVoice !== false);
+          return applySamplePcm(rec);
         },
-        clear: function () { return clearSavedSample(); }
+        clear: function () { clearDraft(); return Promise.resolve(); },
+        save: function (name) { return saveDraft(name); },
+        select: function (id) { selectSavedSample(id); },
+        remove: function () { return deleteActiveSample(); },
+        nextName: function () { return nextSampleName(sampleLib.list); },
+        library: function () {
+          return {
+            saved: sampleLib.list.map(function (s) { return { id: s.id, name: s.name, duration: s.duration }; }),
+            draft: !!sampleLib.draft,
+            draftActive: !!sampleLib.draftActive,
+            activeId: sampleLib.activeId,
+            loaded: sampleLib.loaded
+          };
+        }
       },
       renderVoice: function (voiceId, profileId, notes, vel, dur) {
         if (!soundDataReady) return Promise.reject(new Error(soundLoadError || "sound.json not loaded"));
