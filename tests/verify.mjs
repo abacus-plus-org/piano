@@ -3046,11 +3046,11 @@ try {
         && tabD.panels.music === false && tabD.panels.display === true && tabD.panels.sound === false && tabD.panels.keyboard === false && tabD.panels.test === false
         && tabD.song === false && tabD.keys === true && tabD.soundBtn === false && tabD.midi === false && tabD.play === false,
       JSON.stringify(tabD));
-    const colorMap = await p.evaluate(() => {
+    const colorMap = await p.evaluate(async () => {
       const C = window.__pfTest.color;
-      const d = C.defaults();
-      const themes = C.themes();
-      const keys = ["--accent","--accent-soft","--glow","--bg","--bg-elev","--surface","--border","--text","--text-dim","--text-faint","--key-white","--key-white-edge","--key-black","--key-black-face"];
+      const raf = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+      const root = document.documentElement;
+      const cs = (k) => getComputedStyle(root).getPropertyValue(k).trim();
       function hexToRgb(h) {
         const m = /^#([0-9a-f]{6})$/i.exec(String(h || "").trim());
         if (!m) {
@@ -3060,132 +3060,137 @@ try {
         const n = parseInt(m[1], 16);
         return [n >> 16, (n >> 8) & 255, n & 255];
       }
-      function lum(r, g, b) {
+      function lum(rgb) {
         const f = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
-        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+        return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
       }
       function contrast(a, b) {
         const A = hexToRgb(a), B = hexToRgb(b);
         if (!A || !B) return 0;
-        const L1 = lum(...A), L2 = lum(...B);
-        const hi = Math.max(L1, L2), lo = Math.min(L1, L2);
-        return (hi + 0.05) / (lo + 0.05);
+        const L1 = lum(A), L2 = lum(B);
+        return (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
       }
-      const AMBER = {
-        "--accent": "#e0a15a",
-        "--accent-soft": "rgba(224, 161, 90, 0.18)",
-        "--glow": "#ffb45a",
-        "--bg": "#14110e",
-        "--bg-elev": "#1c1814",
-        "--surface": "#241e19",
-        "--border": "#3d342c",
-        "--text": "#f3ebe1",
-        "--text-dim": "#b5a89a",
-        "--text-faint": "#7a6e63",
-        "--key-white": "#f4eee4",
-        "--key-white-edge": "#d9cdb8",
-        "--key-black": "#1a1512",
-        "--key-black-face": "#2a241f"
-      };
-      const ids = ["red","red-orange","orange","amber","yellow","yellow-green","green","blue-green","blue","blue-violet","violet","red-violet"];
-      const names = ["Red","Red-Orange","Orange","Amber","Yellow","Yellow-Green","Green","Blue-Green","Blue","Blue-Violet","Violet","Red-Violet"];
-      let minTextBg = 99, minTextSurface = 99, minDimBg = 99, minDimSurface = 99, minAccentBg = 99, minAccentKey = 99;
-      const missing = [];
-      const contrastFail = [];
-      themes.forEach((t) => {
-        keys.forEach((k) => { if (!t.vars || !t.vars[k]) missing.push(t.id + ":" + k); });
-        const v = t.vars || {};
-        const c = {
-          textBg: contrast(v["--text"], v["--bg"]),
-          textSurface: contrast(v["--text"], v["--surface"]),
-          dimBg: contrast(v["--text-dim"], v["--bg"]),
-          dimSurface: contrast(v["--text-dim"], v["--surface"]),
-          accentBg: contrast(v["--accent"], v["--bg"]),
-          accentKey: contrast(v["--accent"], v["--key-white"])
-        };
-        minTextBg = Math.min(minTextBg, c.textBg);
-        minTextSurface = Math.min(minTextSurface, c.textSurface);
-        minDimBg = Math.min(minDimBg, c.dimBg);
-        minDimSurface = Math.min(minDimSurface, c.dimSurface);
-        minAccentBg = Math.min(minAccentBg, c.accentBg);
-        minAccentKey = Math.min(minAccentKey, c.accentKey);
-        if (c.textBg < 4.5 || c.textSurface < 4.5 || c.dimBg < 4.5 || c.dimSurface < 4.5 || c.accentBg < 3) {
-          contrastFail.push(t.id);
-        }
-      });
-      const amber = themes.find((t) => t.id === "amber");
-      const amberExact = amber && keys.every((k) => amber.vars[k] === AMBER[k]);
-      const el = document.getElementById("play-color");
-      const out = document.getElementById("play-color-out");
+      const saved = () => { try { return JSON.parse(localStorage.getItem("aplus.color.v1") || "null"); } catch (e) { return "corrupt"; } };
+      const field = document.getElementById("play-colors");
+      const order = Array.from(field.querySelectorAll(".play-prop-row")).map((row) => ({
+        label: row.querySelector("label").textContent.trim(),
+        id: row.querySelector("input").id,
+        min: row.querySelector("input").min, max: row.querySelector("input").max, step: row.querySelector("input").step,
+        value: row.querySelector("input").value,
+        out: row.querySelector("output").textContent.trim(),
+        clip: row.querySelector("output").scrollWidth > row.querySelector("output").clientWidth + 1
+      }));
+      const fixedKeys = ["--bg", "--bg-elev", "--surface", "--surface-2", "--text", "--text-dim", "--text-faint", "--key-white", "--key-black", "--bg-glow"];
+      const fixedBefore = fixedKeys.map(cs);
       const start = {
-        id: C.id(),
-        value: el && el.value,
-        text: el && el.getAttribute("aria-valuetext"),
-        out: out && out.textContent,
-        meta: document.querySelector('meta[name="theme-color"]') && document.querySelector('meta[name="theme-color"]').getAttribute("content"),
-        data: document.documentElement.getAttribute("data-color")
+        hsb: C.hsb(), accent: cs("--accent"), soft: cs("--accent-soft"), ink: cs("--accent-ink"), glow: cs("--glow"),
+        bg: cs("--bg"), meta: document.querySelector('meta[name="theme-color"]').getAttribute("content"),
+        data: root.getAttribute("data-color"), oldSlider: !!document.getElementById("play-color")
       };
-      C.set("blue", true);
-      const mid = {
-        id: C.id(),
-        value: el && el.value,
-        text: el && el.getAttribute("aria-valuetext"),
-        out: out && out.textContent,
-        saved: (function () { try { return JSON.parse(localStorage.getItem("aplus.color.v1") || "{}"); } catch (e) { return {}; } })(),
-        accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
-        accentOk: (function () {
-          const a = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim().toLowerCase();
-          const b = (C.theme("blue").vars["--accent"] || "").toLowerCase();
-          if (a === b) return true;
-          const pa = hexToRgb(a), pb = hexToRgb(b);
-          return !!(pa && pb && pa[0] === pb[0] && pa[1] === pb[1] && pa[2] === pb[2]);
-        })(),
-        meta: document.querySelector('meta[name="theme-color"]').getAttribute("content"),
-        data: document.documentElement.getAttribute("data-color")
+      const setSlider = async (id, v) => {
+        const e = document.getElementById(id);
+        e.value = String(v);
+        e.dispatchEvent(new Event("input", { bubbles: true }));
+        await raf();
       };
-      C.set("nope", true);
-      const fallback = C.id();
-      C.set("amber", true);
+      // Move each slider.
+      const before = { accent: cs("--accent"), sat: cs("--sat-track"), bri: cs("--bri-track") };
+      await setSlider("play-hue", 213);
+      const hueMove = { hsb: C.hsb(), accent: cs("--accent"), soft: cs("--accent-soft"), sat: cs("--sat-track"), bri: cs("--bri-track"),
+        out: document.getElementById("play-hue-out").textContent.trim(), saved: saved() };
+      await setSlider("play-sat", 20);
+      const satMove = { hsb: C.hsb(), accent: cs("--accent"), sat: cs("--sat-track"), out: document.getElementById("play-sat-out").textContent.trim(), saved: saved() };
+      await setSlider("play-bright", 60);
+      const briMove = { hsb: C.hsb(), accent: cs("--accent"), bri: cs("--bri-track"), out: document.getElementById("play-bright-out").textContent.trim(), saved: saved() };
+      const fixedAfter = fixedKeys.map(cs);
+      // Contrast sweep across hues, saturations, and brightness (incl. deep blue/violet, bright yellow, gray).
+      const combos = [];
+      for (let h = 0; h < 360; h += 15) for (const s of [0, 30, 60, 100]) for (const b of [45, 60, 75, 88, 100]) combos.push({ h, s, b });
+      combos.push({ h: 240, s: 100, b: 45 }, { h: 270, s: 100, b: 45 }, { h: 60, s: 100, b: 100 }, { h: 32, s: 0, b: 88 }, { h: 200, s: 0, b: 45 });
+      const bg = start.bg;
+      let minAccentBg = 99, minInk = 99, worst = null;
+      const inkSeen = new Set();
+      const pill = document.querySelector('#play-keys input[value="octaves"]').closest("label");
+      for (const c of combos) {
+        C.set(c, true);
+        const accent = cs("--accent"), ink = cs("--accent-ink");
+        inkSeen.add(ink);
+        const a = contrast(accent, bg), i = contrast(ink, accent);
+        if (a < minAccentBg) { minAccentBg = a; worst = { c, accent, kind: "accent/bg" }; }
+        if (i < minInk) { minInk = i; if (i < 4.5) worst = { c, accent, ink, kind: "ink" }; }
+      }
+      // Pill ink as actually rendered for a deep blue and for default amber.
+      C.set({ h: 240, s: 100, b: 45 }, true);
+      const deepBlue = { accent: cs("--accent"), ink: getComputedStyle(pill).color, pillBg: getComputedStyle(pill).backgroundColor };
+      C.set({ h: 32, s: 60, b: 88 }, true);
+      const amberPill = { accent: cs("--accent"), ink: getComputedStyle(pill).color };
+      C.set(C.defaults(), true);
       return {
-        count: themes.length,
-        ids: themes.map((t) => t.id),
-        names: themes.map((t) => t.name),
-        def: d.id,
-        defIds: d.ids,
-        missing,
-        contrastFail,
-        mins: { textBg: minTextBg, textSurface: minTextSurface, dimBg: minDimBg, dimSurface: minDimSurface, accentBg: minAccentBg, accentKey: minAccentKey },
-        amberExact,
-        start,
-        mid,
-        fallback,
-        restored: C.id(),
-        wantIds: ids,
-        wantNames: names,
-        blueAccent: C.theme("blue") && C.theme("blue").vars["--accent"],
-        blueBg: C.theme("blue") && C.theme("blue").vars["--bg"]
+        order, start, before, hueMove, satMove, briMove,
+        fixedSame: fixedBefore.join("|") === fixedAfter.join("|"), fixedBefore,
+        defaults: C.defaults(),
+        sweep: { n: combos.length, minAccentBg: Math.round(minAccentBg * 100) / 100, minInk: Math.round(minInk * 100) / 100, worst, inks: Array.from(inkSeen) },
+        deepBlue, amberPill,
+        restored: { hsb: C.hsb(), accent: cs("--accent") }
       };
     });
-    check("play: Color themes are 12 hues with contrast, Amber defaults, and the slider saves",
-      colorMap.count === 12
-        && colorMap.ids.join(",") === colorMap.wantIds.join(",")
-        && colorMap.names.join(",") === colorMap.wantNames.join(",")
-        && colorMap.def === "amber" && colorMap.defIds.join(",") === colorMap.wantIds.join(",")
-        && colorMap.missing.length === 0 && colorMap.contrastFail.length === 0
-        && colorMap.mins.textBg >= 4.5 && colorMap.mins.textSurface >= 4.5
-        && colorMap.mins.dimBg >= 4.5 && colorMap.mins.dimSurface >= 4.5
-        && colorMap.mins.accentBg >= 3 && colorMap.mins.accentKey > 1.5
-        && colorMap.amberExact
-        && colorMap.start.id === "amber" && colorMap.start.value === "3"
-        && colorMap.start.text === "Amber" && colorMap.start.out === "Amber"
-        && colorMap.start.meta === "#14110e" && colorMap.start.data === "amber"
-        && colorMap.mid.id === "blue" && colorMap.mid.value === "8"
-        && colorMap.mid.text === "Blue" && colorMap.mid.out === "Blue"
-        && colorMap.mid.saved.id === "blue"
-        && colorMap.mid.accentOk && colorMap.mid.meta === colorMap.blueBg
-        && colorMap.mid.data === "blue"
-        && colorMap.fallback === "amber" && colorMap.restored === "amber",
-      JSON.stringify(colorMap));
+    const O = colorMap.order;
+    check("play: Colors shows Hue, Saturation, Brightness sliders in that order at default Amber 32° / 60% / 88%",
+      O.length === 3 && O.map((o) => o.label).join(",") === "Hue,Saturation,Brightness"
+        && O.map((o) => o.id).join(",") === "play-hue,play-sat,play-bright"
+        && O[0].min === "0" && O[0].max === "360" && O[0].step === "1" && O[0].value === "32" && O[0].out === "32°"
+        && O[1].min === "0" && O[1].max === "100" && O[1].step === "1" && O[1].value === "60" && O[1].out === "60%"
+        && O[2].min === "45" && O[2].max === "100" && O[2].step === "1" && O[2].value === "88" && O[2].out === "88%"
+        && O.every((o) => !o.clip) && !colorMap.start.oldSlider
+        && colorMap.start.accent.toLowerCase() === "#e0a15a" && colorMap.start.soft === "rgba(224, 161, 90, 0.18)"
+        && colorMap.start.ink === "#1a120a" && colorMap.start.glow === "#ffb45a"
+        && colorMap.start.bg === "#14110e" && colorMap.start.meta === "#14110e" && colorMap.start.data === "amber"
+        && colorMap.defaults.h === 32 && colorMap.defaults.s === 60 && colorMap.defaults.b === 88,
+      JSON.stringify({ order: O, start: colorMap.start }));
+    const H = colorMap.hueMove, S = colorMap.satMove, B = colorMap.briMove, B4 = colorMap.before;
+    check("play: moving Hue, Saturation, Brightness updates --accent, --accent-soft, track previews, readouts, and saves {h, s, b}",
+      H.hsb.h === 213 && H.hsb.s === 60 && H.hsb.b === 88 && H.accent !== B4.accent && H.out === "213°"
+        && H.sat !== B4.sat && H.bri !== B4.bri && /^rgba\(\d+, \d+, \d+, 0\.18\)$/.test(H.soft)
+        && H.saved && H.saved.h === 213 && H.saved.s === 60 && H.saved.b === 88
+        && S.hsb.s === 20 && S.accent !== H.accent && S.out === "20%" && S.saved.s === 20
+        && B.hsb.b === 60 && B.accent !== S.accent && B.out === "60%" && B.saved.b === 60 && B.bri !== S.bri
+        && colorMap.fixedSame,
+      JSON.stringify({ H, S, B, fixedSame: colorMap.fixedSame }));
+    check("play: accent and pill ink stay readable across Hue/Saturation/Brightness (deep blue/violet, bright yellow, gray)",
+      colorMap.sweep.minAccentBg >= 3 && colorMap.sweep.minInk >= 4.5
+        && colorMap.deepBlue.accent !== "" && colorMap.amberPill.accent.toLowerCase() === "#e0a15a"
+        && colorMap.restored.accent.toLowerCase() === "#e0a15a",
+      JSON.stringify({ sweep: colorMap.sweep, deepBlue: colorMap.deepBlue, amberPill: colorMap.amberPill }));
+
+    // Migration of old saved Color presets and corrupt/missing fallback (fresh loads).
+    const mig = {};
+    for (const [name, raw] of [["blue", JSON.stringify({ id: "blue" })], ["amber", JSON.stringify({ id: "amber" })], ["violetStr", JSON.stringify("violet")], ["hueIdx", JSON.stringify({ hue: 8 })], ["hsb", JSON.stringify({ h: 120, s: 40, b: 70 })], ["lowB", JSON.stringify({ h: 10, s: 50, b: 5 })], ["corrupt", "{not json"], ["unknown", JSON.stringify({ id: "nope" })], ["missing", null]]) {
+      const q = await browser.newPage();
+      await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await q.evaluateOnNewDocument((raw) => {
+        try {
+          localStorage.removeItem("aplus.color.v1");
+          if (raw !== null) localStorage.setItem("aplus.color.v1", raw);
+        } catch (e) {}
+      }, raw);
+      await q.goto(URL, { waitUntil: "load" });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.color, { timeout: 8000 });
+      mig[name] = await q.evaluate(() => ({
+        hsb: window.__pfTest.color.hsb(),
+        accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
+        bg: getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(),
+        outs: ["play-hue-out", "play-sat-out", "play-bright-out"].map((id) => document.getElementById(id).textContent.trim()).join(" ")
+      }));
+      await q.close();
+    }
+    const isAmber = (m) => m.hsb.h === 32 && m.hsb.s === 60 && m.hsb.b === 88 && m.accent.toLowerCase() === "#e0a15a";
+    check("play: old saved Color presets migrate to their Hue/Saturation/Brightness; corrupt or missing falls back to Amber",
+      mig.blue.hsb.h === 213 && mig.blue.hsb.s === 50 && mig.blue.hsb.b === 97 && mig.blue.bg === "#14110e"
+        && isAmber(mig.amber) && mig.violetStr.hsb.h === 281 && mig.hueIdx.hsb.h === 213
+        && mig.hsb.hsb.h === 120 && mig.hsb.hsb.s === 40 && mig.hsb.hsb.b === 70 && mig.hsb.outs === "120° 40% 70%"
+        && mig.lowB.hsb.b === 45
+        && isAmber(mig.corrupt) && isAmber(mig.unknown) && isAmber(mig.missing),
+      JSON.stringify(mig));
     await p.click("#play-menu-back");
     await p.click("#play-menu-sound");
     const tabS = await sheetTabInfo();
@@ -4137,7 +4142,7 @@ try {
       localStorage.setItem("aplus.keyprop.v1", JSON.stringify(all));
       const dirty = {
         mode: window.__pfTest.play.keysMode(),
-        color: window.__pfTest.color.id(),
+        color: JSON.stringify(window.__pfTest.color.hsb()),
         whiteH: P.whiteH(),
         blackLen: P.blackLen()
       };
@@ -4153,10 +4158,10 @@ try {
         steps: [document.getElementById("play-range-left-out").textContent, document.getElementById("play-range-right-out").textContent].join("/"),
         radio: (document.querySelector('#play-keys input[name="play-keys"]:checked') || {}).value,
         keysSaved: localStorage.getItem("aplus.playkeys.v1"),
-        color: window.__pfTest.color.id(),
-        colorSaved: colorSaved.id,
-        colorOut: document.getElementById("play-color-out") && document.getElementById("play-color-out").textContent,
-        valuetext: document.getElementById("play-color").getAttribute("aria-valuetext"),
+        color: JSON.stringify(window.__pfTest.color.hsb()),
+        colorSaved: JSON.stringify(colorSaved),
+        colorOut: ["play-hue-out", "play-sat-out", "play-bright-out"].map((id) => document.getElementById(id).textContent.trim()).join(" "),
+        valuetext: ["play-hue", "play-sat", "play-bright"].map((id) => document.getElementById(id).getAttribute("aria-valuetext")).join(" "),
         meta: document.querySelector('meta[name="theme-color"]').getAttribute("content"),
         data: document.documentElement.getAttribute("data-color"),
         accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),
@@ -4179,12 +4184,12 @@ try {
       };
     });
     check("play: Reset All restores Range (Octaves 0 / 0), Color, and Dimensions in both orientations",
-      resetAllMap.dirty.mode === "keys" && resetAllMap.dirty.color === "blue"
+      resetAllMap.dirty.mode === "keys" && resetAllMap.dirty.color === JSON.stringify({ h: 213, s: 50, b: 97 })
         && Math.abs(resetAllMap.dirty.blackLen - 0.5) < 1e-9
         && resetAllMap.mode === "octaves" && resetAllMap.radio === "octaves" && resetAllMap.keysSaved === JSON.stringify({ mode: "octaves", left: 0, right: 0 })
         && resetAllMap.pref.left === 0 && resetAllMap.pref.right === 0 && resetAllMap.steps === "0/0"
-        && resetAllMap.color === "amber" && resetAllMap.colorSaved === "amber"
-        && resetAllMap.colorOut === "Amber" && resetAllMap.valuetext === "Amber"
+        && resetAllMap.color === JSON.stringify({ h: 32, s: 60, b: 88 }) && resetAllMap.colorSaved === JSON.stringify({ h: 32, s: 60, b: 88 })
+        && resetAllMap.colorOut === "32° 60% 88%" && resetAllMap.valuetext === "32° 60% 88%"
         && resetAllMap.meta === "#14110e" && resetAllMap.data === "amber"
         && resetAllMap.accent.toLowerCase() === "#e0a15a"
         && Math.abs(resetAllMap.whiteH - resetAllMap.cap) < 1e-9
@@ -4196,6 +4201,47 @@ try {
         && resetAllMap.labels.range === "Range" && resetAllMap.labels.dims === "Dimensions"
         && resetAllMap.labels.reset === "Reset" && resetAllMap.labels.resetAll === "Reset All",
       JSON.stringify(resetAllMap));
+    // Whole Display panel scrolls under a pinned Back | Display | Fullscreen header when taller than the space above the keyboard.
+    const dispScroll = {};
+    for (const [w, h] of [[390, 844], [844, 390]]) {
+      const q = await browser.newPage();
+      await q.setViewport({ width: w, height: h, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      await q.goto(URL, { waitUntil: "load" });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.play, { timeout: 8000 });
+      await openPlaySheet(q, "display");
+      await new Promise((r) => setTimeout(r, 200));
+      dispScroll[w + "x" + h] = await q.evaluate(() => {
+        const card = document.querySelector(".play-sheet-card");
+        const panel = document.getElementById("play-panel-display");
+        const chrome = document.querySelector(".play-sheet-chrome");
+        const reset = document.getElementById("play-display-reset-all");
+        const sheet = document.getElementById("play-sheet").getBoundingClientRect();
+        const before = chrome.getBoundingClientRect().top;
+        card.scrollTop = card.scrollHeight;
+        const c = chrome.getBoundingClientRect(), rr = reset.getBoundingClientRect();
+        const nested = Array.from(panel.querySelectorAll("*")).filter((e) => {
+          const st = getComputedStyle(e);
+          return /(auto|scroll)/.test(st.overflowY) && e.scrollHeight > e.clientHeight + 1;
+        }).map((e) => e.id || e.className);
+        return {
+          overflows: card.scrollHeight > card.clientHeight + 1,
+          cardScroll: card.scrollTop,
+          panelScrollable: /(auto|scroll)/.test(getComputedStyle(card).overflowY),
+          chromeBefore: Math.round(before), chromeAfter: Math.round(c.top),
+          chromeVisible: c.bottom > sheet.top && c.top < sheet.bottom,
+          back: document.getElementById("play-menu-back").getBoundingClientRect().height > 0,
+          resetVisible: rr.top >= c.bottom - 1 && rr.bottom <= sheet.bottom + 1,
+          resetHit: (function () { const el = document.elementFromPoint(rr.left + rr.width / 2, rr.top + rr.height / 2); return !!el && (el === reset || reset.contains(el)); })(),
+          nested,
+          sheetBottom: Math.round(sheet.bottom)
+        };
+      });
+      await q.close();
+    }
+    check("play: the whole Display panel scrolls under the pinned header when taller than the space above the keyboard, with Reset All reachable",
+      Object.values(dispScroll).every((d) => d.panelScrollable && d.chromeVisible && d.back && d.nested.length === 0
+        && (!d.overflows || (d.cardScroll > 0 && Math.abs(d.chromeAfter - d.chromeBefore) <= 1 && d.resetVisible && d.resetHit))),
+      JSON.stringify(dispScroll));
 
     // Pre-lit cue keys only while playing; Display Highway and Lead-in sliders.
     const cueIdle = await (async () => {
@@ -4294,7 +4340,7 @@ try {
         && D.lead.min === "1" && D.lead.max === "4" && D.lead.step === "1" && D.lead.value === "1" && D.lead.label.trim() === "Lead-in Length"
         && D.highwayOut === "1 measure" && D.leadOut === "1 measure" && D.beat === -4
         && cueIdle.beatsMode.highway.min === "2" && cueIdle.beatsMode.highway.max === "16" && cueIdle.beatsMode.lead.min === "1" && cueIdle.beatsMode.lead.max === "16"
-        && D.order.indexOf("play-highway-len") > D.order.indexOf("play-color") && D.order[D.order.length - 1] === "play-display-reset-all",
+        && D.order.indexOf("play-highway-len") > D.order.indexOf("play-bright") && D.order[D.order.length - 1] === "play-display-reset-all",
       JSON.stringify(D));
     check("play: Highway and Lead-in changes update outputs and save; Lead-in at the start moves the start beat without enabling Resume",
       C.highway.value === "9" && C.highwayOut === "9 beats" && C.lead.value === "2" && C.leadOut === "2 beats"
@@ -4337,7 +4383,7 @@ try {
           song: s.song, beat: s.beat, step: s.step, playing: s.playing, toggle: document.getElementById("play-toggle").textContent.trim(),
           saved: JSON.parse(localStorage.getItem("aplus.highway.v1") || "null"), outClip,
           unitAbove: !!(document.getElementById("play-unit").compareDocumentPosition(document.getElementById("play-highway-len")) & Node.DOCUMENT_POSITION_FOLLOWING),
-          unitBelowColor: !!(document.getElementById("play-color").compareDocumentPosition(document.getElementById("play-unit")) & Node.DOCUMENT_POSITION_FOLLOWING) };
+          unitBelowColor: !!(document.getElementById("play-bright").compareDocumentPosition(document.getElementById("play-unit")) & Node.DOCUMENT_POSITION_FOLLOWING) };
       });
       const setSlider = (id, v) => q.evaluate((id, v) => { const e = document.getElementById(id); e.value = String(v); e.dispatchEvent(new Event("input", { bubbles: true })); }, id, v);
       const setUnit = (u) => q.evaluate((u) => { const e = document.querySelector('#play-unit input[value="' + u + '"]'); e.checked = true; e.dispatchEvent(new Event("change", { bubbles: true })); }, u);

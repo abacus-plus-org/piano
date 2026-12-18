@@ -10,6 +10,7 @@
   --text-faint: #7a6e63;
   --accent: #e0a15a;
   --accent-soft: rgba(224, 161, 90, 0.18);
+  --accent-ink: #1a120a;
   --ok: #9cba7f;
   --ok-soft: rgba(156, 186, 127, 0.16);
   --warn: #d4a04a;
@@ -316,7 +317,7 @@ button {
   text-transform: uppercase;
 }
 .sustain.on {
-  color: #1a120a;
+  color: var(--accent-ink);
   background: var(--accent);
   border-color: var(--accent);
   font-weight: 700;
@@ -815,7 +816,7 @@ button.key.black.sustained:not(.held) {
 }
 .pane-switch [role="tab"][aria-selected="true"] {
   background: var(--accent);
-  color: #1a120a;
+  color: var(--accent-ink);
 }
 .pane-switch [role="tab"]:focus-visible {
   outline: 2px solid var(--accent);
@@ -1025,7 +1026,7 @@ button.key.black.sustained:not(.held) {
   font-weight: 650;
   line-height: 1.2;
 }
-.mode-switch [role="tab"][aria-selected="true"] { background: var(--accent); color: #1a120a; }
+.mode-switch [role="tab"][aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
 .mode-switch [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 539px) { h1 span { display: none; } }
 
@@ -1058,7 +1059,7 @@ body.mode-play .play-sheet .pane-switch [role="tab"] {
 }
 body.mode-play .play-sheet .pane-switch [role="tab"][aria-selected="true"] {
   background: var(--accent);
-  color: #1a120a;
+  color: var(--accent-ink);
 }
 #play-panel-music, #play-panel-test { min-height: 0; flex: 1 1 auto; }
 #play-panel-music .play-actions { margin-top: auto; flex-shrink: 0; }
@@ -1082,7 +1083,7 @@ body.mode-play .play-sheet .pane-switch [role="tab"][aria-selected="true"] {
 }
 .play-song-list [role="option"][aria-selected="true"] {
   background: var(--accent);
-  color: #1a120a;
+  color: var(--accent-ink);
   font-weight: 650;
 }
 .play-song-list:focus-visible {
@@ -1171,7 +1172,12 @@ body.mode-play .play-sheet:not([hidden]) {
   width: 100%;
   min-width: 0;
   flex-shrink: 0;
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
+  /* Cover the card's padding around the pinned header so scrolled content doesn't show through. */
+  box-shadow: 0 -12px 0 var(--bg), -16px 0 0 var(--bg), 16px 0 0 var(--bg), -16px -12px 0 var(--bg), 16px -12px 0 var(--bg);
 }
 .play-sheet-chrome-spacer { flex: 1 1 auto; min-width: 0; }
 .play-sheet-chrome #play-fullscreen { flex-shrink: 0; position: relative; z-index: 1; }
@@ -1270,7 +1276,7 @@ body.mode-play .play-sheet:not([hidden]) {
 }
 .play-sheet .pane-switch [role="tab"][aria-selected="true"] {
   background: var(--accent);
-  color: #1a120a;
+  color: var(--accent-ink);
 }
 .play-sheet-panel { display: flex; flex-direction: column; gap: inherit; min-width: 0; }
 .play-sheet-panel[hidden] { display: none; }
@@ -1467,7 +1473,7 @@ body.mode-play .play-sheet:not([hidden]) {
   white-space: nowrap;
 }
 .play-keys input[type="radio"] { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
-.play-keys label:not(.play-prop-label):has(input:checked) { background: var(--accent); border-color: transparent; color: #1a120a; font-weight: 650; }
+.play-keys label:not(.play-prop-label):has(input:checked) { background: var(--accent); border-color: transparent; color: var(--accent-ink); font-weight: 650; }
 .play-keys label:not(.play-prop-label):has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .play-keys-modes {
   display: flex;
@@ -1491,7 +1497,7 @@ body.mode-play .play-sheet:not([hidden]) {
   white-space: nowrap;
 }
 .play-keys-modes input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
-.play-keys-modes label:has(input:checked) { background: var(--accent); border-color: transparent; color: #1a120a; font-weight: 650; }
+.play-keys-modes label:has(input:checked) { background: var(--accent); border-color: transparent; color: var(--accent-ink); font-weight: 650; }
 .play-keys-modes label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* Range: Left / Right steppers under Keys | Groups | Octaves. */
 .play-range-steps {
@@ -1533,25 +1539,31 @@ body.mode-play .play-sheet:not([hidden]) {
 .play-prop-row input[type="range"] { flex: 1 1 auto; min-width: 50px; accent-color: var(--accent); }
 .play-prop-row output { width: 5.5ch; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); font-size: 0.8rem; }
 .play-color-row { margin-top: 8px; }
-.play-color-row output { width: 13ch; }
+.play-color-row + .play-color-row { margin-top: 2px; }
+.play-color-row output { width: 5.5ch; }
 .play-beats-row output { width: 10ch; }
 #play-panel-display .play-unit { margin-top: 8px; }
 #play-panel-display .play-unit .play-keys-modes label { flex: 0 1 7em; }
-#play-color {
+/* Colors: Hue (rainbow), Saturation and Brightness (previews set from the current accent by the color script). */
+#play-hue, #play-sat, #play-bright {
   -webkit-appearance: none;
   appearance: none;
   height: 12px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: linear-gradient(to right, #f09286 0%, #f09286 8.3333%, #ec9771 8.3333%, #ec9771 16.6667%, #e89b65 16.6667%, #e89b65 25%, #e0a15a 25%, #e0a15a 33.3333%, #c6af53 33.3333%, #c6af53 41.6667%, #a6ba63 41.6667%, #a6ba63 50%, #7fc381 50%, #7fc381 58.3333%, #3dc7c0 58.3333%, #3dc7c0 66.6667%, #7cb3f8 66.6667%, #7cb3f8 75%, #a8a5f6 75%, #a8a5f6 83.3333%, #cb99e2 83.3333%, #cb99e2 91.6667%, #e491c0 91.6667%, #e491c0 100%);
   outline: none;
 }
-#play-color::-webkit-slider-runnable-track {
+#play-hue {
+  background: linear-gradient(to right, hsl(0, 80%, 60%), hsl(60, 80%, 60%), hsl(120, 80%, 60%), hsl(180, 80%, 60%), hsl(240, 80%, 60%), hsl(300, 80%, 60%), hsl(360, 80%, 60%));
+}
+#play-sat { background: var(--sat-track, linear-gradient(to right, #e0e0e0, #e0a15a)); }
+#play-bright { background: var(--bri-track, linear-gradient(to right, #735331, #ffb867)); }
+#play-hue::-webkit-slider-runnable-track, #play-sat::-webkit-slider-runnable-track, #play-bright::-webkit-slider-runnable-track {
   height: 12px;
   border-radius: 999px;
   background: transparent;
 }
-#play-color::-webkit-slider-thumb {
+#play-hue::-webkit-slider-thumb, #play-sat::-webkit-slider-thumb, #play-bright::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
   width: 18px;
@@ -1563,13 +1575,13 @@ body.mode-play .play-sheet:not([hidden]) {
   box-shadow: 0 0 0 1px var(--border), 0 1px 3px rgba(0, 0, 0, 0.45);
   cursor: pointer;
 }
-#play-color::-moz-range-track {
+#play-hue::-moz-range-track, #play-sat::-moz-range-track, #play-bright::-moz-range-track {
   height: 12px;
   border-radius: 999px;
   background: transparent;
   border: 0;
 }
-#play-color::-moz-range-thumb {
+#play-hue::-moz-range-thumb, #play-sat::-moz-range-thumb, #play-bright::-moz-range-thumb {
   width: 18px;
   height: 18px;
   border-radius: 50%;
@@ -1578,7 +1590,7 @@ body.mode-play .play-sheet:not([hidden]) {
   box-shadow: 0 0 0 1px var(--border), 0 1px 3px rgba(0, 0, 0, 0.45);
   cursor: pointer;
 }
-#play-color:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#play-hue:focus-visible, #play-sat:focus-visible, #play-bright:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 /* Other hues retint the key gradients and labels from the theme tokens.
    Amber keeps the hard-coded stops so today's look stays exact. */
 html[data-color]:not([data-color="amber"]) button.key.white {
@@ -1649,7 +1661,7 @@ html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .key.
 .play-actions { display: flex; gap: 8px; justify-content: center; }
 #play-restart[hidden] { display: none; }
 .play-actions button { width: auto; flex: 1 1 0; }
-#play-toggle { flex: 0 0 calc(50% - 4px); background: var(--accent); color: #1a120a; border-color: transparent; font-weight: 650; }
+#play-toggle { flex: 0 0 calc(50% - 4px); background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 650; }
 body.mode-play .play-pause:not([hidden]) {
   display: block;
   position: absolute;
@@ -1786,4 +1798,9 @@ button.key.next:not(.held) { box-shadow: inset 0 0 0 2px var(--accent), 0 0 12px
   .play-menu-list button { min-height: 48px; padding: 12px 14px; font-size: 1rem; }
   #play-menu-back { min-height: 36px; padding: 6px 12px; }
   body.mode-play .play-pause:not([hidden]) { top: 6px; right: 6px; padding: 4px 8px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .play-sheet-chrome {
+    box-shadow: 0 -8px 0 var(--bg), -12px 0 0 var(--bg), 12px 0 0 var(--bg), -12px -8px 0 var(--bg), 12px -8px 0 var(--bg);
+  }
 }

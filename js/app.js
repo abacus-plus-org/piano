@@ -5455,7 +5455,7 @@
         var fs = Math.round(Math.max(9, Math.min(12, 12 * s0)));
         if (xr0 - xl0 >= 12 && yb - yt >= fs + 6) {
           g.globalAlpha = done ? 0.35 : 1;
-          g.fillStyle = "#1a120a";
+          g.fillStyle = cssThemeVar("--accent-ink") || "#1a120a";
           g.font = "600 " + fs + "px system-ui, sans-serif";
           g.fillText(noteName(n.note).replace(/-?\d+$/, ""), (xl0 + xr0) / 2, yb - 5);
         }
@@ -6118,48 +6118,44 @@
     whiteHEl.addEventListener("change", onKeyPropChange);
   }
 
-  var COLOR_DEFAULT = "amber";
+  var COLOR_DEFAULT = { h: 32, s: 60, b: 88 };
   var colorRaf = 0;
+  var HSB_SLIDERS = [
+    { id: "play-hue", key: "h", unit: "°" },
+    { id: "play-sat", key: "s", unit: "%" },
+    { id: "play-bright", key: "b", unit: "%" }
+  ];
   function colorApi() { return window.__apColor || null; }
-  function colorThemes() { return (colorApi() && colorApi().THEMES) || []; }
-  function colorTheme(id) {
+  function currentHsb() {
     var api = colorApi();
-    return api ? api.theme(id) : null;
+    return api ? api.current() : { h: COLOR_DEFAULT.h, s: COLOR_DEFAULT.s, b: COLOR_DEFAULT.b };
   }
-  function currentColorId() {
-    var api = colorApi();
-    return api ? api.current() : COLOR_DEFAULT;
-  }
-  function colorIndex(id) {
-    var list = colorThemes(), i;
-    for (i = 0; i < list.length; i++) if (list[i].id === id) return i;
-    for (i = 0; i < list.length; i++) if (list[i].id === COLOR_DEFAULT) return i;
-    return 3;
-  }
-  function colorFromSlider(v) {
-    var list = colorThemes(), i = Math.round(+v);
-    if (!isFinite(i)) i = 3;
-    if (i < 0) i = 0;
-    if (i >= list.length) i = Math.max(0, list.length - 1);
-    return list[i] || colorTheme(COLOR_DEFAULT);
+  function hsbFromSliders() {
+    var c = currentHsb(), i, el;
+    for (i = 0; i < HSB_SLIDERS.length; i++) {
+      el = document.getElementById(HSB_SLIDERS[i].id);
+      if (el) c[HSB_SLIDERS[i].key] = +el.value;
+    }
+    return c;
   }
   function syncColorUI() {
-    var t = colorTheme(currentColorId()) || colorFromSlider(3);
-    if (!t) return;
-    var el = document.getElementById("play-color");
-    var out = document.getElementById("play-color-out");
-    if (el) {
-      el.value = String(colorIndex(t.id));
-      el.setAttribute("aria-valuetext", t.name);
+    var c = currentHsb(), i, s, el, out, text;
+    for (i = 0; i < HSB_SLIDERS.length; i++) {
+      s = HSB_SLIDERS[i];
+      el = document.getElementById(s.id);
+      out = document.getElementById(s.id + "-out");
+      text = c[s.key] + s.unit;
+      if (el) {
+        el.value = String(c[s.key]);
+        el.setAttribute("aria-valuetext", text);
+      }
+      if (out) out.textContent = text;
     }
-    if (out) out.textContent = t.name;
   }
   function applyColorLive() {
     colorRaf = 0;
-    var el = document.getElementById("play-color");
-    var t = colorFromSlider(el && el.value);
-    if (!t || !colorApi()) return;
-    colorApi().apply(t.id, false);
+    if (!colorApi()) return;
+    colorApi().apply(hsbFromSliders(), true);
     syncColorUI();
     drawHighway();
   }
@@ -6169,25 +6165,22 @@
   }
   function onColorChange() {
     if (colorRaf) { cancelAnimationFrame(colorRaf); colorRaf = 0; }
-    var el = document.getElementById("play-color");
-    var t = colorFromSlider(el && el.value);
-    if (!t || !colorApi()) return;
-    colorApi().apply(t.id, true);
+    applyColorLive();
+  }
+  /* value: { h, s, b }, or an old preset name such as "blue". */
+  function setColor(value, save) {
+    if (!colorApi()) return currentHsb();
+    colorApi().apply(value == null ? COLOR_DEFAULT : value, save !== false);
     syncColorUI();
     drawHighway();
+    return currentHsb();
   }
-  function setColor(id, save) {
-    if (!colorApi()) return COLOR_DEFAULT;
-    var next = colorApi().apply(id, save !== false);
-    syncColorUI();
-    drawHighway();
-    return next;
-  }
-  var colorEl = document.getElementById("play-color");
-  if (colorEl) {
-    colorEl.addEventListener("input", onColorInput);
-    colorEl.addEventListener("change", onColorChange);
-  }
+  HSB_SLIDERS.forEach(function (s) {
+    var el = document.getElementById(s.id);
+    if (!el) return;
+    el.addEventListener("input", onColorInput);
+    el.addEventListener("change", onColorChange);
+  });
   syncColorUI();
   if (keyPropReset) {
     keyPropReset.addEventListener("click", resetKeyPropsForOrientation);
@@ -6295,11 +6288,11 @@
       buildKeyboard();
     },
     color: {
-      id: function () { return currentColorId(); },
-      set: function (id, save) { return setColor(id, save); },
-      themes: function () { return colorThemes(); },
-      theme: function (id) { return colorTheme(id); },
-      defaults: function () { return { id: COLOR_DEFAULT, ids: colorThemes().map(function (t) { return t.id; }) }; }
+      hsb: function () { return currentHsb(); },
+      set: function (value, save) { return setColor(value, save); },
+      accent: function (hsb) { return colorApi() ? colorApi().accent(hsb) : ""; },
+      presets: function () { return colorApi() ? colorApi().PRESETS.slice() : []; },
+      defaults: function () { return { h: COLOR_DEFAULT.h, s: COLOR_DEFAULT.s, b: COLOR_DEFAULT.b, bMin: 45, bMax: 100 }; }
     },
     sound: {
       enabled: function () { return audio.enabled; },

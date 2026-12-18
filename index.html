@@ -9,68 +9,145 @@
   <title>A+Piano — MIDI Input Test</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2314110e'/%3E%3Crect x='3' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='6.4' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='9.8' y='3' width='2.2' height='10' rx='0.4' fill='%23f4eee4'/%3E%3Crect x='4.6' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3Crect x='8' y='3' width='1.5' height='6' rx='0.3' fill='%23e0a15a'/%3E%3C/svg%3E">
 <script>
-/* Apply the stored Color theme before the stylesheet paints, so the first
-   frame is already the chosen hue. The table is the only source; app.js
-   reads window.__apColor. */
+/* Apply the stored Colors (Hue, Saturation, Brightness) before the stylesheet
+   paints, so the first frame already shows the chosen accent. Only the accent
+   and colors derived from it change; the dark background and keys stay fixed.
+   app.js reads window.__apColor. */
 (function () {
   var KEY = "aplus.color.v1";
-  var DEFAULT = "amber";
-  var THEMES = [
-    { id: "red", name: "Red", vars: { "--accent": "#f09286", "--accent-soft": "rgba(240, 146, 134, 0.18)", "--glow": "#ffada1", "--bg": "#151010", "--bg-elev": "#1d1716", "--surface": "#251d1c", "--surface-2": "#2e2523", "--border": "#3f3231", "--text": "#f7e9e5", "--text-dim": "#baa5a1", "--text-faint": "#7d6c6a", "--key-white": "#f8ece7", "--key-white-edge": "#e2c8bf", "--key-black": "#1b1415", "--key-black-face": "#2b2322", "--bg-glow": "#2c1e1e" } },
-    { id: "red-orange", name: "Red-Orange", vars: { "--accent": "#ec9771", "--accent-soft": "rgba(236, 151, 113, 0.18)", "--glow": "#ffb08b", "--bg": "#15110f", "--bg-elev": "#1d1715", "--surface": "#251d1b", "--surface-2": "#2d2522", "--border": "#3f332f", "--text": "#f6eae3", "--text-dim": "#b8a69d", "--text-faint": "#7d6c66", "--key-white": "#f7ede5", "--key-white-edge": "#dfcabb", "--key-black": "#1b1513", "--key-black-face": "#2b2321", "--bg-glow": "#2c1f1b" } },
-    { id: "orange", name: "Orange", vars: { "--accent": "#e89b65", "--accent-soft": "rgba(232, 155, 101, 0.18)", "--glow": "#ffb27a", "--bg": "#14110e", "--bg-elev": "#1d1815", "--surface": "#251e1a", "--surface-2": "#2d2521", "--border": "#3e332d", "--text": "#f5eae2", "--text-dim": "#b7a79c", "--text-faint": "#7c6d65", "--key-white": "#f6ede5", "--key-white-edge": "#ddcbb9", "--key-black": "#1a1513", "--key-black-face": "#2b2420", "--bg-glow": "#2b1f1a" } },
-    { id: "amber", name: "Amber", vars: { "--accent": "#e0a15a", "--accent-soft": "rgba(224, 161, 90, 0.18)", "--glow": "#ffb45a", "--bg": "#14110e", "--bg-elev": "#1c1814", "--surface": "#241e19", "--surface-2": "#2c2620", "--border": "#3d342c", "--text": "#f3ebe1", "--text-dim": "#b5a89a", "--text-faint": "#7a6e63", "--key-white": "#f4eee4", "--key-white-edge": "#d9cdb8", "--key-black": "#1a1512", "--key-black-face": "#2a241f", "--bg-glow": "#2a2018" } },
-    { id: "yellow", name: "Yellow", vars: { "--accent": "#c6af53", "--accent-soft": "rgba(198, 175, 83, 0.18)", "--glow": "#e0c551", "--bg": "#13120e", "--bg-elev": "#1a1914", "--surface": "#221f18", "--surface-2": "#292720", "--border": "#39362b", "--text": "#eeede1", "--text-dim": "#afab99", "--text-faint": "#757062", "--key-white": "#eff0e5", "--key-white-edge": "#d0d1b9", "--key-black": "#191611", "--key-black-face": "#28251e", "--bg-glow": "#272217" } },
-    { id: "yellow-green", name: "Yellow-Green", vars: { "--accent": "#a6ba63", "--accent-soft": "rgba(166, 186, 99, 0.18)", "--glow": "#b8d368", "--bg": "#11120e", "--bg-elev": "#181a14", "--surface": "#1f2019", "--surface-2": "#262821", "--border": "#35372c", "--text": "#eaeee3", "--text-dim": "#a8ad9c", "--text-faint": "#6f7264", "--key-white": "#ebf1e7", "--key-white-edge": "#c6d3bf", "--key-black": "#171611", "--key-black-face": "#25261f", "--bg-glow": "#222318" } },
-    { id: "green", name: "Green", vars: { "--accent": "#7fc381", "--accent-soft": "rgba(127, 195, 129, 0.18)", "--glow": "#88dd8f", "--bg": "#10130f", "--bg-elev": "#161a16", "--surface": "#1c211b", "--surface-2": "#232923", "--border": "#31382f", "--text": "#e5f0e7", "--text-dim": "#a1afa1", "--text-faint": "#697468", "--key-white": "#e7f2eb", "--key-white-edge": "#bed5c7", "--key-black": "#151712", "--key-black-face": "#222721", "--bg-glow": "#1d251b" } },
-    { id: "blue-green", name: "Blue-Green", vars: { "--accent": "#3dc7c0", "--accent-soft": "rgba(61, 199, 192, 0.18)", "--glow": "#25e1db", "--bg": "#0e1312", "--bg-elev": "#141a1a", "--surface": "#182120", "--surface-2": "#202a29", "--border": "#2b3937", "--text": "#e1f0f0", "--text-dim": "#99b0ae", "--text-faint": "#627573", "--key-white": "#e4f2f3", "--key-white-edge": "#b8d5d8", "--key-black": "#121816", "--key-black-face": "#1f2726", "--bg-glow": "#172623" } },
-    { id: "blue", name: "Blue", vars: { "--accent": "#7cb3f8", "--accent-soft": "rgba(124, 179, 248, 0.18)", "--glow": "#a0c8ff", "--bg": "#0f1215", "--bg-elev": "#16191d", "--surface": "#1b2025", "--surface-2": "#23282e", "--border": "#2f373f", "--text": "#e6edf7", "--text-dim": "#a1abba", "--text-faint": "#67727e", "--key-white": "#eaeff9", "--key-white-edge": "#c6cee4", "--key-black": "#12171a", "--key-black-face": "#21262b", "--bg-glow": "#1a232c" } },
-    { id: "blue-violet", name: "Blue-Violet", vars: { "--accent": "#a8a5f6", "--accent-soft": "rgba(168, 165, 246, 0.18)", "--glow": "#c0bdff", "--bg": "#111115", "--bg-elev": "#18181d", "--surface": "#1e1f26", "--surface-2": "#26262e", "--border": "#343540", "--text": "#ecebf7", "--text-dim": "#a9a8ba", "--text-faint": "#6e6f7e", "--key-white": "#f0edf8", "--key-white-edge": "#d1cae1", "--key-black": "#14161b", "--key-black-face": "#24252c", "--bg-glow": "#20212d" } },
-    { id: "violet", name: "Violet", vars: { "--accent": "#cb99e2", "--accent-soft": "rgba(203, 153, 226, 0.18)", "--glow": "#e7abff", "--bg": "#131114", "--bg-elev": "#1b171c", "--surface": "#211e24", "--surface-2": "#2a252c", "--border": "#39333d", "--text": "#f1e9f3", "--text-dim": "#b1a6b5", "--text-faint": "#756d7a", "--key-white": "#f5ebf4", "--key-white-edge": "#dbc8d9", "--key-black": "#17151a", "--key-black-face": "#27242a", "--bg-glow": "#25202a" } },
-    { id: "red-violet", name: "Red-Violet", vars: { "--accent": "#e491c0", "--accent-soft": "rgba(228, 145, 192, 0.18)", "--glow": "#ffa5d6", "--bg": "#141012", "--bg-elev": "#1c171a", "--surface": "#241d21", "--surface-2": "#2c2529", "--border": "#3d3239", "--text": "#f5e8ee", "--text-dim": "#b7a4ad", "--text-faint": "#7a6b74", "--key-white": "#f8ebef", "--key-white-edge": "#e1c6ce", "--key-black": "#191518", "--key-black-face": "#2a2327", "--bg-glow": "#291e26" } },
+  var DEFAULT = { h: 32, s: 60, b: 88 };
+  var B_MIN = 45, B_MAX = 100;
+  var BG = "#14110e";
+  var INK_DARK = "#1a120a", INK_LIGHT = "#f3ebe1";
+  /* Old 12-preset saves map to the HSB of that preset's accent. */
+  var PRESETS = [
+    ["red", 7, 44, 94], ["red-orange", 19, 52, 93], ["orange", 25, 56, 91], ["amber", 32, 60, 88],
+    ["yellow", 48, 58, 78], ["yellow-green", 74, 47, 73], ["green", 122, 35, 76], ["blue-green", 177, 69, 78],
+    ["blue", 213, 50, 97], ["blue-violet", 242, 33, 96], ["violet", 281, 32, 89], ["red-violet", 326, 36, 89]
   ];
-  var byId = {};
-  var i;
-  for (i = 0; i < THEMES.length; i++) byId[THEMES[i].id] = THEMES[i];
-  function readId() {
-    try {
-      var o = JSON.parse(localStorage.getItem(KEY) || "{}");
-      if (typeof o === "string" && byId[o]) return o;
-      if (o && byId[o.id]) return o.id;
-      if (o && typeof o.hue === "number" && THEMES[o.hue]) return THEMES[o.hue].id;
-    } catch (e) {}
-    return DEFAULT;
+  function preset(id) {
+    var i;
+    if (typeof id === "number" && PRESETS[id]) id = PRESETS[id][0];
+    for (i = 0; i < PRESETS.length; i++) if (PRESETS[i][0] === id) return { h: PRESETS[i][1], s: PRESETS[i][2], b: PRESETS[i][3] };
+    return null;
   }
-  function apply(id, save) {
-    var t = byId[id] || byId[DEFAULT];
-    var r = document.documentElement, k;
-    r.setAttribute("data-color", t.id);
-    for (k in t.vars) if (Object.prototype.hasOwnProperty.call(t.vars, k)) r.style.setProperty(k, t.vars[k]);
-    var m = document.querySelector('meta[name="theme-color"]');
-    if (m) m.setAttribute("content", t.vars["--bg"]);
+  function num(v) { return typeof v === "number" && isFinite(v); }
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, Math.round(v))); }
+  function norm(o) {
+    if (!o || !num(o.h) || !num(o.s) || !num(o.b)) return null;
+    return { h: ((Math.round(o.h) % 360) + 360) % 360, s: clamp(o.s, 0, 100), b: clamp(o.b, B_MIN, B_MAX) };
+  }
+  function isDefault(c) { return c.h === DEFAULT.h && c.s === DEFAULT.s && c.b === DEFAULT.b; }
+  function read() {
     try {
-      var native = window.AplusNative;
-      if (native && typeof native.setThemeColor === "function") native.setThemeColor(t.vars["--bg"]);
+      var raw = localStorage.getItem(KEY), o, p, n;
+      if (raw == null) return norm(DEFAULT);
+      o = JSON.parse(raw);
+      if (typeof o === "string") return norm(preset(o)) || norm(DEFAULT);
+      if (o && typeof o === "object") {
+        n = norm(o);
+        if (n) return n;
+        p = preset(o.id) || (typeof o.hue === "number" ? preset(o.hue) : null);
+        if (p) return norm(p);
+      }
     } catch (e) {}
-    if (save) {
-      try { localStorage.setItem(KEY, JSON.stringify({ id: t.id })); } catch (e) {}
+    return norm(DEFAULT);
+  }
+  function hsvRgb(h, s, b) {
+    var S = s / 100, V = b / 100, c = V * S, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = V - c, r = 0, g = 0, bl = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; bl = x; }
+    else if (h < 240) { g = x; bl = c; }
+    else if (h < 300) { r = x; bl = c; }
+    else { r = c; bl = x; }
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((bl + m) * 255)];
+  }
+  function hex(rgb) {
+    return "#" + rgb.map(function (v) { return ("0" + Math.max(0, Math.min(255, Math.round(v))).toString(16)).slice(-2); }).join("");
+  }
+  function parseHex(h) { var n = parseInt(h.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; }
+  function lum(rgb) {
+    var f = rgb.map(function (v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2];
+  }
+  function contrast(a, b) {
+    var A = lum(a), B = lum(b);
+    return (Math.max(A, B) + 0.05) / (Math.min(A, B) + 0.05);
+  }
+  /* Deep hues (saturated blue, violet) are dark even at full HSB brightness,
+     so lift the accent toward white just enough to stay legible (>= 3:1) on
+     the dark background. Hue is kept; lighter accents are unchanged. */
+  function readable(rgb) {
+    var bg = parseHex(BG), t = 0, i, out = rgb;
+    while (contrast(out, bg) < 3.05 && t < 1) {
+      t += 0.01;
+      out = rgb.map(function (v) { return v + (255 - v) * t; });
     }
-    return t.id;
+    for (i = 0; i < 3; i++) out[i] = Math.round(out[i]);
+    return out;
   }
-  var current = apply(readId(), false);
+  function accentRgb(c) {
+    if (isDefault(c)) return parseHex("#e0a15a");
+    return readable(hsvRgb(c.h, c.s, c.b));
+  }
+  function ink(rgb) {
+    var dark = contrast(rgb, parseHex(INK_DARK)), light = contrast(rgb, parseHex(INK_LIGHT));
+    if (dark >= 4.5 && dark >= light) return INK_DARK;
+    if (light >= 4.5) return INK_LIGHT;
+    return dark >= light ? "#000000" : "#ffffff";
+  }
+  function vars(c) {
+    var a = accentRgb(c), glow;
+    if (isDefault(c)) glow = "#ffb45a";
+    else glow = hex(readable(hsvRgb(c.h, Math.min(100, c.s + 5), 100)));
+    return {
+      "--accent": hex(a),
+      "--accent-soft": "rgba(" + a[0] + ", " + a[1] + ", " + a[2] + ", 0.18)",
+      "--accent-ink": ink(a),
+      "--glow": glow
+    };
+  }
+  /* Track previews: the accent as each slider would render it. */
+  function tracks(c) {
+    var sat = [], bri = [], i, n = 10;
+    for (i = 0; i <= n; i++) sat.push(hex(accentRgb({ h: c.h, s: i * 10, b: c.b })));
+    for (i = 0; i <= n; i++) bri.push(hex(accentRgb({ h: c.h, s: c.s, b: B_MIN + (B_MAX - B_MIN) * i / n })));
+    return {
+      "--sat-track": "linear-gradient(to right, " + sat.join(", ") + ")",
+      "--bri-track": "linear-gradient(to right, " + bri.join(", ") + ")"
+    };
+  }
+  var current = read();
+  function apply(next, save) {
+    var c = typeof next === "string" || typeof next === "number" ? norm(preset(next)) : norm(next);
+    if (!c) c = norm(DEFAULT);
+    current = c;
+    var r = document.documentElement, v = vars(c), t = tracks(c), k;
+    r.setAttribute("data-color", "amber");
+    for (k in v) r.style.setProperty(k, v[k]);
+    for (k in t) r.style.setProperty(k, t[k]);
+    if (save) {
+      try { localStorage.setItem(KEY, JSON.stringify({ h: c.h, s: c.s, b: c.b })); } catch (e) {}
+    }
+    return { h: c.h, s: c.s, b: c.b };
+  }
+  apply(current, false);
   window.__apColor = {
     KEY: KEY,
     DEFAULT: DEFAULT,
-    THEMES: THEMES,
-    byId: byId,
-    current: function () { return current; },
-    theme: function (id) { return byId[id] || byId[DEFAULT]; },
-    apply: function (id, save) { current = apply(id, save); return current; }
+    B_MIN: B_MIN,
+    B_MAX: B_MAX,
+    PRESETS: PRESETS.map(function (p) { return p[0]; }),
+    current: function () { return { h: current.h, s: current.s, b: current.b }; },
+    accent: function (c) { return hex(accentRgb(norm(c) || DEFAULT)); },
+    preset: preset,
+    apply: apply
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797613463">
-  <link rel="preload" href="data/sound.json?v=1797613463" as="fetch">
+  <link rel="stylesheet" href="css/style.css?v=1797617817">
+  <link rel="preload" href="data/sound.json?v=1797617817" as="fetch">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -195,9 +272,19 @@
         <fieldset class="play-keys play-section" id="play-colors">
           <legend>Colors</legend>
         <div class="play-prop-row play-color-row">
-          <label for="play-color" class="play-prop-label">Color</label>
-          <input type="range" id="play-color" min="0" max="11" step="1" value="3" aria-valuetext="Amber">
-          <output id="play-color-out" for="play-color">Amber</output>
+          <label for="play-hue" class="play-prop-label">Hue</label>
+          <input type="range" id="play-hue" min="0" max="360" step="1" value="32" aria-valuetext="32°">
+          <output id="play-hue-out" for="play-hue">32°</output>
+        </div>
+        <div class="play-prop-row play-color-row">
+          <label for="play-sat" class="play-prop-label">Saturation</label>
+          <input type="range" id="play-sat" min="0" max="100" step="1" value="60" aria-valuetext="60%">
+          <output id="play-sat-out" for="play-sat">60%</output>
+        </div>
+        <div class="play-prop-row play-color-row">
+          <label for="play-bright" class="play-prop-label">Brightness</label>
+          <input type="range" id="play-bright" min="45" max="100" step="1" value="88" aria-valuetext="88%">
+          <output id="play-bright-out" for="play-bright">88%</output>
         </div>
         </fieldset>
         <fieldset class="play-keys play-section" id="play-highway-section">
@@ -331,12 +418,12 @@
 
   <script>
   /* Start loading shared sound data (voices, beats, drums) before app.js runs. */
-  window.__apSound = fetch("data/sound.json?v=1797613463").then(function (r) {
+  window.__apSound = fetch("data/sound.json?v=1797617817").then(function (r) {
     if (!r.ok) throw new Error("sound.json " + r.status);
     return r.json();
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797613463" defer></script>
+  <script src="js/app.js?v=1797617817" defer></script>
 </body>
 </html>
