@@ -3253,7 +3253,72 @@ try {
         && voiceMap.mid.pressed.join(",") === "false,true,false"
         && voiceMap.fallback === "soft-piano" && voiceMap.organSet === "organ" && voiceMap.restored === "soft-piano",
       JSON.stringify(voiceMap));
+    const soundTabs = await p.evaluate(async () => {
+      const S = window.__pfTest.sound;
+      const P = window.__pfTest.play;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const $ = (id) => document.getElementById(id);
+      const shown = (id) => { const el = $(id); return !el.hidden && getComputedStyle(el).display !== "none"; };
+      const pick = (sel) => { const el = document.querySelector(sel); el.checked = true; el.dispatchEvent(new Event("change", { bubbles: true })); };
+      const tab = (v) => pick('#play-sound-tab-row input[value="' + v + '"]');
+      const state = () => ({
+        tones: document.querySelector('#play-sound-tab-row input[value="tones"]').checked,
+        samples: document.querySelector('#play-sound-tab-row input[value="samples"]').checked,
+        pressed: [...document.querySelectorAll('#play-sound-tab-row input')].map((r) => r.getAttribute("aria-pressed")).join(","),
+        voice: shown("play-voice"), list: shown("play-samples"), rec: shown("play-sample"),
+        active: S.voice()
+      });
+      const row = $("play-sound-tab-row"), panel = $("play-panel-sound"), lib = $("play-lib-row");
+      const layout = {
+        first: row.previousElementSibling && row.previousElementSibling.id === "sound-controls" && row.nextElementSibling === $("play-voice"),
+        cls: row.className, role: row.getAttribute("role") + ":" + row.getAttribute("aria-label"),
+        labels: [...row.querySelectorAll("label")].map((l) => l.textContent.trim()).join(","),
+        values: [...row.querySelectorAll("input")].map((r) => r.value).join(","),
+        libCls: lib.className, libRole: lib.getAttribute("role"),
+        sameLook: ["display", "gap", "flexWrap"].every((k) => getComputedStyle(row)[k] === getComputedStyle(lib)[k]),
+        fieldsetFlexHidden: getComputedStyle($("play-samples")).display === "none" && true, legendsHidden: ["#play-voice > legend", "#play-samples > legend"].every((q) => document.querySelector(q).getBoundingClientRect().width <= 1)
+      };
+      await S.sample.clear();
+      S.setVoice("soft-piano");
+      P.sheetTab("menu"); P.sheetTab("sound");
+      const open = state();
+      tab("samples");
+      const toSamples = state();
+      tab("tones");
+      const backTones = state();
+      // Record a short draft so a sample is active, then reopen Sound.
+      tab("samples");
+      const sr = 16000, n = Math.round(sr * 0.5), buf = new Float32Array(n);
+      for (let i = 0; i < n; i++) buf[i] = 0.4 * Math.sin(2 * Math.PI * 440 * i / sr);
+      await S.sample.loadPcm([buf], sr);
+      await wait(30);
+      const draft = state();
+      P.sheetTab("menu"); P.sheetTab("sound");
+      const reopenSample = state();
+      await S.sample.clear();
+      S.setVoice("soft-piano");
+      P.sheetTab("menu"); P.sheetTab("sound");
+      const reopenTone = state();
+      return { layout, open, toSamples, backTones, draft, reopenSample, reopenTone };
+    });
+    const stOn = (x, samples) => x.samples === samples && x.tones === !samples && x.pressed === (samples ? "false,true" : "true,false")
+      && x.voice === !samples && x.list === samples && x.rec === samples;
+    const SL = soundTabs.layout;
+    check("play: Sound has a Tones | Samples selector at the top, styled like Songs | Beats, opening on Tones for a built-in tone",
+      SL.first && SL.cls === SL.libCls && SL.role === "radiogroup:Tones or Samples" && SL.libRole === "radiogroup"
+        && SL.labels === "Tones,Samples" && SL.values === "tones,samples" && SL.sameLook && SL.fieldsetFlexHidden && SL.legendsHidden
+        && stOn(soundTabs.open, false) && soundTabs.open.active === "soft-piano",
+      JSON.stringify(soundTabs));
+    check("play: switching Tones | Samples only changes the view and keeps the active tone",
+      stOn(soundTabs.toSamples, true) && soundTabs.toSamples.active === "soft-piano"
+        && stOn(soundTabs.backTones, false) && soundTabs.backTones.active === "soft-piano",
+      JSON.stringify({ toSamples: soundTabs.toSamples, backTones: soundTabs.backTones }));
+    check("play: reopening Sound opens on Samples while a sample is active, and on Tones after a built-in tone returns",
+      soundTabs.draft.active === "sample" && stOn(soundTabs.reopenSample, true) && soundTabs.reopenSample.active === "sample"
+        && stOn(soundTabs.reopenTone, false) && soundTabs.reopenTone.active === "soft-piano",
+      JSON.stringify({ draft: soundTabs.draft, reopenSample: soundTabs.reopenSample, reopenTone: soundTabs.reopenTone }));
     const sampleCheck = await p.evaluate(async () => {
+      { const t = document.querySelector('#play-sound-tab-row input[value="samples"]'); if (t) { t.checked = true; t.dispatchEvent(new Event("change", { bubbles: true })); } }
       const S = window.__pfTest.sound;
       const list = document.querySelector("#play-voice .play-voice-list");
       const listCS = getComputedStyle(list);
@@ -3339,6 +3404,7 @@ try {
         && sampleCheck.afterClear.status === "No saved samples yet",
       JSON.stringify(sampleCheck));
     const emptySample = await p.evaluate(async () => {
+      { const t = document.querySelector('#play-sound-tab-row input[value="samples"]'); if (t) { t.checked = true; t.dispatchEvent(new Event("change", { bubbles: true })); } }
       const S = window.__pfTest.sound;
       const pick = (v) => {
         const el = document.querySelector('#play-voice input[value="' + v + '"]');
@@ -3363,6 +3429,7 @@ try {
         && emptySample.afterClear.voice === "organ",
       JSON.stringify(emptySample));
     const androidMic = await p.evaluate(async () => {
+      { const t = document.querySelector('#play-sound-tab-row input[value="samples"]'); if (t) { t.checked = true; t.dispatchEvent(new Event("change", { bubbles: true })); } }
       const recBtn = document.getElementById("play-sample-record");
       let asked = 0, gum = 0;
       const origMD = navigator.mediaDevices;
@@ -3394,6 +3461,7 @@ try {
       const S = window.__pfTest.sound;
       await S.sample.clear();
       S.setVoice("soft-piano");
+      { const t = document.querySelector('#play-sound-tab-row input[value="samples"]'); if (t) { t.checked = true; t.dispatchEvent(new Event("change", { bubbles: true })); } }
       const recBtn = document.getElementById("play-sample-record");
       // base64 of little-endian int16: 0, 16384, -16384, -32768, 32767
       const pcm = [0, 0, 0x00, 0x40, 0x00, 0xC0, 0x00, 0x80, 0xFF, 0x7F];
@@ -3485,6 +3553,7 @@ try {
       await q.waitForFunction(() => window.__pfTest && window.__pfTest.sound.sample.library().loaded, { timeout: 8000 });
       await openPlaySheet(q, "sound");
       const out = await q.evaluate(async () => {
+      { const t = document.querySelector('#play-sound-tab-row input[value="samples"]'); if (t) { t.checked = true; t.dispatchEvent(new Event("change", { bubbles: true })); } }
         const S = window.__pfTest.sound;
         const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         const $ = (id) => document.getElementById(id);
@@ -3563,6 +3632,7 @@ try {
           samplesScroll: getComputedStyle(samplesList).overflowY, samplesMax: parseFloat(getComputedStyle(samplesList).maxHeight)
         };
         const initial = ui();
+      { const t = document.querySelector('#play-sound-tab-row input[value="samples"]'); if (t) { t.checked = true; t.dispatchEvent(new Event("change", { bubbles: true })); } }
 
         // Native bridge recording -> unsaved draft is active and playable.
         pickTone("organ");

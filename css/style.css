@@ -1285,6 +1285,15 @@ body.mode-play .play-sheet:not([hidden]) {
 .play-sheet-panel .sound-toggle[aria-pressed="true"] { background: var(--accent-soft); }
 .play-sheet-panel .sound-volume { flex: 1 1 auto; width: auto; min-width: 50px; }
 #play-panel-sound .play-keys { width: 100%; margin-top: 2px; }
+/* The Tones | Samples selector names each view, so the Tone / Samples legends stay for screen readers only. */
+#play-voice > legend, #play-samples > legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
 #play-voice .play-voice-list, #play-samples .play-voice-list {
   display: flex;
   flex-direction: column;
@@ -1332,6 +1341,7 @@ body.mode-play .play-sheet:not([hidden]) {
   color: var(--text);
   font-size: 0.9rem;
 }
+#play-voice[hidden], #play-samples[hidden], .play-sample[hidden] { display: none; }
 .play-sample {
   display: flex;
   flex-direction: column;

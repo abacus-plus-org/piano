@@ -5091,6 +5091,7 @@
     }
     if (id === "test" && typeof fitSlots === "function") fitSlots();
     if (id === "music") scrollSelectedSongIntoView();
+    if (id === "sound") setSoundTab(soundIsSample() ? "samples" : "tones");
     if (!opts || opts.focus !== false) {
       if (back) focusEl(back);
     }
@@ -5659,6 +5660,25 @@
     r.addEventListener("change", function () { if (r.checked) setLibMode(r.value); });
   });
   syncLibUI();
+  // Sound: Tones | Samples only switches the view; the active sound changes only when a tone or sample is picked.
+  function soundIsSample() {
+    return audio.voice === SAMPLE_VOICE_ID || !!sampleLib.draftActive;
+  }
+  function setSoundTab(tab) {
+    var samples = tab === "samples";
+    Array.prototype.forEach.call(document.querySelectorAll('#play-sound-tab-row input[name="play-sound-tab"]'), function (r) {
+      r.checked = (r.value === "samples") === samples;
+      r.setAttribute("aria-pressed", r.checked ? "true" : "false");
+    });
+    var voice = document.getElementById("play-voice"), list = document.getElementById("play-samples"), rec = document.getElementById("play-sample");
+    if (voice) voice.hidden = samples;
+    if (list) list.hidden = !samples;
+    if (rec) rec.hidden = !samples;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#play-sound-tab-row input[name="play-sound-tab"]'), function (r) {
+    r.addEventListener("change", function () { if (r.checked) setSoundTab(r.value); });
+  });
+  setSoundTab("tones");
   // Key height / front-edge handles: drag or arrow keys. Same pointer and key pattern for both.
   function persistKeyHeight(v) {
     var k = playKeyH;
