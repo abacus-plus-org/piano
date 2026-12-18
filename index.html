@@ -69,8 +69,8 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797581485">
-  <link rel="preload" href="data/sound.json?v=1797581485" as="fetch">
+  <link rel="stylesheet" href="css/style.css?v=1797582181">
+  <link rel="preload" href="data/sound.json?v=1797582181" as="fetch">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -193,13 +193,13 @@
         </fieldset>
         <div class="play-prop-row play-beats-row">
           <label for="play-highway-len" class="play-prop-label">Highway Horizon</label>
-          <input type="range" id="play-highway-len" min="1" max="4" step="1" value="2">
-          <output id="play-highway-len-out" for="play-highway-len">2 measures</output>
+          <input type="range" id="play-highway-len" min="1" max="4" step="1" value="1">
+          <output id="play-highway-len-out" for="play-highway-len">1 measure</output>
         </div>
         <div class="play-prop-row play-beats-row">
           <label for="play-lead-in" class="play-prop-label">Lead-in Length</label>
-          <input type="range" id="play-lead-in" min="0" max="4" step="1" value="2">
-          <output id="play-lead-in-out" for="play-lead-in">2 measures</output>
+          <input type="range" id="play-lead-in" min="1" max="4" step="1" value="1">
+          <output id="play-lead-in-out" for="play-lead-in">1 measure</output>
         </div>
         <button type="button" id="play-display-reset-all" class="play-prop-reset">Reset All</button>
         </div>
@@ -307,12 +307,12 @@
 
   <script>
   /* Start loading shared sound data (voices, beats, drums) before app.js runs. */
-  window.__apSound = fetch("data/sound.json?v=1797581485").then(function (r) {
+  window.__apSound = fetch("data/sound.json?v=1797582181").then(function (r) {
     if (!r.ok) throw new Error("sound.json " + r.status);
     return r.json();
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797581485" defer></script>
+  <script src="js/app.js?v=1797582181" defer></script>
 </body>
 </html>

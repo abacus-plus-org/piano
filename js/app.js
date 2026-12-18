@@ -4497,8 +4497,8 @@
   var HIGHWAY_STORE_KEY = "aplus.highway.v1";
   // Slider values are in the chosen unit (beats or measures). Drawing and timing use effective beats.
   var DEFAULT_HIGHWAY_UNIT = "measures";
-  var DEFAULT_HIGHWAY_MEASURES = 2;
-  var DEFAULT_LEAD_IN_MEASURES = 2;
+  var DEFAULT_HIGHWAY_MEASURES = 1;
+  var DEFAULT_LEAD_IN_MEASURES = 1;
   var highwayUnit = DEFAULT_HIGHWAY_UNIT;
   var highwayBeats = DEFAULT_HIGHWAY_MEASURES;
   var leadInBeats = DEFAULT_LEAD_IN_MEASURES;
@@ -4506,8 +4506,8 @@
     return (play && play.midi && play.midi.beatsPerBar > 0) ? play.midi.beatsPerBar : 4;
   }
   function unitRange(which) {
-    if (highwayUnit === "measures") return which === "lead" ? [0, 4] : [1, 4];
-    return which === "lead" ? [0, 16] : [2, 16];
+    if (highwayUnit === "measures") return which === "lead" ? [1, 4] : [1, 4];
+    return which === "lead" ? [1, 16] : [2, 16];
   }
   function clampUnit(v, which, def) {
     if (v == null || v === "") return def;
@@ -5999,6 +5999,7 @@
     if (atStart) play.beat = -effectiveLeadInBeats();
     saveHighwayPref();
     syncHighwayUI();
+    updatePlayChrome();
     drawHighway();
   }
 
@@ -6009,10 +6010,10 @@
     var bpb = songBeatsPerBar();
     if (unit === "measures") {
       highwayBeats = Math.max(1, Math.min(4, Math.round(highwayBeats / bpb)));
-      leadInBeats = Math.max(0, Math.min(4, Math.round(leadInBeats / bpb)));
+      leadInBeats = Math.max(1, Math.min(4, Math.round(leadInBeats / bpb)));
     } else {
       highwayBeats = Math.max(2, Math.min(16, Math.round(highwayBeats * bpb)));
-      leadInBeats = Math.max(0, Math.min(16, Math.round(leadInBeats * bpb)));
+      leadInBeats = Math.max(1, Math.min(16, Math.round(leadInBeats * bpb)));
     }
     highwayUnit = unit;
     if (atStart) play.beat = -effectiveLeadInBeats();
