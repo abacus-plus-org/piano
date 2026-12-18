@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     private var callbackRegistered = false
     private var pendingMicRequest: PermissionRequest? = null
     private var micAskedFromPage = false
+    private var sampleRecorder: NativeSampleRecorder? = null
 
     // Tap-to-connect USB fallback for keyboards MidiManager doesn't list (e.g. Casio CTK-720).
     private var usbLink: UsbMidiLink? = null
@@ -150,6 +151,10 @@ class MainActivity : Activity() {
             @JavascriptInterface fun micPermission(): String =
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) "granted" else "prompt"
             @JavascriptInterface fun requestMicPermission() { main.post { requestMicFromPage() } }
+            // Native mic capture for the Sample voice (WebView getUserMedia can fail even when RECORD_AUDIO is granted).
+            @JavascriptInterface fun sampleRecStart(): Boolean = startNativeSample()
+            @JavascriptInterface fun sampleRecStop() { sampleRecorder?.stop() }
+            @JavascriptInterface fun sampleRecCancel() { sampleRecorder?.cancel() }
         }, "AplusNative")
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
@@ -231,6 +236,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         visible = false
+        sampleRecorder?.cancel()
         // While native sound keeps playing (service running), keyboards stay open and drive it directly.
         // Otherwise close on pause and reopen on resume so a stale connection never survives a background.
         if (!PlaybackService.active) {
@@ -293,6 +299,33 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun startNativeSample(): Boolean {
+        val rec = sampleRecorder ?: NativeSampleRecorder(applicationContext).also { sampleRecorder = it }
+        return rec.start(
+            onDone = { sampleRate, pcm ->
+                val b64 = NativeSampleRecorder.encodePcm16(pcm, pcm.size)
+                main.post {
+                    if (::web.isInitialized) {
+                        web.evaluateJavascript(
+                            "window.aplusNativeSample && aplusNativeSample(" + sampleRate + "," + org.json.JSONObject.quote(b64) + ")",
+                            null
+                        )
+                    }
+                }
+            },
+            onError = { msg ->
+                main.post {
+                    if (::web.isInitialized) {
+                        web.evaluateJavascript(
+                            "window.aplusNativeSampleError && aplusNativeSampleError(" + org.json.JSONObject.quote(msg) + ")",
+                            null
+                        )
+                    }
+                }
+            }
+        )
+    }
+
     private fun requestMicFromPage() {
         if (isFinishing) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -339,6 +372,8 @@ class MainActivity : Activity() {
         NativeSound.onResumed = null
         PlaybackService.stop(this)
         releaseBackground()
+        sampleRecorder?.cancel()
+        sampleRecorder = null
         pendingMicRequest?.deny()
         pendingMicRequest = null
         unregisterReceiver(usbReceiver)
