@@ -3392,6 +3392,87 @@ try {
         && androidMic.after.asked === 1 && androidMic.after.gum === 1
         && androidMic.after.status === "Microphone permission denied.",
       JSON.stringify(androidMic));
+    const nativeSample = await p.evaluate(async () => {
+      const S = window.__pfTest.sound;
+      await S.sample.clear();
+      S.setVoice("soft-piano");
+      const recBtn = document.getElementById("play-sample-record");
+      // base64 of little-endian int16: 0, 16384, -16384, -32768, 32767
+      const pcm = [0, 0, 0x00, 0x40, 0x00, 0xC0, 0x00, 0x80, 0xFF, 0x7F];
+      const b64 = btoa(String.fromCharCode(...pcm));
+      const decoded = S.sample.decodePcm16(b64);
+      const calls = [];
+      let gum = 0;
+      const origMD = navigator.mediaDevices;
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: () => { gum++; return Promise.reject(new Error("should not be called")); } } });
+      window.AplusNative = {
+        micPermission: () => "granted",
+        requestMicPermission: () => {},
+        sampleRecStart: () => { calls.push("start"); return true; },
+        sampleRecStop: () => { calls.push("stop"); },
+        sampleRecCancel: () => { calls.push("cancel"); }
+      };
+      const ptr = (type, id) => recBtn.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, pointerId: id, pointerType: "touch" }));
+      ptr("pointerdown", 95);
+      const holding = { status: document.getElementById("play-sample-status").textContent.trim(), recording: S.sample.state().recording, calls: calls.slice() };
+      ptr("pointerup", 95);
+      const released = { status: document.getElementById("play-sample-status").textContent.trim(), calls: calls.slice() };
+      // 0.3 s at 16 kHz: silence, a tone, silence. Trim should drop the silent ends.
+      const sr = 16000, n = Math.round(sr * 0.3);
+      const bytes = new Uint8Array(n * 2);
+      for (let i = 0; i < n; i++) {
+        const tsec = i / sr;
+        const v = (tsec > 0.1 && tsec < 0.2) ? Math.round(12000 * Math.sin(2 * Math.PI * 440 * tsec)) : 0;
+        bytes[i * 2] = v & 0xFF;
+        bytes[i * 2 + 1] = (v >> 8) & 0xFF;
+      }
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      window.aplusNativeSample(sr, btoa(bin));
+      await new Promise((r) => setTimeout(r, 200));
+      const saved = {
+        voice: S.voice(),
+        state: S.sample.state(),
+        status: document.getElementById("play-sample-status").textContent.trim(),
+        clearHidden: document.getElementById("play-sample-clear").hidden
+      };
+      ptr("pointerdown", 96);
+      ptr("pointerup", 96);
+      window.aplusNativeSampleError("Recording too short — hold Record a bit longer.");
+      const errored = {
+        status: document.getElementById("play-sample-status").textContent.trim(),
+        recording: S.sample.state().recording,
+        hasSample: S.sample.state().hasSample,
+        voice: S.voice(),
+        label: recBtn.textContent.trim()
+      };
+      const gumCalls = gum;
+      delete window.AplusNative;
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: origMD });
+      await S.sample.clear();
+      S.setVoice("soft-piano");
+      return { decoded, holding, released, saved, errored, gumCalls };
+    });
+    check("play: Android native recorder decodes PCM, trims, saves to IndexedDB, selects Sample, and errors reset cleanly",
+      nativeSample.decoded.length === 5
+        && Math.abs(nativeSample.decoded[0]) < 1e-9
+        && Math.abs(nativeSample.decoded[1] - 0.5) < 1e-6
+        && Math.abs(nativeSample.decoded[2] + 0.5) < 1e-6
+        && Math.abs(nativeSample.decoded[3] + 1) < 1e-6
+        && Math.abs(nativeSample.decoded[4] - 32767 / 32768) < 1e-6
+        && nativeSample.holding.status === "Recording…" && nativeSample.holding.recording === true
+        && nativeSample.holding.calls.join(",") === "start"
+        && nativeSample.released.calls.join(",") === "start,stop"
+        && nativeSample.released.status === "Saving sample…"
+        && nativeSample.gumCalls === 0
+        && nativeSample.saved.voice === "sample" && nativeSample.saved.state.hasSample === true
+        && nativeSample.saved.state.duration > 0.1 && nativeSample.saved.state.duration < 0.2
+        && nativeSample.saved.clearHidden === false
+        && /^Sample saved/.test(nativeSample.saved.status)
+        && nativeSample.errored.status === "Recording too short — hold Record a bit longer."
+        && nativeSample.errored.recording === false && nativeSample.errored.hasSample === true
+        && nativeSample.errored.voice === "sample" && nativeSample.errored.label === "Hold to record",
+      JSON.stringify(nativeSample));
     await p.click("#play-menu-back");
     await p.click("#play-menu-keyboard");
     const tabK = await sheetTabInfo();

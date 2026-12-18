@@ -3339,7 +3339,7 @@
   var sampleState = { pcm: null, buffer: null, bufferCtx: null, status: "No sample saved" };
   var sampleRec = {
     holding: false, pointerId: null, keyDown: false,
-    requesting: false, recording: false,
+    requesting: false, recording: false, native: false,
     stream: null, recorder: null, chunks: [], timer: 0, startedAt: 0
   };
   var sampleEls = {
@@ -3575,13 +3575,12 @@
     });
   }
 
+  function nativeSampleRecorder() {
+    return !!(window.AplusNative && typeof window.AplusNative.sampleRecStart === "function");
+  }
+
   function beginSampleHold(pointerId, fromKey) {
     if (sampleRec.holding || sampleRec.recording || sampleRec.requesting) return;
-    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
-      setSampleStatus("Microphone not available on this device.");
-      syncSampleUI();
-      return;
-    }
     if (window.AplusNative && typeof window.AplusNative.micPermission === "function") {
       var mic = "";
       try { mic = String(window.AplusNative.micPermission() || ""); } catch (e) { mic = ""; }
@@ -3591,6 +3590,32 @@
         try { window.AplusNative.requestMicPermission(); } catch (e) {}
         return;
       }
+    }
+    if (nativeSampleRecorder()) {
+      sampleRec.holding = true;
+      sampleRec.pointerId = pointerId;
+      sampleRec.keyDown = !!fromKey;
+      sampleRec.native = true;
+      sampleRec.recording = true;
+      setSampleStatus("Recording…");
+      syncSampleUI();
+      var started = false;
+      try { started = window.AplusNative.sampleRecStart() !== false; } catch (e) { started = false; }
+      if (!started && sampleRec.native) {
+        sampleRec.native = false;
+        sampleRec.recording = false;
+        sampleRec.holding = false;
+        sampleRec.pointerId = null;
+        sampleRec.keyDown = false;
+        if (sampleState.status === "Recording…") setSampleStatus("Could not start recording.");
+        syncSampleUI();
+      }
+      return;
+    }
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function" || typeof MediaRecorder === "undefined") {
+      setSampleStatus("Microphone not available on this device.");
+      syncSampleUI();
+      return;
     }
     sampleRec.holding = true;
     sampleRec.pointerId = pointerId;
@@ -3687,7 +3712,7 @@
       } else if (name === "NotFoundError" || name === "DevicesNotFoundError") {
         setSampleStatus("No microphone found.");
       } else {
-        setSampleStatus("Could not access microphone.");
+        setSampleStatus("Could not access microphone." + (name ? " (" + name + ")" : ""));
       }
       syncSampleUI();
     });
@@ -3699,6 +3724,14 @@
     sampleRec.pointerId = null;
     sampleRec.keyDown = false;
     if (sampleRec.timer) { clearTimeout(sampleRec.timer); sampleRec.timer = 0; }
+    if (sampleRec.native) {
+      sampleRec.native = false;
+      sampleRec.recording = false;
+      setSampleStatus("Saving sample…");
+      syncSampleUI();
+      try { window.AplusNative.sampleRecStop(); } catch (e) {}
+      return;
+    }
     if (sampleRec.recording && sampleRec.recorder) {
       sampleRec.recording = false;
       syncSampleUI();
@@ -3711,6 +3744,53 @@
       }
     }
   }
+
+  // Little-endian signed 16-bit PCM, Base64, to floats in [-1, 1].
+  function decodePcm16Base64(b64) {
+    var bin = atob(String(b64 || ""));
+    var n = bin.length >> 1;
+    var out = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var s = bin.charCodeAt(i * 2) | (bin.charCodeAt(i * 2 + 1) << 8);
+      if (s >= 0x8000) s -= 0x10000;
+      out[i] = s / 32768;
+    }
+    return out;
+  }
+
+  function resetNativeSampleRec() {
+    sampleRec.native = false;
+    sampleRec.recording = false;
+    sampleRec.holding = false;
+    sampleRec.pointerId = null;
+    sampleRec.keyDown = false;
+  }
+
+  window.aplusNativeSample = function (sampleRate, b64) {
+    resetNativeSampleRec();
+    var samples, bounds, len;
+    try {
+      samples = decodePcm16Base64(b64);
+      bounds = trimSampleBounds(samples, sampleRate);
+    } catch (e) {
+      setSampleStatus("Could not process recording — try again.");
+      syncSampleUI();
+      return;
+    }
+    len = bounds.end - bounds.start;
+    if (!(sampleRate > 0) || len <= 0) {
+      setSampleStatus(sampleState.pcm ? ("Sample saved (" + formatSampleDuration(sampleState.pcm.duration) + ") — no sound detected") : "No sound detected — try again.");
+      syncSampleUI();
+      return;
+    }
+    applySamplePcm({ channels: [samples.slice(bounds.start, bounds.end)], sampleRate: sampleRate, duration: len / sampleRate }, true, true);
+  };
+
+  window.aplusNativeSampleError = function (msg) {
+    resetNativeSampleRec();
+    setSampleStatus(String(msg || "Recording failed — try again."));
+    syncSampleUI();
+  };
 
   window.aplusMicPermission = function (ok) {
     setSampleStatus(ok ? "Mic ready — hold Record to sample" : "Microphone permission denied.");
@@ -5847,6 +5927,7 @@
       native: function () { return { caps: nativeCaps, piano: nativePiano(), beat: beats.native, taps: Object.keys(nativeTaps).map(Number) }; },
       sample: {
         trimBounds: function (samples, sr, opts) { return trimSampleBounds(samples, sr, opts); },
+        decodePcm16: function (b64) { return Array.prototype.slice.call(decodePcm16Base64(b64)); },
         playbackRate: function (note) { return samplePlaybackRate(note); },
         state: function () {
           return {
