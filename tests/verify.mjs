@@ -3338,6 +3338,60 @@ try {
         && sampleCheck.afterClear.clearHidden === true
         && sampleCheck.afterClear.status === "No sample saved",
       JSON.stringify(sampleCheck));
+    const emptySample = await p.evaluate(async () => {
+      const S = window.__pfTest.sound;
+      const pick = (v) => {
+        const el = document.querySelector('#play-voice input[value="' + v + '"]');
+        el.checked = true;
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+      S.setVoice("organ");
+      pick("sample");
+      const afterPick = { voice: S.voice(), status: document.getElementById("play-sample-status").textContent.trim(),
+        checked: [...document.querySelectorAll('#play-voice input')].filter((r) => r.checked).map((r) => r.value) };
+      const tone = new Float32Array(4410);
+      for (let i = 0; i < tone.length; i++) tone[i] = 0.4 * Math.sin(2 * Math.PI * 261.63 * i / 44100);
+      await S.sample.loadPcm([tone], 44100, false, true);
+      const afterLoad = S.voice();
+      await S.sample.clear();
+      const afterClear = { voice: S.voice(), status: document.getElementById("play-sample-status").textContent.trim() };
+      S.setVoice("soft-piano");
+      return { afterPick, afterLoad, afterClear };
+    });
+    check("play: Sample with no recording keeps the previous voice, and Clear returns to it",
+      emptySample.afterPick.voice === "organ" && emptySample.afterPick.checked.join(",") === "organ"
+        && emptySample.afterPick.status === "No sample saved — hold Record to sample"
+        && emptySample.afterLoad === "sample"
+        && emptySample.afterClear.voice === "organ" && emptySample.afterClear.status === "No sample saved",
+      JSON.stringify(emptySample));
+    const androidMic = await p.evaluate(async () => {
+      const recBtn = document.getElementById("play-sample-record");
+      let asked = 0, gum = 0;
+      const origMD = navigator.mediaDevices;
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: () => { gum++; return Promise.reject(Object.assign(new Error("no"), { name: "NotAllowedError" })); } } });
+      window.AplusNative = { micPermission: () => "prompt", requestMicPermission: () => { asked++; } };
+      recBtn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 93 }));
+      recBtn.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 93 }));
+      await new Promise((r) => setTimeout(r, 20));
+      const before = { asked, gum, status: document.getElementById("play-sample-status").textContent.trim() };
+      window.aplusMicPermission(true);
+      const ready = document.getElementById("play-sample-status").textContent.trim();
+      window.AplusNative.micPermission = () => "granted";
+      recBtn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 94 }));
+      await new Promise((r) => setTimeout(r, 20));
+      recBtn.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerId: 94 }));
+      const after = { asked, gum, status: document.getElementById("play-sample-status").textContent.trim() };
+      delete window.AplusNative;
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: origMD });
+      return { before, ready, after };
+    });
+    check("play: Android asks for mic permission before getUserMedia, then records once granted",
+      androidMic.before.asked === 1 && androidMic.before.gum === 0
+        && androidMic.before.status === "Allow microphone access, then hold Record to sample."
+        && androidMic.ready === "Mic ready — hold Record to sample"
+        && androidMic.after.asked === 1 && androidMic.after.gum === 1
+        && androidMic.after.status === "Microphone permission denied.",
+      JSON.stringify(androidMic));
     await p.click("#play-menu-back");
     await p.click("#play-menu-keyboard");
     const tabK = await sheetTabInfo();

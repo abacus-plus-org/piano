@@ -3537,6 +3537,7 @@
     sampleState.bufferCtx = null;
     setSampleStatus("No sample saved");
     syncSampleUI();
+    dropEmptySampleVoice();
     return idbDeleteSample();
   }
 
@@ -3580,6 +3581,16 @@
       setSampleStatus("Microphone not available on this device.");
       syncSampleUI();
       return;
+    }
+    if (window.AplusNative && typeof window.AplusNative.micPermission === "function") {
+      var mic = "";
+      try { mic = String(window.AplusNative.micPermission() || ""); } catch (e) { mic = ""; }
+      if (mic && mic !== "granted") {
+        setSampleStatus("Allow microphone access, then hold Record to sample.");
+        syncSampleUI();
+        try { window.AplusNative.requestMicPermission(); } catch (e) {}
+        return;
+      }
     }
     sampleRec.holding = true;
     sampleRec.pointerId = pointerId;
@@ -3701,6 +3712,11 @@
     }
   }
 
+  window.aplusMicPermission = function (ok) {
+    setSampleStatus(ok ? "Mic ready — hold Record to sample" : "Microphone permission denied.");
+    syncSampleUI();
+  };
+
   function bindSampleControls() {
     if (sampleEls.record) {
       sampleEls.record.addEventListener("contextmenu", function (e) { e.preventDefault(); });
@@ -3740,6 +3756,7 @@
       if (rec && rec.channels && rec.channels.length && rec.sampleRate > 0 && rec.duration > 0) {
         applySamplePcm(rec, false, false);
       }
+      dropEmptySampleVoice();
     });
   }
 
@@ -3759,8 +3776,7 @@
     if (ctx.state !== "running") return;
     if (!audio.chain) return;
     stopVoice(note, true);
-    if (audio.voice === SAMPLE_VOICE_ID) {
-      startSampleVoice(ctx, audio.chain.input, note, vel, ctx.currentTime, true);
+    if (audio.voice === SAMPLE_VOICE_ID && startSampleVoice(ctx, audio.chain.input, note, vel, ctx.currentTime, true)) {
       return;
     }
     startVoiceOn(ctx, audio.chain.input, note, vel, ctx.currentTime, soundProfile(), true);
@@ -3836,8 +3852,20 @@
     });
   }
 
+  var lastSynthVoice = DEFAULT_VOICE;
+
+  function hasSample() {
+    return !!(sampleState.pcm && sampleState.pcm.duration > 0);
+  }
+
+  // Sample with nothing recorded would be silent, so fall back to the last synth voice.
+  function dropEmptySampleVoice() {
+    if (audio.voice === SAMPLE_VOICE_ID && !hasSample()) setVoice(lastSynthVoice);
+  }
+
   function setVoice(id) {
     audio.voice = isValidVoice(id) ? id : DEFAULT_VOICE;
+    if (audio.voice !== SAMPLE_VOICE_ID) lastSynthVoice = audio.voice;
     syncVoiceUI();
     saveSoundPref();
     syncNativeSound();
@@ -3955,7 +3983,13 @@
   syncSoundUI();
   Array.prototype.forEach.call(voiceRadios(), function (r) {
     r.addEventListener("change", function () {
-      if (r.checked) setVoice(r.value);
+      if (!r.checked) return;
+      if (r.value === SAMPLE_VOICE_ID && !hasSample()) {
+        syncVoiceUI();
+        setSampleStatus("No sample saved — hold Record to sample");
+        return;
+      }
+      setVoice(r.value);
     });
   });
   bindSampleControls();
