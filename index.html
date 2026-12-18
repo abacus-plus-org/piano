@@ -69,8 +69,8 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797580522">
-  <link rel="preload" href="data/sound.json?v=1797580522" as="fetch">
+  <link rel="stylesheet" href="css/style.css?v=1797581485">
+  <link rel="preload" href="data/sound.json?v=1797581485" as="fetch">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -185,15 +185,21 @@
           <input type="range" id="play-color" min="0" max="11" step="1" value="3" aria-valuetext="Amber">
           <output id="play-color-out" for="play-color">Amber</output>
         </div>
+        <fieldset class="play-keys play-unit" id="play-unit" aria-label="Highway units">
+          <div class="play-keys-modes" role="radiogroup" aria-label="Highway units">
+            <label><input type="radio" name="play-unit" value="beats"> Beats</label>
+            <label><input type="radio" name="play-unit" value="measures" checked> Measures</label>
+          </div>
+        </fieldset>
         <div class="play-prop-row play-beats-row">
           <label for="play-highway-len" class="play-prop-label">Highway Horizon</label>
-          <input type="range" id="play-highway-len" min="2" max="12" step="1" value="5">
-          <output id="play-highway-len-out" for="play-highway-len">5 beats</output>
+          <input type="range" id="play-highway-len" min="1" max="4" step="1" value="2">
+          <output id="play-highway-len-out" for="play-highway-len">2 measures</output>
         </div>
         <div class="play-prop-row play-beats-row">
           <label for="play-lead-in" class="play-prop-label">Lead-in Length</label>
-          <input type="range" id="play-lead-in" min="0" max="12" step="1" value="5">
-          <output id="play-lead-in-out" for="play-lead-in">5 beats</output>
+          <input type="range" id="play-lead-in" min="0" max="4" step="1" value="2">
+          <output id="play-lead-in-out" for="play-lead-in">2 measures</output>
         </div>
         <button type="button" id="play-display-reset-all" class="play-prop-reset">Reset All</button>
         </div>
@@ -301,12 +307,12 @@
 
   <script>
   /* Start loading shared sound data (voices, beats, drums) before app.js runs. */
-  window.__apSound = fetch("data/sound.json?v=1797580522").then(function (r) {
+  window.__apSound = fetch("data/sound.json?v=1797581485").then(function (r) {
     if (!r.ok) throw new Error("sound.json " + r.status);
     return r.json();
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797580522" defer></script>
+  <script src="js/app.js?v=1797581485" defer></script>
 </body>
 </html>

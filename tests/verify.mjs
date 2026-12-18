@@ -4157,6 +4157,9 @@ try {
       });
       const setSlider = (id, v) => q.evaluate((id, v) => { const e = document.getElementById(id); e.value = String(v); e.dispatchEvent(new Event("input", { bubbles: true })); }, id, v);
       out.defaults = await sliders();
+      // Beats-mode checks below run after switching the unit to Beats.
+      await q.evaluate(() => { const u = document.querySelector('#play-unit input[value="beats"]'); u.checked = true; u.dispatchEvent(new Event("change", { bubbles: true })); });
+      out.beatsMode = await sliders();
       await setSlider("play-highway-len", 9);
       await setSlider("play-lead-in", 2);
       out.changed = await sliders();
@@ -4212,31 +4215,165 @@ try {
         && cueIdle.resumed.playing === true && cueIdle.resumed.lit.length > 0,
       JSON.stringify({ load: cueIdle.load, menu: cueIdle.menu, display: cueIdle.display, playing: cueIdle.playing, paused: cueIdle.paused, resumed: cueIdle.resumed }));
     const D = cueIdle.defaults, C = cueIdle.changed;
-    check("play: Display has Highway (2–12) and Lead-in (0–12) sliders defaulting to 5 beats, before Reset All",
-      D.inPanel && D.highway.min === "2" && D.highway.max === "12" && D.highway.step === "1" && D.highway.value === "5" && D.highway.label.trim() === "Highway Horizon"
-        && D.lead.min === "0" && D.lead.max === "12" && D.lead.step === "1" && D.lead.value === "5" && D.lead.label.trim() === "Lead-in Length"
-        && D.highwayOut === "5 beats" && D.leadOut === "5 beats" && D.beat === -5
+    check("play: Display defaults to Measures with Highway Horizon and Lead-in Length at 2 measures; Beats mode uses 2–16 and 0–16",
+      D.inPanel && D.highway.min === "1" && D.highway.max === "4" && D.highway.step === "1" && D.highway.value === "2" && D.highway.label.trim() === "Highway Horizon"
+        && D.lead.min === "0" && D.lead.max === "4" && D.lead.step === "1" && D.lead.value === "2" && D.lead.label.trim() === "Lead-in Length"
+        && D.highwayOut === "2 measures" && D.leadOut === "2 measures" && D.beat === -8
+        && cueIdle.beatsMode.highway.min === "2" && cueIdle.beatsMode.highway.max === "16" && cueIdle.beatsMode.lead.min === "0" && cueIdle.beatsMode.lead.max === "16"
         && D.order.indexOf("play-highway-len") > D.order.indexOf("play-color") && D.order[D.order.length - 1] === "play-display-reset-all",
       JSON.stringify(D));
     check("play: Highway and Lead-in changes update outputs and save; Lead-in at the start moves the start beat without enabling Resume",
       C.highway.value === "9" && C.highwayOut === "9 beats" && C.lead.value === "2" && C.leadOut === "2 beats"
-        && C.saved && C.saved.highway === 9 && C.saved.leadIn === 2 && C.beat === -2 && C.toggle === "Play"
+        && C.saved && C.saved.horizon === 9 && C.saved.leadIn === 2 && C.saved.unit === "beats" && C.beat === -2 && C.toggle === "Play"
         && cueIdle.leadZero.beat === 0 && cueIdle.leadZero.toggle === "Play" && cueIdle.leadZero.leadOut === "0 beats"
         && cueIdle.leadEight.beat === -8 && cueIdle.leadEight.toggle === "Play",
       JSON.stringify({ C, zero: cueIdle.leadZero, eight: cueIdle.leadEight }));
     check("play: Highway and Lead-in persist across reload and stored values are clamped",
       cueIdle.reloaded.highway.value === "9" && cueIdle.reloaded.lead.value === "8" && cueIdle.reloaded.beat === -8
         && cueIdle.reloaded.highwayOut === "9 beats" && cueIdle.reloaded.leadOut === "8 beats" && cueIdle.reloaded.toggle === "Play"
-        && cueIdle.clamped.highway.value === "12" && cueIdle.clamped.lead.value === "0",
+        && cueIdle.clamped.highway.value === "16" && cueIdle.clamped.lead.value === "0",
       JSON.stringify({ reloaded: cueIdle.reloaded, clamped: cueIdle.clamped }));
-    check("play: Reset All restores Highway and Lead-in to 5 beats",
-      cueIdle.reset.highway.value === "5" && cueIdle.reset.lead.value === "5"
-        && cueIdle.reset.highwayOut === "5 beats" && cueIdle.reset.leadOut === "5 beats"
-        && cueIdle.reset.saved && cueIdle.reset.saved.highway === 5 && cueIdle.reset.saved.leadIn === 5 && cueIdle.reset.beat === -5,
+    check("play: Reset All restores Measures with Highway Horizon and Lead-in Length at 2 measures",
+      cueIdle.reset.highway.value === "2" && cueIdle.reset.lead.value === "2"
+        && cueIdle.reset.highwayOut === "2 measures" && cueIdle.reset.leadOut === "2 measures"
+        && cueIdle.reset.saved && cueIdle.reset.saved.horizon === 2 && cueIdle.reset.saved.leadIn === 2 && cueIdle.reset.saved.unit === "measures" && cueIdle.reset.beat === -8,
       JSON.stringify(cueIdle.reset));
     check("play: changing Lead-in while paused mid-song keeps the song position and Resume",
       cueIdle.midSong.before === cueIdle.midSong.after && cueIdle.midSong.toggleBefore === "Resume" && cueIdle.midSong.toggleAfter === "Resume",
       JSON.stringify(cueIdle.midSong));
+
+    // Beats | Measures toggle on the Display menu.
+    const units = await (async () => {
+      const q = await browser.newPage();
+      await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+      const boot = async () => { await q.waitForFunction(() => window.__pfTest && window.__pfTest.play && window.__pfTest.play.state().steps > 0, { timeout: 10000 }); };
+      await q.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
+      await q.evaluate(() => localStorage.removeItem("aplus.highway.v1"));
+      await q.reload({ waitUntil: "domcontentloaded" });
+      await boot();
+      await openPlaySheet(q, "display");
+      const snap = () => q.evaluate(() => {
+        const g = (id) => { const e = document.getElementById(id); return { min: e.min, max: e.max, value: e.value }; };
+        const s = window.__pfTest.play.state();
+        const unit = document.querySelector('#play-unit input[name="play-unit"]:checked');
+        const outClip = ["play-highway-len-out", "play-lead-in-out"].map((id) => { const e = document.getElementById(id); return e.scrollWidth > e.clientWidth + 1; });
+        return { unit: unit ? unit.value : null, highway: g("play-highway-len"), lead: g("play-lead-in"),
+          highwayOut: document.getElementById("play-highway-len-out").textContent.trim(),
+          leadOut: document.getElementById("play-lead-in-out").textContent.trim(),
+          song: s.song, beat: s.beat, step: s.step, playing: s.playing, toggle: document.getElementById("play-toggle").textContent.trim(),
+          saved: JSON.parse(localStorage.getItem("aplus.highway.v1") || "null"), outClip,
+          unitAbove: !!(document.getElementById("play-unit").compareDocumentPosition(document.getElementById("play-highway-len")) & Node.DOCUMENT_POSITION_FOLLOWING),
+          unitBelowColor: !!(document.getElementById("play-color").compareDocumentPosition(document.getElementById("play-unit")) & Node.DOCUMENT_POSITION_FOLLOWING) };
+      });
+      const setSlider = (id, v) => q.evaluate((id, v) => { const e = document.getElementById(id); e.value = String(v); e.dispatchEvent(new Event("input", { bubbles: true })); }, id, v);
+      const setUnit = (u) => q.evaluate((u) => { const e = document.querySelector('#play-unit input[value="' + u + '"]'); e.checked = true; e.dispatchEvent(new Event("change", { bubbles: true })); }, u);
+      const song = async (id) => {
+        await q.evaluate((id) => { const opt = document.querySelector('#play-song [role="option"][data-value="' + id + '"]'); if (opt) opt.click(); }, id);
+        await q.waitForFunction((id) => window.__pfTest.play.state().song === id && window.__pfTest.play.state().steps > 0, { timeout: 8000 }, id);
+        await openPlaySheet(q, "display");
+        await new Promise((r) => setTimeout(r, 100));
+      };
+      const out = {};
+      await song("mary-had-a-little-lamb");
+      out.defaults = await snap();
+      // Beats -> Measures in 4/4: 5 beats -> round(5/4) = 1 measure; lead-in 5 -> 1 measure.
+      await setUnit("beats");
+      await setSlider("play-highway-len", 5);
+      await setSlider("play-lead-in", 5);
+      out.fiveBeats = await snap();
+      await setUnit("measures");
+      out.toMeasures44 = await snap();
+      await setSlider("play-highway-len", 2);
+      await setSlider("play-lead-in", 2);
+      out.twoMeasures = await snap();
+      await setSlider("play-lead-in", 0);
+      out.zeroMeasures = await snap();
+      await setSlider("play-lead-in", 1);
+      await q.reload({ waitUntil: "domcontentloaded" });
+      await boot();
+      await openPlaySheet(q, "display");
+      out.reloadedMeasures = await snap();
+      // 6/8 song: a measure is 3 beats.
+      await song("row-your-boat");
+      out.measures68 = await snap();
+      await setUnit("beats");
+      out.backToBeats68 = await snap();
+      await song("mary-had-a-little-lamb");
+      out.beats44 = await snap();
+      // Backwards compatibility: old { highway, leadIn } without unit means beats.
+      await q.evaluate(() => localStorage.setItem("aplus.highway.v1", JSON.stringify({ highway: 7, leadIn: 3 })));
+      await q.reload({ waitUntil: "domcontentloaded" });
+      await boot();
+      await openPlaySheet(q, "display");
+      out.legacy = await snap();
+      // Measures -> Beats conversion in 4/4: 2 measures -> 8 beats.
+      await setUnit("measures");
+      await setSlider("play-highway-len", 2);
+      await setSlider("play-lead-in", 1);
+      out.measuresBeforeBack = await snap();
+      await setUnit("beats");
+      out.measuresToBeats44 = await snap();
+      // Reset All from Measures restores Beats 5/5.
+      await setUnit("measures");
+      await q.evaluate(() => document.getElementById("play-display-reset-all").click());
+      out.reset = await snap();
+      // Paused mid-song: switching units leaves the position and Resume alone.
+      await q.evaluate(() => document.getElementById("play-toggle").click());
+      await q.waitForFunction(() => { const s = window.__pfTest.play.state(); return s.playing && s.beat >= 0; }, { timeout: 10000 });
+      await q.click("#play-pause");
+      await q.waitForFunction(() => !window.__pfTest.play.state().playing, { timeout: 8000 });
+      await openPlaySheet(q, "display");
+      const midBefore = await snap();
+      await setUnit("measures");
+      const midAfter = await snap();
+      await setSlider("play-lead-in", 3);
+      const midLead = await snap();
+      out.midSong = { before: midBefore.beat, after: midAfter.beat, lead: midLead.beat, t0: midBefore.toggle, t1: midAfter.toggle, t2: midLead.toggle };
+      await q.close();
+      return out;
+    })();
+    const U = units;
+    check("play: Display has a Beats | Measures toggle between Color and Highway Horizon, defaulting to Measures",
+      U.defaults.unit === "measures" && U.defaults.unitAbove && U.defaults.unitBelowColor
+        && U.defaults.highway.value === "2" && U.defaults.lead.value === "2"
+        && U.defaults.highwayOut === "2 measures" && U.defaults.leadOut === "2 measures" && U.defaults.beat === -8
+        && U.fiveBeats.unit === "beats" && U.fiveBeats.highway.value === "5" && U.fiveBeats.lead.value === "5" && U.fiveBeats.beat === -5,
+      JSON.stringify(U.defaults));
+    check("play: Measures mode uses ranges 1–4 and 0–4, shows measures, and converts beats with the song's beats per bar (4/4)",
+      U.toMeasures44.unit === "measures" && U.toMeasures44.highway.min === "1" && U.toMeasures44.highway.max === "4"
+        && U.toMeasures44.lead.min === "0" && U.toMeasures44.lead.max === "4"
+        && U.toMeasures44.highway.value === "1" && U.toMeasures44.highwayOut === "1 measure"
+        && U.toMeasures44.lead.value === "1" && U.toMeasures44.leadOut === "1 measure"
+        && U.toMeasures44.beat === -4 && U.toMeasures44.toggle === "Play"
+        && U.toMeasures44.saved && U.toMeasures44.saved.unit === "measures"
+        && U.twoMeasures.highwayOut === "2 measures" && U.twoMeasures.leadOut === "2 measures" && U.twoMeasures.beat === -8
+        && U.twoMeasures.toggle === "Play" && U.twoMeasures.outClip.every((c) => c === false)
+        && U.zeroMeasures.leadOut === "0 measures" && U.zeroMeasures.beat === 0 && U.zeroMeasures.toggle === "Play",
+      JSON.stringify({ to: U.toMeasures44, two: U.twoMeasures, zero: U.zeroMeasures }));
+    check("play: Measures mode persists across reload, and a 6/8 song counts 3 beats per measure",
+      U.reloadedMeasures.unit === "measures" && U.reloadedMeasures.highway.value === "2" && U.reloadedMeasures.lead.value === "1"
+        && U.reloadedMeasures.highwayOut === "2 measures" && U.reloadedMeasures.beat === -4 && U.reloadedMeasures.toggle === "Play"
+        && U.measures68.song === "row-your-boat" && U.measures68.unit === "measures" && U.measures68.beat === -3 && U.measures68.toggle === "Play",
+      JSON.stringify({ reloaded: U.reloadedMeasures, six: U.measures68 }));
+    check("play: switching back to Beats converts measures to beats and restores ranges 2–16 and 0–16",
+      U.backToBeats68.unit === "beats" && U.backToBeats68.highway.min === "2" && U.backToBeats68.highway.max === "16"
+        && U.backToBeats68.lead.min === "0" && U.backToBeats68.lead.max === "16"
+        && U.backToBeats68.highway.value === "6" && U.backToBeats68.highwayOut === "6 beats"
+        && U.backToBeats68.lead.value === "3" && U.backToBeats68.leadOut === "3 beats" && U.backToBeats68.beat === -3
+        && U.measuresBeforeBack.lead.value === "1" && U.measuresToBeats44.unit === "beats"
+        && U.measuresToBeats44.highway.value === "8" && U.measuresToBeats44.lead.value === "4" && U.measuresToBeats44.beat === -4
+        && U.measuresToBeats44.toggle === "Play",
+      JSON.stringify({ back68: U.backToBeats68, beats44: U.beats44, before: U.measuresBeforeBack, back44: U.measuresToBeats44 }));
+    check("play: old saved highway settings without a unit load as Beats, and Reset All restores Measures with 2/2",
+      U.legacy.unit === "beats" && U.legacy.highway.value === "7" && U.legacy.lead.value === "3" && U.legacy.beat === -3
+        && U.reset.unit === "measures" && U.reset.highway.value === "2" && U.reset.lead.value === "2"
+        && U.reset.highwayOut === "2 measures" && U.reset.leadOut === "2 measures" && U.reset.beat === -8
+        && U.reset.saved && U.reset.saved.unit === "measures" && U.reset.saved.horizon === 2 && U.reset.saved.leadIn === 2,
+      JSON.stringify({ legacy: U.legacy, reset: U.reset }));
+    check("play: switching units or Lead-in while paused mid-song keeps the position and Resume",
+      U.midSong.before === U.midSong.after && U.midSong.after === U.midSong.lead
+        && U.midSong.t0 === "Resume" && U.midSong.t1 === "Resume" && U.midSong.t2 === "Resume",
+      JSON.stringify(U.midSong));
 
     // ---- Songs | Beats ----
     await showPlaySheetTab("music");
@@ -4592,8 +4729,8 @@ try {
     const melody = [64, 62, 60, 62, 64, 64, 64, 62, 62, 62, 64, 67, 67, 64, 62, 60, 62, 64, 64, 64, 64, 62, 62, 64, 62, 60];
     check("play: Mary right-hand MIDI parses to the verified melody", st.song === "mary-had-a-little-lamb" &&
       JSON.stringify(st.stepNotes.flat()) === JSON.stringify(melody), JSON.stringify(st.stepNotes.flat()));
-    check("play: before Play the song waits at the 5-beat lead-in, with the first note at the top edge of the 5-beat highway",
-      !st.playing && st.beat === -5 && st.step === 0, "beat=" + st.beat + " drawn=" + st.drawn + " playing=" + st.playing);
+    check("play: before Play the song waits at the default lead-in (Reset All: 2 measures, 8 beats in 4/4)",
+      !st.playing && st.beat === -8 && st.step === 0, "beat=" + st.beat + " drawn=" + st.drawn + " playing=" + st.playing);
 
     async function playKeyboardFit() {
       return p.evaluate(() => {

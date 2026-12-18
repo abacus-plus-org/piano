@@ -4495,24 +4495,45 @@
   }
   var LEAD_IN_BEATS = 5;     // default beats before the first note reaches the keys (Display → Lead-in)
   var HIGHWAY_STORE_KEY = "aplus.highway.v1";
-  var highwayBeats = LOOKAHEAD_BEATS;
-  var leadInBeats = LEAD_IN_BEATS;
-  function clampBeats(v, min, def) {
+  // Slider values are in the chosen unit (beats or measures). Drawing and timing use effective beats.
+  var DEFAULT_HIGHWAY_UNIT = "measures";
+  var DEFAULT_HIGHWAY_MEASURES = 2;
+  var DEFAULT_LEAD_IN_MEASURES = 2;
+  var highwayUnit = DEFAULT_HIGHWAY_UNIT;
+  var highwayBeats = DEFAULT_HIGHWAY_MEASURES;
+  var leadInBeats = DEFAULT_LEAD_IN_MEASURES;
+  function songBeatsPerBar() {
+    return (play && play.midi && play.midi.beatsPerBar > 0) ? play.midi.beatsPerBar : 4;
+  }
+  function unitRange(which) {
+    if (highwayUnit === "measures") return which === "lead" ? [0, 4] : [1, 4];
+    return which === "lead" ? [0, 16] : [2, 16];
+  }
+  function clampUnit(v, which, def) {
     if (v == null || v === "") return def;
     v = Math.round(+v);
     if (!isFinite(v)) return def;
-    return Math.max(min, Math.min(12, v));
+    var r = unitRange(which);
+    return Math.max(r[0], Math.min(r[1], v));
   }
-  function beatsText(n) { return n + (n === 1 ? " beat" : " beats"); }
+  function effectiveHighwayBeats() { return highwayUnit === "measures" ? highwayBeats * songBeatsPerBar() : highwayBeats; }
+  function effectiveLeadInBeats() { return highwayUnit === "measures" ? leadInBeats * songBeatsPerBar() : leadInBeats; }
+  function unitText(n) {
+    var word = highwayUnit === "measures" ? "measure" : "beat";
+    return n + " " + word + (n === 1 ? "" : "s");
+  }
   try {
     var hwSaved = JSON.parse(localStorage.getItem(HIGHWAY_STORE_KEY) || "null");
     if (hwSaved && typeof hwSaved === "object") {
-      highwayBeats = clampBeats(hwSaved.highway, 2, LOOKAHEAD_BEATS);
-      leadInBeats = clampBeats(hwSaved.leadIn, 0, LEAD_IN_BEATS);
+      highwayUnit = hwSaved.unit === "measures" ? "measures" : "beats";
+      var savedHorizon = hwSaved.horizon != null ? hwSaved.horizon : hwSaved.highway;
+      var beatsUnit = highwayUnit === "beats";
+      highwayBeats = clampUnit(savedHorizon, "horizon", beatsUnit ? LOOKAHEAD_BEATS : DEFAULT_HIGHWAY_MEASURES);
+      leadInBeats = clampUnit(hwSaved.leadIn, "lead", beatsUnit ? LEAD_IN_BEATS : DEFAULT_LEAD_IN_MEASURES);
     }
   } catch (e) {}
   function saveHighwayPref() {
-    try { localStorage.setItem(HIGHWAY_STORE_KEY, JSON.stringify({ highway: highwayBeats, leadIn: leadInBeats })); } catch (e) {}
+    try { localStorage.setItem(HIGHWAY_STORE_KEY, JSON.stringify({ unit: highwayUnit, horizon: highwayBeats, leadIn: leadInBeats })); } catch (e) {}
   }
   var EARLY_BEATS = 0.25;    // a key pressed this close before its note still counts
   var RUNG_FILES = [["rh", "rh_midi"], ["roots", "roots_midi"], ["full", "full_midi"]];
@@ -4963,7 +4984,7 @@
   }
 
   function canResume() {
-    return !beatsActive() && !!play.midi && play.step < play.steps.length && play.beat > -leadInBeats;
+    return !beatsActive() && !!play.midi && play.step < play.steps.length && play.beat > -effectiveLeadInBeats();
   }
 
   function updateStartLabel() {
@@ -5160,7 +5181,7 @@
 
   function restartPlay() {
     stopPlayback();
-    play.beat = -leadInBeats;
+    play.beat = -effectiveLeadInBeats();
     play.step = 0;
     play.hit = {};
     setPlaying(false);
@@ -5235,13 +5256,14 @@
 
   // Perspective: d beats ahead maps to depth z; scale 1 at the keys, FAR_SCALE at the top.
   function depthScale(d) {
-    var z = Math.max(0, Math.min(highwayBeats, d)) / highwayBeats * (1 / FAR_SCALE - 1);
+    var look = effectiveHighwayBeats();
+    var z = Math.max(0, Math.min(look, d)) / look * (1 / FAR_SCALE - 1);
     return 1 / (1 + z);
   }
 
   // Height above the hit line for a note d beats ahead (straight down when flat).
   function depthY(d, H) {
-    if (FAR_SCALE >= 1) return H * (1 - Math.max(0, Math.min(highwayBeats, d)) / highwayBeats);
+    if (FAR_SCALE >= 1) return H * (1 - Math.max(0, Math.min(effectiveHighwayBeats(), d)) / effectiveHighwayBeats());
     return H * (depthScale(d) - FAR_SCALE) / (1 - FAR_SCALE);
   }
 
@@ -5375,7 +5397,7 @@
       g.strokeStyle = cssThemeRgba("--key-white", 0.09);
       g.lineWidth = 1;
       g.beginPath();
-      for (var bar = Math.ceil(play.beat / play.midi.beatsPerBar) * play.midi.beatsPerBar; bar <= play.beat + highwayBeats; bar += play.midi.beatsPerBar) {
+      for (var bar = Math.ceil(play.beat / play.midi.beatsPerBar) * play.midi.beatsPerBar; bar <= play.beat + effectiveHighwayBeats(); bar += play.midi.beatsPerBar) {
         var bs = depthScale(bar - play.beat), by = Math.round(depthY(bar - play.beat, H)) + 0.5;
         g.moveTo(xAt(nearL, bs), by); g.lineTo(xAt(nearR, bs), by);
       }
@@ -5385,7 +5407,7 @@
       play.midi.notes.forEach(function (n) {
         var c = cols[n.note];
         var d0 = n.start - play.beat, d1 = n.end - play.beat;
-        if (!c || d1 < 0 || d0 > highwayBeats) return;
+        if (!c || d1 < 0 || d0 > effectiveHighwayBeats()) return;
         var s0 = depthScale(d0), s1 = depthScale(d1);
         var yb = depthY(d0, H) - 0.5, yt = depthY(d1, H) + 1;
         if (yb - yt <= 1) return;
@@ -5415,7 +5437,7 @@
       g.lineWidth = 1;
       g.beginPath(); g.moveTo(nearL, H - 0.5); g.lineTo(nearR, H - 0.5); g.stroke();
     }
-    var msg = beatsActive() ? "" : !play.midi ? "Loading song…" : (!play.playing && play.beat <= -leadInBeats ? "Press Play." :
+    var msg = beatsActive() ? "" : !play.midi ? "Loading song…" : (!play.playing && play.beat <= -effectiveLeadInBeats() ? "Press Play." :
       (!play.playing && play.step >= play.steps.length ? "Done. Press Play to play again." : ""));
     if (msg) {
       g.fillStyle = cssThemeVar("--text-dim") || "#b5a89a";
@@ -5931,20 +5953,24 @@
     applyPlayRange();
   }
   function atSongStart() {
-    return !play.playing && play.step === 0 && play.beat <= -leadInBeats;
+    return !play.playing && play.step === 0 && play.beat <= -effectiveLeadInBeats();
   }
 
   function syncHighwayUI() {
     var h = document.getElementById("play-highway-len"), ho = document.getElementById("play-highway-len-out");
     var l = document.getElementById("play-lead-in"), lo = document.getElementById("play-lead-in-out");
-    if (h) { h.value = String(highwayBeats); h.setAttribute("aria-valuetext", beatsText(highwayBeats)); }
-    if (ho) ho.textContent = beatsText(highwayBeats);
-    if (l) { l.value = String(leadInBeats); l.setAttribute("aria-valuetext", beatsText(leadInBeats)); }
-    if (lo) lo.textContent = beatsText(leadInBeats);
+    var hr = unitRange("horizon"), lr = unitRange("lead");
+    if (h) { h.min = String(hr[0]); h.max = String(hr[1]); h.value = String(highwayBeats); h.setAttribute("aria-valuetext", unitText(highwayBeats)); }
+    if (ho) ho.textContent = unitText(highwayBeats);
+    if (l) { l.min = String(lr[0]); l.max = String(lr[1]); l.value = String(leadInBeats); l.setAttribute("aria-valuetext", unitText(leadInBeats)); }
+    if (lo) lo.textContent = unitText(leadInBeats);
+    Array.prototype.forEach.call(document.querySelectorAll('#play-unit input[name="play-unit"]'), function (r) {
+      r.checked = r.value === highwayUnit;
+    });
   }
 
   function setHighwayBeats(v, save) {
-    highwayBeats = clampBeats(v, 2, LOOKAHEAD_BEATS);
+    highwayBeats = clampUnit(v, "horizon", LOOKAHEAD_BEATS);
     if (save !== false) saveHighwayPref();
     syncHighwayUI();
     drawHighway();
@@ -5953,8 +5979,8 @@
 
   function setLeadInBeats(v, save) {
     var atStart = atSongStart();
-    leadInBeats = clampBeats(v, 0, LEAD_IN_BEATS);
-    if (atStart) play.beat = -leadInBeats;
+    leadInBeats = clampUnit(v, "lead", LEAD_IN_BEATS);
+    if (atStart) play.beat = -effectiveLeadInBeats();
     if (save !== false) saveHighwayPref();
     syncHighwayUI();
     updatePlayChrome();
@@ -5966,9 +5992,34 @@
     setPlayKeysMode("octave");
     setColor(COLOR_DEFAULT, true);
     resetKeyPropsAllOrientations();
-    setHighwayBeats(LOOKAHEAD_BEATS, false);
-    setLeadInBeats(LEAD_IN_BEATS, false);
+    var atStart = atSongStart();
+    highwayUnit = DEFAULT_HIGHWAY_UNIT;
+    setHighwayBeats(DEFAULT_HIGHWAY_MEASURES, false);
+    setLeadInBeats(DEFAULT_LEAD_IN_MEASURES, false);
+    if (atStart) play.beat = -effectiveLeadInBeats();
     saveHighwayPref();
+    syncHighwayUI();
+    drawHighway();
+  }
+
+  function setHighwayUnit(unit) {
+    unit = unit === "measures" ? "measures" : "beats";
+    if (unit === highwayUnit) { syncHighwayUI(); return; }
+    var atStart = atSongStart();
+    var bpb = songBeatsPerBar();
+    if (unit === "measures") {
+      highwayBeats = Math.max(1, Math.min(4, Math.round(highwayBeats / bpb)));
+      leadInBeats = Math.max(0, Math.min(4, Math.round(leadInBeats / bpb)));
+    } else {
+      highwayBeats = Math.max(2, Math.min(16, Math.round(highwayBeats * bpb)));
+      leadInBeats = Math.max(0, Math.min(16, Math.round(leadInBeats * bpb)));
+    }
+    highwayUnit = unit;
+    if (atStart) play.beat = -effectiveLeadInBeats();
+    saveHighwayPref();
+    syncHighwayUI();
+    updatePlayChrome();
+    drawHighway();
   }
   var blackLenEl = document.getElementById("play-black-len");
   var whiteHEl = document.getElementById("play-white-h");
@@ -6064,6 +6115,9 @@
     var h = document.getElementById("play-highway-len"), l = document.getElementById("play-lead-in");
     if (h) h.addEventListener("input", function () { setHighwayBeats(h.value); });
     if (l) l.addEventListener("input", function () { setLeadInBeats(l.value); });
+    Array.prototype.forEach.call(document.querySelectorAll('#play-unit input[name="play-unit"]'), function (r) {
+      r.addEventListener("change", function () { if (r.checked) setHighwayUnit(r.value); });
+    });
     syncHighwayUI();
   })();
   syncKeyPropSliders();
