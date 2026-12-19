@@ -2016,7 +2016,7 @@
     state.held[note] = entry;
     delete state.sustained[note];
     setKeyVisual(note);
-    fountainNoteOn(note); // sliding onto a key (glide) fountains like pressing it
+    fountainNoteOn(note, vel); // sliding onto a key (glide) fountains like pressing it
     soundNoteOn(note, vel, source);
     // Glide notes sound and light up, but they do not count as taps or MIDI:
     // no Wait-for-me advance, no session high/low or last-note stats.
@@ -6564,10 +6564,18 @@
       || (prev && prev.notes.indexOf(note) >= 0 && play.beat - prev.beat <= 0.5));
   }
 
-  function fountainNoteOn(note) {
+  // Velocity -> fountain height multiplier, 1.0 at a normal press or touch tap (80): 0.45 at 1, 1.35 at 127.
+  function fountainVelHeightScale(vel) {
+    var v = +vel;
+    if (!(v >= 1)) v = TOUCH_VEL;
+    if (v > 127) v = 127;
+    return v <= 80 ? 0.45 + ((v - 1) / 79) * 0.55 : 1.0 + ((v - 80) / 47) * 0.35;
+  }
+
+  function fountainNoteOn(note, vel) {
     if (fountainMode === "off" || !document.body.classList.contains("mode-play")) return;
     if (fountainMode === "hits" && !fountainSongHit(note)) return;
-    fountainHeld[note] = { acc: 0, at: performance.now() };
+    fountainHeld[note] = { acc: 0, at: performance.now(), vel: vel }; // vel: the stream keeps this press's height
     var burst = Math.max(3, Math.round(11 * fountainDensity / 100));
     if (fountainStyle !== "sparks") burst = Math.max(2, Math.round(burst * 0.55)); // bigger glyphs: fewer of them
     spawnFountain(note, burst);
@@ -6591,12 +6599,13 @@
     var o = fountainKeyTop(note);
     if (!o) return;
     fountainOrigin = { note: note, x: o.x, y: o.y };
-    var i, up, side;
+    var i, up, side, h = fountainHeld[note];
+    var hScale = (fountainHeight / 100) * fountainVelHeightScale(h && h.vel); // Height slider x this press's velocity
     for (i = 0; i < n; i++) {
-      up = (120 + Math.random() * 320) * Math.sqrt(fountainHeight / 100); // px/s upward: peaks about 70-150px above the key at 100% Height (peak scales with Height)
+      up = (120 + Math.random() * 320) * Math.sqrt(hScale); // px/s upward: peaks about 70-150px above the key at 100% Height (peak scales with Height)
       side = (Math.random() - 0.5) * 2;
       fountainParts.push({ x: o.x + side * 2, y: o.y - 1, vx: side * (18 + Math.random() * 40), vy: -up,
-        r: 1.8 + Math.random() * 1.8, age: 0, life: (0.55 + Math.random() * 0.15) * (0.85 + 0.15 * fountainHeight / 100), white: Math.random() < 0.35 });
+        r: 1.8 + Math.random() * 1.8, age: 0, life: (0.55 + Math.random() * 0.15) * (0.85 + 0.15 * hScale), white: Math.random() < 0.35 });
       if (fountainStyle !== "sparks") {
         var glyphs = fountainStyle === "notes" ? FOUNTAIN_NOTES : fountainGlyphs, last = fountainParts[fountainParts.length - 1];
         last.glyph = glyphs[Math.floor(Math.random() * glyphs.length)];
@@ -6747,6 +6756,8 @@
       level: function (note, age) { return fountainLevel(note, age); },
       origin: function () { return fountainOrigin; },
       height: function () { return fountainHeight; },
+      velScale: function (vel) { return fountainVelHeightScale(vel); },
+      parts: function () { return fountainParts.map(function (q) { return { x: q.x, y: q.y, vy: q.vy }; }); },
       density: function () { return fountainDensity; },
       style: function () { return fountainStyle; },
       emoji: function () { return fountainEmoji; },

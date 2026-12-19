@@ -6359,6 +6359,54 @@ try {
       await q.close();
     }
 
+    // Key Fountain velocity: height scales with velocity (height only; burst count unchanged).
+    {
+      const q = await browser.newPage();
+      const errs = [];
+      q.on("pageerror", (e) => errs.push(String(e)));
+      q.on("console", (m) => { if (m.type() === "error" && !ignoreConsoleError(m.text())) errs.push(m.text()); });
+      await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      await q.goto(URL, { waitUntil: "load" });
+      await q.evaluate(() => { localStorage.removeItem("aplus.fountain.v1"); localStorage.removeItem("aplus.sound.v1"); });
+      await q.reload({ waitUntil: "load" });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.fountain);
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      await pause(700);
+      const feed = (b) => q.evaluate((b) => window.__pfTest.feed(b), b);
+      await q.evaluate(() => { window.__pfTest.play.setSheet(true); window.__pfTest.play.sheetTab("sound"); });
+      await pause(300);
+      await q.evaluate(() => { const el = document.querySelector('#play-voice input[value="organ"]'); if (el) el.click(); });
+      await q.evaluate(() => document.querySelector('#play-fountain-mode input[value="press"]').click());
+      await pause(60);
+      await q.evaluate(() => window.__pfTest.play.setSheet(false));
+      await pause(400);
+      const scale = await q.evaluate(() => [1, 20, 80, 100, 127, undefined].map((v) => Math.round(window.__pfTest.fountain.velScale(v) * 1000) / 1000));
+      const trial = async (vel) => {
+        const runs = [];
+        for (let k = 0; k < 4; k++) {
+          await feed([0x90, 60, vel]);
+          const burst = await q.evaluate(() => { const up = window.__pfTest.fountain.parts().map((p) => -p.vy); return { n: up.length, avg: up.reduce((a, c) => a + c, 0) / (up.length || 1), max: Math.max(...up) }; });
+          let peak = 0;
+          for (let i = 0; i < 24; i++) {
+            await pause(50);
+            peak = Math.max(peak, await q.evaluate(() => { const F = window.__pfTest.fountain, o = F.origin(); return o ? Math.max(0, ...F.parts().map((p) => o.y - p.y)) : 0; }));
+          }
+          await feed([0x80, 60, 0]);
+          await pause(1600);
+          runs.push({ n: burst.n, avg: burst.avg, max: burst.max, peak });
+        }
+        const mean = (key) => Math.round(runs.reduce((a, r) => a + r[key], 0) / runs.length);
+        return { vel, bursts: runs.map((r) => r.n).join(","), avgUp: mean("avg"), maxUp: mean("max"), peak: mean("peak") };
+      };
+      const v20 = await trial(20), v80 = await trial(80), v127 = await trial(127);
+      const ok = scale.join(",") === "0.45,0.582,1,1.149,1.35,1" && [v20, v80, v127].every((t) => t.bursts === "11,11,11,11")
+        && v20.avgUp < v80.avgUp && v80.avgUp < v127.avgUp && v20.maxUp < v80.maxUp && v80.maxUp < v127.maxUp
+        && v20.peak < v80.peak && v80.peak < v127.peak && errs.length === 0;
+      check("fountain velocity: height scale is 0.45 at vel 1, 0.582 at 20, 1 at 80 and when omitted (touch), 1.149 at 100, 1.35 at 127; MIDI vel 20 / 80 / 127 burst the same 11 sparks while average and max upward speed and peak height rise vel 20 < 80 < 127",
+        ok, JSON.stringify({ scale, v20, v80, v127, errs }));
+      await q.close();
+    }
+
   // Songs catalog (files only).
   runSongsChecks(check, import.meta.url);
 
