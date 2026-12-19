@@ -2067,7 +2067,7 @@ html[data-pill-fill="tinted"] .play-keys-modes label:active {
 #play-fountain { display: none; }
 body.mode-play #play-fountain { display: block; position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
 
-/* Music > Game (Space Invaders v1): tab panel, playfield canvas, HUD and Game Over card. */
+/* Arcade > Space Invaders v1: tab panel, playfield canvas, HUD and Game Over card. */
 #play-game[hidden] { display: none; }
 .play-game { display: flex; flex-direction: column; gap: 12px; padding-top: 6px; }
 .play-game-desc { margin: 0; color: var(--text); font-size: 0.92rem; line-height: 1.4; }
@@ -2150,3 +2150,4 @@ body.mode-play .play-game-over {
 }
 #play-game-again { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 body.mode-play .play-game-hud[hidden], body.mode-play .play-game-over[hidden] { display: none; }
+.play-game-title { margin: 0; font-size: 1.05rem; font-weight: 650; color: var(--text); }

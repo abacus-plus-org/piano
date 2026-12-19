@@ -4509,8 +4509,8 @@
 
   var MODE_STORE_KEY = "aplus.mode.v1";
   var SHEET_TAB_STORE_KEY = "aplus.playsheet.tab.v2";
-  var SHEET_TABS = ["music", "display", "sound", "keyboard", "test"];
-  var SHEET_TAB_LABELS = { music: "Music", display: "Display", sound: "Sound", keyboard: "Keyboard", test: "Test" };
+  var SHEET_TABS = ["music", "display", "sound", "keyboard", "arcade", "test"];
+  var SHEET_TAB_LABELS = { music: "Music", display: "Display", sound: "Sound", keyboard: "Keyboard", arcade: "Arcade", test: "Test" };
   var sheetTab = "menu";
   var LOOKAHEAD_BEATS = 5;   // default beats visible above the keys (Display → Highway)
   var PLAY_KEY_RATIO = 4.5;  // white key visible length / width (real: ~150 / 23.5 mm, front part shown)
@@ -5751,20 +5751,13 @@
   }
   function syncLibUI(initial) {
     var on = beatsActive();
-    var gv = libView === "game";
     Array.prototype.forEach.call(document.querySelectorAll('#play-lib-row input[name="play-lib"]'), function (r) {
-      r.checked = r.value === (gv ? "game" : beats.mode);
+      r.checked = r.value === beats.mode;
       r.setAttribute("aria-pressed", r.checked ? "true" : "false");
     });
-    if (pe.song) pe.song.hidden = on || gv;
-    if (pe.beat) pe.beat.hidden = !on || gv;
-    if (pe.challenge) pe.challenge.hidden = on || gv;
-    var gp = document.getElementById("play-game");
-    if (gp) gp.hidden = !gv;
-    if (pe.tempoRow) pe.tempoRow.hidden = gv;
-    var pa = document.querySelector("#play-panel-music > .play-actions");
-    if (pa) pa.hidden = gv;
-    if (gv) syncGameBest();
+    if (pe.song) pe.song.hidden = on;
+    if (pe.beat) pe.beat.hidden = !on;
+    if (pe.challenge) pe.challenge.hidden = on;
     setBeatSelection(beats.id);
     syncTempoUI();
     if (initial === true) return;
@@ -5774,15 +5767,6 @@
     lightNextKeys();
   }
   function setLibMode(mode, remember) {
-    if (mode === "game") {
-      libView = "game";
-      if (play.playing) setPlaying(false);
-      beatStop();
-      syncLibUI(true);
-      return;
-    }
-    libView = mode === "beats" ? "beats" : "songs";
-    if (game.on) gameStop(false);
     mode = mode === "beats" ? "beats" : "songs";
     if (mode === beats.mode) { syncLibUI(); return; }
     if (mode === beats.mode) { syncLibUI(); return; }
@@ -7828,7 +7812,7 @@
   else showPane(loadPanePref(), { remember: false, fromBoot: true });
   sizePaneStage();
 
-  /* ---------- Music > Game: Space Invaders v1 ----------
+  /* ---------- Arcade > Space Invaders v1 ----------
      Baddies drop straight down the lanes of the visible keys; pressing a key fires a shot up its lane. */
   var GAME_STORE_KEY = "aplus.game.v1";
   var GAME_SHIELDS = 3;
@@ -7837,7 +7821,6 @@
     ["00100000100", "00010001000", "00111111100", "01101110110", "11111111111", "10111111101", "10100000101", "00011011000"],
     ["00100000100", "10010001001", "10111111101", "11101110111", "11111111111", "01111111110", "00100000100", "01000000010"]
   ];
-  var libView = "songs";               // Music tab shown: songs | beats | game (Game is not saved)
   var game = { on: false, over: false, score: 0, combo: 0, shields: GAME_SHIELDS, pace: 1, kills: 0,
     baddies: [], shots: [], parts: [], flash: 0, spawnIn: 0, raf: 0, last: 0, floor: 0, nextId: 1 };
   var gameBest = (function () {
@@ -7934,10 +7917,9 @@
   }
 
   function gameOpenPanel() {
-    libView = "game";
     setPlaySheet(true);
-    openPlayPanel("music");
-    syncLibUI(true);
+    openPlayPanel("arcade");
+    syncGameBest();
   }
 
   function gameEnd() {
