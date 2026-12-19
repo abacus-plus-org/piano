@@ -2018,6 +2018,7 @@
     setKeyVisual(note);
     fountainNoteOn(note, vel); // sliding onto a key (glide) fountains like pressing it
     gameNoteOn(note);
+    ntnNoteOn(note);
     soundNoteOn(note, vel, source);
     // Glide notes sound and light up, but they do not count as taps or MIDI:
     // no Wait-for-me advance, no session high/low or last-note stats.
@@ -4934,6 +4935,7 @@
   function beatStart() {
     if (beats.playing) return;
     gameStop(false);
+    ntnStop(false);
     if (!soundDataReady) {
       if (soundLoadError) return;
       if (soundDataWait && soundDataWait.then) {
@@ -5287,7 +5289,7 @@
       pe.pause.hidden = false;
       pe.pause.textContent = "Pause";
       pe.pause.setAttribute("aria-label", "Pause.");
-    } else if (game && game.on) {
+    } else if ((game && game.on) || (ntn && ntn.on)) {
       pe.pause.hidden = true;
     } else if (beatsActive() && beats.playing) {
       pe.pause.hidden = false;
@@ -5427,7 +5429,7 @@
 
   function setPlaying(on) {
     play.playing = on && !!play.midi;
-    if (play.playing) gameStop(false);
+    if (play.playing) { gameStop(false); ntnStop(false); }
     if (!play.playing && fountainMode === "hits") fountainStopHeld();
     if (!play.playing) stopPlayback();
     if (play.playing && !play.raf) { play.last = performance.now(); play.raf = requestAnimationFrame(playFrame); }
@@ -5698,7 +5700,7 @@
       g.lineWidth = 1;
       g.beginPath(); g.moveTo(nearL, H - 0.5); g.lineTo(nearR, H - 0.5); g.stroke();
     }
-    var msg = beatsActive() || (game && game.on) ? "" : !play.midi ? "Loading song…" : (!play.playing && play.beat <= -effectiveLeadInBeats() ? "Press Play." :
+    var msg = beatsActive() || (game && game.on) || (ntn && ntn.on) ? "" : !play.midi ? "Loading song…" : (!play.playing && play.beat <= -effectiveLeadInBeats() ? "Press Play." :
       (!play.playing && play.step >= play.steps.length ? "Done. Press Play to play again." : ""));
     if (msg) {
       g.fillStyle = cssThemeVar("--text-dim") || "#b5a89a";
@@ -5719,7 +5721,7 @@
     pe.modeKeyboard.tabIndex = on ? -1 : 0;
     pe.modePlay.tabIndex = on ? 0 : -1;
     if (remember !== false) { try { localStorage.setItem(MODE_STORE_KEY, mode); } catch (e) {} }
-    if (!on) { setPlaying(false); beatStop(); gameStop(false); dropPlayHistory(); setPlaySheet(false); }
+    if (!on) { setPlaying(false); beatStop(); gameStop(false); ntnStop(false); dropPlayHistory(); setPlaySheet(false); }
     fitLandscapeKeys();
     rebuildKeyboard();
     if (on) { loadSongIndex(); setPlaySheet(true, remember !== false); }
@@ -7058,6 +7060,20 @@
         return ctx.startRendering().then(hashAudioBuffer);
       }
     },
+    ntn: {
+      running: function () { return !!(ntn && ntn.on); },
+      target: function () { return ntn.target; },
+      score: function () { return ntn.score; },
+      streak: function () { return ntn.streak; },
+      best: function () { return ntnBest; },
+      locked: function () { return ntn.lock; },
+      plays: function () { return ntn.plays; },
+      feedback: function () { var f = gameEl("play-ntn-feedback"); return f ? f.textContent.trim() : ""; },
+      settings: function () { return { keys: ntnSet.keys, octave: ntnSet.octave, hints: ntnSet.hints, guesses: ntnSet.guesses }; },
+      start: function () { ntnStart(); },
+      stop: function () { ntnStop(false); },
+      replay: function () { ntnReplay(); }
+    },
     game: {
       running: function () { return game.on && !game.over; },
       over: function () { return game.over; },
@@ -7071,6 +7087,7 @@
       baddies: function () { var lanes = gameLanes(); return game.baddies.map(function (b) { var l = gameLane(b.note, lanes); return { note: b.note, name: noteName(b.note), x: l ? l.x : null, y: b.y }; }); },
       shots: function () { var lanes = gameLanes(); return game.shots.map(function (s) { var l = gameLane(s.note, lanes); return { note: s.note, x: l ? l.x : null, y: s.y }; }); },
       parts: function () { return game.parts.length; },
+      settings: function () { return { keys: gameSet.keys, labels: gameSet.labels, startPace: gameSet.startPace, shields: gameSet.shields }; },
       start: function () { gameStart(); },
       stop: function () { gameStop(false); }
     },
@@ -7923,11 +7940,42 @@
   ];
   var game = { on: false, over: false, score: 0, combo: 0, shields: GAME_SHIELDS, pace: 1, kills: 0,
     baddies: [], shots: [], parts: [], flash: 0, spawnIn: 0, raf: 0, last: 0, floor: 0, nextId: 1 };
-  var gameBest = (function () {
-    var v = 0;
-    try { v = parseInt(JSON.parse(localStorage.getItem(GAME_STORE_KEY) || "{}").best, 10) || 0; } catch (e) {}
-    return Math.max(0, v);
+  var gameSaved = (function () {
+    try { var v = JSON.parse(localStorage.getItem(GAME_STORE_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; }
   })();
+  var gameBest = Math.max(0, parseInt(gameSaved.best, 10) || 0);
+  // Settings (saved in aplus.game.v1 alongside best).
+  function gamePaceSetting(v) { v = Math.round((+v) * 2) / 2; return v >= 1 && v <= 8 ? v : 1; }
+  var gameSet = {
+    keys: gameSaved.keys === "white" || gameSaved.keys === "all" ? gameSaved.keys : "auto",
+    labels: gameSaved.labels === "hide" ? "hide" : "show",
+    startPace: gamePaceSetting(gameSaved.startPace),
+    shields: +gameSaved.shields === 1 || +gameSaved.shields === 5 ? +gameSaved.shields : 3
+  };
+  function saveGameStore() {
+    try { localStorage.setItem(GAME_STORE_KEY, JSON.stringify({ best: gameBest, keys: gameSet.keys, labels: gameSet.labels, startPace: gameSet.startPace, shields: gameSet.shields })); } catch (e) {}
+  }
+  function syncGameSettingsUI() {
+    [["play-game-keys", gameSet.keys], ["play-game-labels", gameSet.labels], ["play-game-shield-count", String(gameSet.shields)]].forEach(function (pair) {
+      Array.prototype.forEach.call(document.querySelectorAll('input[name="' + pair[0] + '"]'), function (r) { r.checked = r.value === pair[1]; });
+    });
+    var sl = gameEl("play-game-start-pace");
+    if (sl) { sl.value = String(gameSet.startPace); sl.setAttribute("aria-valuetext", gameSet.startPace.toFixed(1)); }
+    var out = gameEl("play-game-start-pace-out");
+    if (out) out.textContent = gameSet.startPace.toFixed(1);
+  }
+  function arcadeTab(tab) {
+    var ntnOn = tab === "ntn";
+    Array.prototype.forEach.call(document.querySelectorAll('#play-arcade-tabs input[name="play-arcade"]'), function (r) {
+      r.checked = (r.value === "ntn") === ntnOn;
+      r.setAttribute("aria-pressed", r.checked ? "true" : "false");
+    });
+    var gi = gameEl("play-game"), nt = gameEl("play-ntn");
+    if (gi) gi.hidden = ntnOn;
+    if (nt) nt.hidden = !ntnOn;
+    syncGameBest();
+    if (typeof syncNtnUI === "function") syncNtnUI();
+  }
 
   function gameEl(id) { return document.getElementById(id); }
 
@@ -7965,7 +8013,8 @@
     if (c) c.textContent = "×" + game.combo;
     if (p) p.textContent = game.pace.toFixed(1);
     if (sh) {
-      sh.setAttribute("aria-label", game.shields + " of " + GAME_SHIELDS + " shields");
+      if (sh.children.length !== gameSet.shields) { sh.innerHTML = ""; for (var n = 0; n < gameSet.shields; n++) sh.appendChild(document.createElement("i")); }
+      sh.setAttribute("aria-label", game.shields + " of " + gameSet.shields + " shields");
       Array.prototype.forEach.call(sh.children, function (i, k) { i.classList.toggle("lost", k >= game.shields); });
     }
   }
@@ -7988,8 +8037,9 @@
   function gameStart() {
     if (play.playing) setPlaying(false);
     if (beats.playing) beatStop();
+    ntnStop(false);
     game.on = true; game.over = false;
-    game.score = 0; game.combo = 0; game.shields = GAME_SHIELDS; game.pace = 1; game.kills = 0;
+    game.score = 0; game.combo = 0; game.shields = gameSet.shields; game.pace = gameSet.startPace; game.kills = 0;
     game.baddies = []; game.shots = []; game.parts = []; game.flash = 0; game.spawnIn = 0.6;
     gameShowOver(false);
     setPlaySheet(false);
@@ -8027,7 +8077,7 @@
     game.baddies = []; game.shots = [];
     if (game.score > gameBest) {
       gameBest = game.score;
-      try { localStorage.setItem(GAME_STORE_KEY, JSON.stringify({ best: gameBest })); } catch (e) {}
+      saveGameStore();
     }
     syncGameHud();
     syncGameBest();
@@ -8038,8 +8088,9 @@
     var lanes = gameLanes();
     var busy = {};
     game.baddies.forEach(function (b) { busy[b.note] = true; });
-    var pool = lanes.filter(function (l) { return !busy[l.note] && (!l.black || game.pace >= 3); });
-    if (!pool.length) pool = lanes.filter(function (l) { return !l.black || game.pace >= 3; });
+    var okBlack = function (l) { return !l.black || gameSet.keys === "all" || (gameSet.keys === "auto" && game.pace >= 3); };
+    var pool = lanes.filter(function (l) { return !busy[l.note] && okBlack(l); });
+    if (!pool.length) pool = lanes.filter(okBlack);
     if (!pool.length) return;
     var l = pool[Math.floor(Math.random() * pool.length)];
     var hud = gameEl("play-game-hud");
@@ -8067,7 +8118,7 @@
     game.combo += 1;
     game.score += 10 * game.combo;
     game.kills += 1;
-    game.pace = Math.min(10, 1 + game.kills * 0.12);
+    game.pace = Math.min(10, gameSet.startPace + game.kills * 0.12);
     if (l) gameBurst(l.x, b.y, 16);
     syncGameHud();
   }
@@ -8176,6 +8227,7 @@
       if (!l) continue;
       var size = Math.max(18, Math.min(34, (l.black ? l.w * 1.6 : l.w) * 0.72));
       gameDrawInvader(g, l.x, b.y, size, frame, accent, glow);
+      if (gameSet.labels === "hide") continue;
       g.font = "650 11px system-ui, sans-serif";
       g.fillStyle = "rgba(0, 0, 0, 0.6)";
       g.fillText(noteName(b.note), l.x + 1, b.y + size * 4 / 11 + 3);
@@ -8204,8 +8256,214 @@
     if (again) again.addEventListener("click", function () { gameStart(); });
     var close = gameEl("play-game-close");
     if (close) close.addEventListener("click", function () { gameStop(true); });
+    Array.prototype.forEach.call(document.querySelectorAll('#play-arcade-tabs input[name="play-arcade"]'), function (r) {
+      r.addEventListener("change", function () { if (r.checked) arcadeTab(r.value); });
+    });
+    [["play-game-keys", "keys"], ["play-game-labels", "labels"], ["play-game-shield-count", "shields"]].forEach(function (pair) {
+      Array.prototype.forEach.call(document.querySelectorAll('input[name="' + pair[0] + '"]'), function (r) {
+        r.addEventListener("change", function () {
+          if (!r.checked) return;
+          gameSet[pair[1]] = pair[1] === "shields" ? +r.value : r.value;
+          saveGameStore();
+        });
+      });
+    });
+    var sl = gameEl("play-game-start-pace");
+    if (sl) sl.addEventListener("input", function () { gameSet.startPace = gamePaceSetting(sl.value); saveGameStore(); syncGameSettingsUI(); });
+    syncGameSettingsUI();
+    arcadeTab("invaders");
     syncGameBest();
+  }
+
+  /* ---------- Arcade > Name that Note ----------
+     A hidden target note sounds; the player plays it back on the keys. */
+  var NTN_STORE_KEY = "aplus.ntn.v1";
+  var NTN_TONE_MS = 550, NTN_NEXT_OK_MS = 750, NTN_REVEAL_MS = 900, NTN_NEXT_REVEAL_MS = 1100;
+  var ntnSaved = (function () {
+    try { var v = JSON.parse(localStorage.getItem(NTN_STORE_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; }
+  })();
+  var ntnBest = Math.max(0, parseInt(ntnSaved.best, 10) || 0);
+  var ntnSet = {
+    keys: ntnSaved.keys === "all" ? "all" : "white",
+    octave: ntnSaved.octave === "any" ? "any" : "match",
+    hints: ntnSaved.hints === "off" ? "off" : "hl",
+    guesses: ntnSaved.guesses === "one" ? "one" : "unlimited"
+  };
+  var ntn = { on: false, target: null, prev: null, score: 0, streak: 0, lock: false, timers: [], tone: null, reveal: null, plays: 0 };
+
+  function saveNtnStore() {
+    try { localStorage.setItem(NTN_STORE_KEY, JSON.stringify({ best: ntnBest, keys: ntnSet.keys, octave: ntnSet.octave, hints: ntnSet.hints, guesses: ntnSet.guesses })); } catch (e) {}
+  }
+  function syncNtnUI() {
+    var b = gameEl("play-ntn-best");
+    if (b) b.textContent = String(ntnBest);
+    var t = gameEl("play-ntn-toggle");
+    if (t) t.textContent = ntn.on ? "Stop" : "Start";
+    [["play-ntn-keys", ntnSet.keys], ["play-ntn-octave", ntnSet.octave], ["play-ntn-hints", ntnSet.hints], ["play-ntn-guesses", ntnSet.guesses]].forEach(function (pair) {
+      Array.prototype.forEach.call(document.querySelectorAll('input[name="' + pair[0] + '"]'), function (r) { r.checked = r.value === pair[1]; });
+    });
+  }
+  function syncNtnHud() {
+    var s = gameEl("play-ntn-score"), k = gameEl("play-ntn-streak");
+    if (s) s.textContent = String(ntn.score);
+    if (k) k.textContent = "×" + ntn.streak;
+  }
+  function ntnFeedback(text, kind) {
+    var f = gameEl("play-ntn-feedback");
+    if (!f) return;
+    f.textContent = text || "\u00a0";
+    f.classList.toggle("is-right", kind === "right");
+    f.classList.toggle("is-wrong", kind === "wrong");
+  }
+  function ntnLater(fn, ms) { ntn.timers.push(setTimeout(function () { if (ntn.on) fn(); }, ms)); }
+  function ntnClearTimers() { ntn.timers.forEach(clearTimeout); ntn.timers = []; }
+
+  // Sound the note through the active sound engine without lighting its key.
+  function ntnSound(note) {
+    if (note == null) return;
+    ntn.plays += 1;
+    if (nativePiano()) {
+      nativeCall("noteOn", note, 90);
+      ntn.tone = note;
+      ntnLater(function () { nativeCall("noteOff", note); ntn.tone = null; }, NTN_TONE_MS);
+      return;
+    }
+    if (!soundDataReady) {
+      if (soundDataWait && soundDataWait.then) soundDataWait.then(function () { if (ntn.on && ntn.target === note) ntnSound(note); });
+      return;
+    }
+    var ctx = ensureAudio();
+    if (!ctx || ctx.state === "closed" || !audio.chain) return;
+    var play = function () {
+      if (!ntn.on || ctx.state !== "running") return;
+      stopVoice(note, true);
+      if (!(audio.voice === SAMPLE_VOICE_ID && startSampleVoice(ctx, audio.chain.input, note, 90, ctx.currentTime, true))) {
+        startVoiceOn(ctx, audio.chain.input, note, 90, ctx.currentTime, soundProfile(), true);
+      }
+      ntn.tone = note;
+      ntnLater(function () { if (ntn.tone === note) { stopVoice(note, false); ntn.tone = null; } }, NTN_TONE_MS);
+    };
+    if (ctx.state !== "running") { try { ctx.resume().then(play, function () {}); } catch (e) {} } else play();
+  }
+  function ntnSilence() {
+    if (ntn.tone == null) return;
+    if (nativePiano()) nativeCall("noteOff", ntn.tone); else stopVoice(ntn.tone, true);
+    ntn.tone = null;
+  }
+
+  function ntnPool() {
+    return gameLanes().filter(function (l) { return ntnSet.keys === "all" || !l.black; }).map(function (l) { return l.note; });
+  }
+  function ntnNext() {
+    ntnClearReveal();
+    var pool = ntnPool();
+    if (!pool.length) pool = gameLanes().map(function (l) { return l.note; });
+    if (!pool.length) return;
+    var pick = pool;
+    if (pool.length > 1 && ntn.prev != null) pick = pool.filter(function (n) { return n !== ntn.prev; });
+    ntn.target = pick[Math.floor(Math.random() * pick.length)];
+    ntn.prev = ntn.target;
+    ntn.lock = false;
+    ntnFeedback("");
+    ntnSound(ntn.target);
+  }
+  function ntnReplay() { if (ntn.on && ntn.target != null && !ntn.lock) ntnSound(ntn.target); }
+
+  function ntnClearReveal() {
+    if (ntn.reveal != null) { var el = keyEl(ntn.reveal); if (el) el.classList.remove("ntn-reveal"); ntn.reveal = null; }
+  }
+
+  function ntnNoteOn(note) {
+    if (!ntn || !ntn.on || ntn.lock || ntn.target == null) return;
+    var target = ntn.target;
+    var right = ntnSet.octave === "any" ? (note % 12 === target % 12) : (note === target);
+    if (right) {
+      ntn.lock = true;
+      ntn.streak += 1;
+      ntn.score += 10 * ntn.streak;
+      if (ntn.score > ntnBest) { ntnBest = ntn.score; saveNtnStore(); }
+      ntnFeedback(noteName(note) + " ✓", "right");
+      syncNtnHud();
+      ntnLater(ntnNext, NTN_NEXT_OK_MS);
+      return;
+    }
+    ntn.streak = 0;
+    syncNtnHud();
+    if (ntnSet.guesses === "one") {
+      ntn.lock = true;
+      ntnFeedback("Was " + noteName(target), "wrong");
+      var el = keyEl(target);
+      if (el) { el.classList.add("ntn-reveal"); ntn.reveal = target; }
+      ntnLater(ntnClearReveal, NTN_REVEAL_MS);
+      ntnLater(ntnNext, NTN_NEXT_REVEAL_MS);
+      return;
+    }
+    if (ntnSet.hints !== "hl") { ntnFeedback("Try again", "wrong"); return; }
+    // Higher / Lower: against the target, or in Any-octave mode the nearest octave of its pitch class.
+    var ref = target;
+    if (ntnSet.octave === "any") {
+      for (var n = target % 12; n <= 127; n += 12) if (Math.abs(n - note) < Math.abs(ref - note)) ref = n;
+    }
+    ntnFeedback(note < ref ? "Higher ↑" : "Lower ↓", "wrong");
+  }
+
+  function ntnStart() {
+    if (play.playing) setPlaying(false);
+    if (beats.playing) beatStop();
+    gameStop(false);
+    ntnClearTimers();
+    ntn.on = true;
+    ntn.score = 0; ntn.streak = 0; ntn.prev = null; ntn.target = null; ntn.lock = false;
+    setPlaySheet(false);
+    gameEl("play-ntn-hud").hidden = false;
+    gameEl("play-ntn-prompt").hidden = false;
+    syncNtnHud();
+    syncNtnUI();
+    updatePlayChrome();
+    drawHighway();
+    ntnNext();
+  }
+
+  function ntnStop(reopen) {
+    if (!ntn) return;
+    if (ntn.on) {
+      ntn.on = false;
+      ntnClearTimers();
+      ntnSilence();
+      ntnClearReveal();
+      ntn.target = null; ntn.lock = false;
+      var hud = gameEl("play-ntn-hud"), pr = gameEl("play-ntn-prompt");
+      if (hud) hud.hidden = true;
+      if (pr) pr.hidden = true;
+      ntnFeedback("");
+      updatePlayChrome();
+      drawHighway();
+    }
+    syncNtnUI();
+    if (reopen) {
+      setPlaySheet(true);
+      openPlayPanel("arcade");
+      arcadeTab("ntn");
+    }
+  }
+
+  function bindNtnUI() {
+    var t = gameEl("play-ntn-toggle");
+    if (t) t.addEventListener("click", function () { if (ntn.on) ntnStop(false); else ntnStart(); });
+    var st = gameEl("play-ntn-stop");
+    if (st) st.addEventListener("click", function () { ntnStop(true); });
+    ["play-ntn-replay", "play-ntn-replay-hud"].forEach(function (id) {
+      var b = gameEl(id);
+      if (b) b.addEventListener("click", ntnReplay);
+    });
+    [["play-ntn-keys", "keys"], ["play-ntn-octave", "octave"], ["play-ntn-hints", "hints"], ["play-ntn-guesses", "guesses"]].forEach(function (pair) {
+      Array.prototype.forEach.call(document.querySelectorAll('input[name="' + pair[0] + '"]'), function (r) {
+        r.addEventListener("change", function () { if (r.checked) { ntnSet[pair[1]] = r.value; saveNtnStore(); } });
+      });
+    });
+    syncNtnUI();
   }
   bindFountainUI();
   bindGameUI();
+  bindNtnUI();
 })();

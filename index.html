@@ -164,7 +164,7 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797660943">
+  <link rel="stylesheet" href="css/style.css?v=1797665289">
   <link rel="preload" href="data/sound.json?v=1797645937" as="fetch">
 </head>
 <body class="mode-play">
@@ -413,11 +413,61 @@
           </div>
         </div>
         <div id="play-panel-arcade" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
-        <div id="play-game" class="play-game">
-          <h2 class="play-game-title">Space Invaders</h2>
+        <div class="play-keys view-tabs" id="play-arcade-tabs" role="radiogroup" aria-label="Space Invaders or Name that Note">
+          <label><input type="radio" name="play-arcade" value="invaders" aria-pressed="true" checked> Space Invaders</label>
+          <label><input type="radio" name="play-arcade" value="ntn" aria-pressed="false"> Name that Note</label>
+        </div>
+        <div id="play-game" class="play-game arcade-settings">
           <p class="play-game-desc">Baddies drop straight down over your keys. Play the key to shoot them down.</p>
           <p class="play-game-best">Best <output id="play-game-best">0</output></p>
+          <div class="play-prop-label" id="play-game-keys-label">Keys</div>
+          <div class="play-keys-modes" role="radiogroup" aria-label="Keys">
+            <label><input type="radio" name="play-game-keys" value="auto" checked> Auto</label>
+            <label><input type="radio" name="play-game-keys" value="white"> White</label>
+            <label><input type="radio" name="play-game-keys" value="all"> All</label>
+          </div>
+          <div class="play-prop-label" id="play-game-labels-label">Labels</div>
+          <div class="play-keys-modes" role="radiogroup" aria-label="Labels">
+            <label><input type="radio" name="play-game-labels" value="show" checked> Show</label>
+            <label><input type="radio" name="play-game-labels" value="hide"> Hide</label>
+          </div>
+          <div class="play-prop-row">
+            <label for="play-game-start-pace" class="play-prop-label">Start Pace</label>
+            <input type="range" id="play-game-start-pace" min="1" max="8" step="0.5" value="1" aria-valuetext="1.0">
+            <output id="play-game-start-pace-out" for="play-game-start-pace">1.0</output>
+          </div>
+          <div class="play-prop-label" id="play-game-shields-label">Shields</div>
+          <div class="play-keys-modes" role="radiogroup" aria-label="Shields">
+            <label><input type="radio" name="play-game-shield-count" value="1"> 1</label>
+            <label><input type="radio" name="play-game-shield-count" value="3" checked> 3</label>
+            <label><input type="radio" name="play-game-shield-count" value="5"> 5</label>
+          </div>
           <div class="play-actions"><button type="button" id="play-game-toggle">Start</button></div>
+        </div>
+        <div id="play-ntn" class="play-game arcade-settings" hidden>
+          <p class="play-game-desc">Hear a note and play it on your keyboard.</p>
+          <p class="play-game-best">Best <output id="play-ntn-best">0</output></p>
+          <div class="play-prop-label" id="play-ntn-keys-label">Keys</div>
+          <div class="play-keys-modes" role="radiogroup" aria-label="Keys">
+            <label><input type="radio" name="play-ntn-keys" value="white" checked> White</label>
+            <label><input type="radio" name="play-ntn-keys" value="all"> All</label>
+          </div>
+          <div class="play-prop-label" id="play-ntn-octave-label">Octave</div>
+          <div class="play-keys-modes" role="radiogroup" aria-label="Octave">
+            <label><input type="radio" name="play-ntn-octave" value="match" checked> Match</label>
+            <label><input type="radio" name="play-ntn-octave" value="any"> Any</label>
+          </div>
+          <div class="play-prop-label" id="play-ntn-hints-label">Hints</div>
+          <div class="play-keys-modes" role="radiogroup" aria-label="Hints">
+            <label><input type="radio" name="play-ntn-hints" value="hl" checked> Higher / Lower</label>
+            <label><input type="radio" name="play-ntn-hints" value="off"> Off</label>
+          </div>
+          <div class="play-prop-label" id="play-ntn-guesses-label">Guesses</div>
+          <div class="play-keys-modes" role="radiogroup" aria-label="Guesses">
+            <label><input type="radio" name="play-ntn-guesses" value="unlimited" checked> Unlimited</label>
+            <label><input type="radio" name="play-ntn-guesses" value="one"> 1 Try</label>
+          </div>
+          <div class="play-actions"><button type="button" id="play-ntn-toggle">Start</button></div>
         </div>
         </div>
         <div id="play-panel-test" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
@@ -491,6 +541,20 @@
       <span>Pace <b id="play-game-pace">1.0</b></span>
       <button type="button" id="play-game-stop">Stop</button>
     </div>
+    <div id="play-ntn-hud" class="play-game-hud" hidden>
+      <span>Score <b id="play-ntn-score">0</b></span>
+      <span>Streak <b id="play-ntn-streak">×0</b></span>
+      <button type="button" id="play-ntn-replay-hud">Replay</button>
+      <button type="button" id="play-ntn-stop">Stop</button>
+    </div>
+    <div id="play-ntn-prompt" class="play-ntn-prompt" hidden>
+      <p id="play-ntn-ask">Listen &amp; play the note</p>
+      <button type="button" id="play-ntn-replay" class="play-ntn-replay" aria-label="Replay the note">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M3.5 9.5v5h3.2l4.3 3.6V5.9L6.7 9.5H3.5z"/><path fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" d="M15.6 9a4.2 4.2 0 0 1 0 6M18.6 6.8a7.2 7.2 0 0 1 0 10.4"/></svg>
+        <span>Replay</span>
+      </button>
+      <p id="play-ntn-feedback" class="play-ntn-feedback" role="status" aria-live="polite">&nbsp;</p>
+    </div>
     <div id="play-game-over" class="play-game-over" role="dialog" aria-label="Game Over" hidden>
       <h2>Game Over</h2>
       <p>Score <b id="play-game-over-score">0</b></p>
@@ -516,6 +580,6 @@
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797662345" defer></script>
+  <script src="js/app.js?v=1797665289" defer></script>
 </body>
 </html>
