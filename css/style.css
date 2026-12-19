@@ -1895,6 +1895,46 @@ body.mode-play .play-sheet .pane-switch.view-tabs [role="tab"][aria-selected="tr
 }
 .view-tabs > label:not(.play-prop-label):has(input:focus-visible),
 .pane-switch.view-tabs [role="tab"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Interactive cue for view tabs: each tab is a subtle rounded-top folder tab with a hairline top/side border on a light surface,
+   so inactive tabs read as tappable. The accent bottom underline on the active tab stays. */
+.view-tabs { gap: 4px; }
+.view-tabs > label:not(.play-prop-label),
+body.mode-play .play-sheet .pane-switch.view-tabs [role="tab"],
+.pane-switch.view-tabs [role="tab"] {
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: color-mix(in srgb, var(--bg-elev) 75%, transparent);
+}
+.view-tabs > label:not(.play-prop-label):has(input:checked),
+body.mode-play .play-sheet .pane-switch.view-tabs [role="tab"][aria-selected="true"],
+.pane-switch.view-tabs [role="tab"][aria-selected="true"] {
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+  border-bottom: 0;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev));
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+/* Tinted: inactive tabs get a soft 10% accent wash (lighter than the 20% resting buttons) and a tinted hairline; the active tab is stronger. */
+html[data-pill-fill="tinted"] .view-tabs > label:not(.play-prop-label):not(:has(input:checked)),
+html[data-pill-fill="tinted"] body.mode-play .play-sheet .pane-switch.view-tabs [role="tab"][aria-selected="false"],
+html[data-pill-fill="tinted"] .pane-switch.view-tabs [role="tab"][aria-selected="false"] {
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev));
+  border-color: color-mix(in srgb, var(--accent) 22%, var(--border));
+  border-bottom-color: transparent;
+  color: var(--text);
+}
+html[data-pill-fill="tinted"] .view-tabs > label:not(.play-prop-label):has(input:checked),
+html[data-pill-fill="tinted"] body.mode-play .play-sheet .pane-switch.view-tabs [role="tab"][aria-selected="true"],
+html[data-pill-fill="tinted"] .pane-switch.view-tabs [role="tab"][aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 22%, var(--bg-elev));
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  border-bottom-color: transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .view-tabs > label:not(.play-prop-label):not(:has(input:checked)):hover,
+  body.mode-play .play-sheet .pane-switch.view-tabs [role="tab"][aria-selected="false"]:hover,
+  .pane-switch.view-tabs [role="tab"][aria-selected="false"]:hover { background: var(--bg-elev); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); border-bottom-color: transparent; }
+}
 /* Press-down semi-fill: UI buttons, pill toggles, view tabs, and song/beat rows flash a 26% accent
    wash with an accent edge the instant they're pressed, then fade back on release.
    Piano keys, disabled buttons, the solid Play button, and Hold to record while recording are left alone. */
