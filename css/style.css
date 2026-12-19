@@ -2044,6 +2044,8 @@ html[data-pill-fill="tinted"] .play-keys-modes label:active {
 #play-panel-display #play-fountain-style label { flex: 1 1 0; }
 #play-fountain-emoji-row[hidden] { display: none; }
 #play-fountain-emoji {
+  /* Emoji fonts first so text-default emoji without U+FE0F (❤ ♥ ☀ …) show in color; letters still use Arial. */
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", Arial, sans-serif;
   display: block;
   width: 100%;
   min-height: 44px;

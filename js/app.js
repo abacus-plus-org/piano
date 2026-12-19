@@ -6446,6 +6446,13 @@
     if (typeof Intl !== "undefined" && Intl.Segmenter) list = Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(str), function (x) { return x.segment; });
     else list = Array.from(str);
     list = list.filter(function (g) { return !/^\s*$/.test(g); });
+    // Text-default emoji typed without U+FE0F (❤ ♥ ☀ …, common from phone keyboards) get it, so they draw in color, not as a text glyph in the accent.
+    // A cluster that already has VS15 (U+FE0E) or VS16 is left as typed.
+    list = list.map(function (g) {
+      var first = String.fromCodePoint(g.codePointAt(0));
+      if (/[\uFE0E\uFE0F]/.test(g) || !/^\p{Extended_Pictographic}$/u.test(first) || /^\p{Emoji_Presentation}$/u.test(first)) return g;
+      return first + "\uFE0F" + g.slice(first.length);
+    });
     return list.length ? list : ["🎵", "✨", "🔥", "💖"];
   }
 
