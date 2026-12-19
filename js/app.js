@@ -6436,9 +6436,45 @@
   var fountainSpread = fountainSaved.spread;    // percent, 0-200 (0 = straight up the key lane)
   var fountainDensity = fountainSaved.density;  // percent, 25-200
   var fountainStyle = fountainSaved.style;      // "sparks" | "notes" | "emoji"
-  var fountainEmoji = fountainSaved.emoji;      // text of the Emoji box
+  var fountainEmoji = clipFountainEmoji(normalizeFountainEmojiText(fountainSaved.emoji)); // text of the Emoji box, text-default emoji in emoji style
   var fountainGlyphs = parseFountainEmoji(fountainEmoji);
   var fountainSprites = new Map();              // stamp cache: glyph | accent | dpr -> offscreen canvas
+
+  function fountainClusters(str) {
+    if (typeof Intl !== "undefined" && Intl.Segmenter) return Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(str), function (x) { return x.segment; });
+    return Array.from(str);
+  }
+
+  // Text-default emoji typed without U+FE0F (❤ ♥ ☀ …, common from phone keyboards) get it, so they show in color, not as a white text glyph.
+  // A cluster that already has VS15 (U+FE0E) or VS16 is left as typed.
+  function fountainEmojiCluster(g) {
+    var first = String.fromCodePoint(g.codePointAt(0));
+    if (/[\uFE0E\uFE0F]/.test(g) || !/^\p{Extended_Pictographic}$/u.test(first) || /^\p{Emoji_Presentation}$/u.test(first)) return g;
+    return first + "\uFE0F" + g.slice(first.length);
+  }
+
+  // The Emoji box text with every cluster normalized, spaces kept.
+  function normalizeFountainEmojiText(text) {
+    return fountainClusters(String(text == null ? "" : text)).map(fountainEmojiCluster).join("");
+  }
+
+  // At most 64 UTF-16 units, cut only between clusters (never inside a surrogate pair or before a cluster's U+FE0F).
+  function clipFountainEmoji(text) {
+    var out = "", list = fountainClusters(text), i;
+    for (i = 0; i < list.length && out.length + list[i].length <= 64; i++) out += list[i];
+    return out;
+  }
+
+  // Where caret position pos in the raw text lands in its normalized form.
+  function fountainEmojiCaret(raw, pos) {
+    var list = fountainClusters(raw), oi = 0, ni = 0, i, g, n;
+    for (i = 0; i < list.length; i++) {
+      g = list[i]; n = fountainEmojiCluster(g);
+      if (pos <= oi + g.length) return Math.min(ni + (pos - oi) + (n.length - g.length && pos - oi >= String.fromCodePoint(g.codePointAt(0)).length ? n.length - g.length : 0), 64);
+      oi += g.length; ni += n.length;
+    }
+    return Math.min(ni, 64);
+  }
 
   // Split the Emoji box into grapheme clusters (so ZWJ / skin-tone / flag sequences stay whole), drop spaces.
   function parseFountainEmoji(text) {
@@ -6446,13 +6482,7 @@
     if (typeof Intl !== "undefined" && Intl.Segmenter) list = Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(str), function (x) { return x.segment; });
     else list = Array.from(str);
     list = list.filter(function (g) { return !/^\s*$/.test(g); });
-    // Text-default emoji typed without U+FE0F (❤ ♥ ☀ …, common from phone keyboards) get it, so they draw in color, not as a text glyph in the accent.
-    // A cluster that already has VS15 (U+FE0E) or VS16 is left as typed.
-    list = list.map(function (g) {
-      var first = String.fromCodePoint(g.codePointAt(0));
-      if (/[\uFE0E\uFE0F]/.test(g) || !/^\p{Extended_Pictographic}$/u.test(first) || /^\p{Emoji_Presentation}$/u.test(first)) return g;
-      return first + "\uFE0F" + g.slice(first.length);
-    });
+    list = list.map(fountainEmojiCluster);
     return list.length ? list : ["🎵", "✨", "🔥", "💖"];
   }
 
@@ -6493,7 +6523,10 @@
       r.addEventListener("change", function () { if (r.checked) setFountainStyle(r.value, true); });
     });
     var emojiEl = document.getElementById("play-fountain-emoji");
-    if (emojiEl) emojiEl.addEventListener("input", function () { setFountainEmoji(emojiEl.value, true); });
+    if (emojiEl) {
+      emojiEl.addEventListener("input", function (e) { if (!e.isComposing) setFountainEmoji(emojiEl.value, true, true); });
+      emojiEl.addEventListener("compositionend", function () { setFountainEmoji(emojiEl.value, true, true); });
+    }
     setFountainMode(fountainMode, false);
     syncFountainSliders();
     syncFountainStyle();
@@ -6506,12 +6539,19 @@
     return fountainStyle;
   }
 
-  function setFountainEmoji(text, save) {
-    fountainEmoji = String(text == null ? "" : text).slice(0, 64);
+  function setFountainEmoji(text, save, keepCaret) {
+    var raw = String(text == null ? "" : text), box = document.getElementById("play-fountain-emoji"), start, end;
+    if (keepCaret && box) { start = box.selectionStart; end = box.selectionEnd; }
+    fountainEmoji = clipFountainEmoji(normalizeFountainEmojiText(raw));
     fountainGlyphs = parseFountainEmoji(fountainEmoji);
     if (save) saveFountain();
     var el = document.getElementById("play-fountain-emoji");
-    if (el && el.value !== fountainEmoji) el.value = fountainEmoji;
+    if (el && el.value !== fountainEmoji) {
+      el.value = fountainEmoji;
+      if (keepCaret && start != null && document.activeElement === el) {
+        try { el.setSelectionRange(fountainEmojiCaret(raw, start), fountainEmojiCaret(raw, end)); } catch (e) {}
+      }
+    }
     return fountainEmoji;
   }
 
