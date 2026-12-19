@@ -1696,6 +1696,25 @@ html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .key.
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   padding-top: 6px;
 }
+/* Sound: the panel fills the space above the piano, so the tones/samples list takes most of it and the volume bar sits just above the keys. */
+#play-panel-sound:not([hidden]) {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+#play-panel-sound > #play-sound-tab-row,
+#play-panel-sound > #play-sample,
+#play-panel-sound > .sound-controls { flex-shrink: 0; }
+#play-panel-sound > #play-voice:not([hidden]),
+#play-panel-sound > #play-samples:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 44px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+#play-panel-sound #play-voice .play-voice-list,
+#play-panel-sound #play-samples .play-voice-list { max-height: none; overflow: visible; flex-shrink: 0; }
 #play-display-reset-all { margin-top: 0; }
 /* Display section titles stand out a little from the slider labels below them. */
 #play-panel-display .play-keys > legend { font-weight: 650; letter-spacing: 0.02em; color: color-mix(in srgb, var(--text), white 35%); }
