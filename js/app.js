@@ -3370,12 +3370,14 @@
   }
 
   // Find non-silent [start, end) sample indices with a small pre-roll so attacks stay crisp.
+  // Onset is judged on short-window RMS energy relative to the recording's own noise floor,
+  // and must last a few ms, so room noise and brief button-tap clicks before the note are skipped.
   function trimSampleBounds(samples, sampleRate, opts) {
     var len = samples ? samples.length : 0;
     if (!len || !(sampleRate > 0)) return { start: 0, end: 0 };
     opts = opts || {};
-    var threshold = opts.threshold != null ? opts.threshold : 0.015;
-    var preRollMs = opts.preRollMs != null ? opts.preRollMs : 8;
+    var baseThresh = opts.threshold != null ? opts.threshold : 0.015;
+    var preRollMs = opts.preRollMs != null ? opts.preRollMs : 2;
     var postRollMs = opts.postRollMs != null ? opts.postRollMs : 30;
     var peak = 0, i, a;
     for (i = 0; i < len; i++) {
@@ -3383,20 +3385,72 @@
       if (a > peak) peak = a;
     }
     if (peak <= 0) return { start: 0, end: 0 };
-    var thresh = peak < threshold ? peak * 0.15 : threshold;
-    var first = -1, last = -1;
-    for (i = 0; i < len; i++) {
-      a = samples[i] < 0 ? -samples[i] : samples[i];
-      if (a >= thresh) { first = i; break; }
+
+    // 5 ms RMS frames every 1 ms, from prefix sums of squares.
+    var win = Math.max(1, Math.round(0.005 * sampleRate));
+    var hop = Math.max(1, Math.round(0.001 * sampleRate));
+    var sq = new Float64Array(len + 1);
+    for (i = 0; i < len; i++) sq[i + 1] = sq[i] + samples[i] * samples[i];
+    var frameCount = Math.max(1, Math.ceil(len / hop));
+    var rms = new Float64Array(frameCount);
+    var peakRms = 0, f, s, e;
+    for (f = 0; f < frameCount; f++) {
+      s = f * hop;
+      e = Math.min(len, s + win);
+      rms[f] = e > s ? Math.sqrt((sq[e] - sq[s]) / (e - s)) : 0;
+      if (rms[f] > peakRms) peakRms = rms[f];
     }
-    if (first < 0) return { start: 0, end: 0 };
-    for (i = len - 1; i >= first; i--) {
-      a = samples[i] < 0 ? -samples[i] : samples[i];
-      if (a >= thresh) { last = i; break; }
+    if (peakRms <= 0) return { start: 0, end: 0 };
+    var sorted = Array.prototype.slice.call(rms).sort(function (x, y) { return x - y; });
+    var noiseFloor = sorted[Math.floor(0.2 * (frameCount - 1))];
+
+    var onsetThresh;
+    if (peakRms < baseThresh) onsetThresh = peakRms * 0.25;
+    else onsetThresh = Math.min(peakRms * 0.5, Math.max(noiseFloor * 3.5, peakRms * 0.14, baseThresh));
+
+    var minSustainFrames = Math.min(6, frameCount);
+    var onsetFrame = -1, firstAbove = -1, run = 0;
+    for (f = 0; f < frameCount; f++) {
+      if (rms[f] >= onsetThresh) {
+        if (firstAbove < 0) firstAbove = f;
+        run++;
+        if (run >= minSustainFrames) { onsetFrame = f - run + 1; break; }
+      } else run = 0;
     }
+    if (onsetFrame < 0) onsetFrame = firstAbove;
+    if (onsetFrame < 0) return { start: 0, end: 0 };
+
+    // Refine to the rising edge: walk back from the end of the onset frame's window.
+    var edgeThresh = Math.max(noiseFloor * 1.8, peak * 0.04);
+    var onsetSample = onsetFrame * hop;
+    var back = Math.max(win, Math.round(0.008 * sampleRate));
+    var from = Math.min(len - 1, onsetSample + win - 1);
+    var limit = Math.max(0, onsetSample - back);
+    // Nothing below the edge level before the onset (e.g. a tone that starts at sample 0): keep the onset frame.
+    // Samples under the edge level before any loud one (a zero crossing, or an edge level above the peak) are skipped.
+    var edge = onsetSample, loud = false;
+    for (i = from; i >= limit; i--) {
+      a = samples[i] < 0 ? -samples[i] : samples[i];
+      if (a >= edgeThresh) loud = true;
+      else if (loud) { edge = i + 1; break; }
+    }
+    if (loud && edge === onsetSample && i < limit) edge = limit;
+
+    // Tail: last frame above a gentler threshold, refined to its last sample above it.
+    var tailThresh = Math.min(peakRms * 0.25, Math.max(noiseFloor * 2.0, peakRms * 0.03, 0.008));
+    var lastFrame = frameCount - 1;
+    for (f = frameCount - 1; f >= onsetFrame; f--) {
+      if (rms[f] >= tailThresh) { lastFrame = f; break; }
+    }
+    var last = Math.min(len - 1, lastFrame * hop + win - 1);
+    for (i = last; i >= onsetSample; i--) {
+      a = samples[i] < 0 ? -samples[i] : samples[i];
+      if (a >= tailThresh) { last = i; break; }
+    }
+
     var pre = Math.round(preRollMs * sampleRate / 1000);
     var post = Math.round(postRollMs * sampleRate / 1000);
-    var start = Math.max(0, first - pre);
+    var start = Math.max(0, edge - pre);
     var end = Math.min(len, last + 1 + post);
     return end > start ? { start: start, end: end } : { start: 0, end: 0 };
   }

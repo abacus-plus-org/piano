@@ -3686,6 +3686,21 @@ try {
       const quiet = new Float32Array(100);
       for (let i = 40; i < 60; i++) quiet[i] = 0.005;
       const bQuiet = S.sample.trimBounds(quiet, sr, { threshold: 0.02, preRollMs: 5, postRollMs: 5 });
+      // Smarter autotrim: room noise and a button-tap click before the note must not hold the start at 0
+      const asr = 44100;
+      let aseed = 12345;
+      const arnd = () => { aseed = (aseed * 1103515245 + 12345) & 0x7fffffff; return aseed / 0x7fffffff * 2 - 1; };
+      const amk = (durMs) => new Float32Array(Math.round(durMs * asr / 1000));
+      const anoise = (b, from, to, amp) => { for (let i = Math.round(from * asr / 1000); i < Math.min(b.length, Math.round(to * asr / 1000)); i++) b[i] += amp * arnd(); };
+      const anote = (b, from, amp) => { for (let i = Math.round(from * asr / 1000); i < b.length; i++) { const t = (i - Math.round(from * asr / 1000)) / asr; b[i] += amp * Math.exp(-t * 1.5) * Math.sin(2 * Math.PI * 261.63 * t); } };
+      const ams = (x) => Math.round(x / asr * 100000) / 100;
+      const roomBuf = amk(1000); anoise(roomBuf, 0, 250, 0.035); anote(roomBuf, 250, 0.6); anoise(roomBuf, 0, 1000, 0.01);
+      const clickBuf = amk(1000); anoise(clickBuf, 0, 1000, 0.02); anoise(clickBuf, 5, 7, 0.25); anote(clickBuf, 207, 0.6);
+      const constBuf = amk(500); for (let i = 0; i < constBuf.length; i++) constBuf[i] = 0.5 * Math.sin(2 * Math.PI * 440 * i / asr);
+      const bRoom = S.sample.trimBounds(roomBuf, asr);
+      const bClick = S.sample.trimBounds(clickBuf, asr);
+      const bConst = S.sample.trimBounds(constBuf, asr);
+      const autotrim = { roomStartMs: ams(bRoom.start), clickStartMs: ams(bClick.start), constStart: bConst.start };
       // Unit tests: playbackRate
       const r60 = S.sample.playbackRate(60);
       const r72 = S.sample.playbackRate(72);
@@ -3727,7 +3742,7 @@ try {
         overflowY: listCS.overflowY,
         maxH: parseFloat(listCS.maxHeight) || 0,
         touchAction: recCS.touchAction,
-        b1, bZero, bQuiet,
+        b1, bZero, bQuiet, autotrim,
         r60, r72, r48, r69,
         trackStopped, permStatus,
         afterLoad, afterClear
@@ -3739,6 +3754,9 @@ try {
         && sampleCheck.b1.start === 40 && sampleCheck.b1.end === 120
         && sampleCheck.bZero.start === 0 && sampleCheck.bZero.end === 0
         && sampleCheck.bQuiet.start === 35 && sampleCheck.bQuiet.end === 65
+        && Math.abs(sampleCheck.autotrim.roomStartMs - 250) <= 5
+        && Math.abs(sampleCheck.autotrim.clickStartMs - 207) <= 5
+        && sampleCheck.autotrim.constStart === 0
         && Math.abs(sampleCheck.r60 - 1) < 1e-9
         && Math.abs(sampleCheck.r72 - 2) < 1e-9
         && Math.abs(sampleCheck.r48 - 0.5) < 1e-9
