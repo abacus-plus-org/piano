@@ -1972,5 +1972,8 @@ html[data-pill-fill="tinted"] .play-keys-modes label:active {
 #play-effects .play-prop-label { margin-top: 2px; }
 #play-fountain-mode { flex-wrap: nowrap; margin-top: 4px; }
 #play-panel-display #play-fountain-mode label { flex: 1 1 0; }
+/* Height and Density sliders: dimmed (still adjustable) while Key Fountain is Off. */
+#play-effects.fountain-off .play-fountain-row { opacity: 0.55; }
+#play-effects.fountain-off .play-fountain-row input[type="range"] { accent-color: var(--text-dim); }
 #play-fountain { display: none; }
 body.mode-play #play-fountain { display: block; position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }

@@ -6137,7 +6137,10 @@
   }
 
   function resetDisplayAll() {
-    setFountainMode("off", true);
+    setFountainMode("off", false);
+    setFountainSlider("height", 100, false);
+    setFountainSlider("density", 100, false);
+    saveFountain();
     setPlayKeysPref(playKeysDefault());
     setColor(COLOR_DEFAULT, true);
     setFill("plain", true);
@@ -6353,9 +6356,26 @@
   var FOUNTAIN_MAX = 280;
   var FOUNTAIN_RATE = 32;           // sparks per second streamed while a key stays held
   var fountainHeld = {};           // note -> spawn accumulator, for keys still held down
-  var fountainMode = (function () {
-    try { var v = localStorage.getItem(FOUNTAIN_STORE_KEY); return v === "press" || v === "hits" ? v : "off"; } catch (e) { return "off"; }
+  // Stored as JSON {mode, height, density}; older saves are the plain mode string "off" | "press" | "hits".
+  var fountainSaved = (function () {
+    var out = { mode: "off", height: 100, density: 100 }, v;
+    try { v = localStorage.getItem(FOUNTAIN_STORE_KEY); } catch (e) { v = null; }
+    if (v && v.charAt(0) === "{") { try { v = JSON.parse(v); out.height = fountainPct(v.height); out.density = fountainPct(v.density); v = v.mode; } catch (e) { v = null; } }
+    out.mode = v === "press" || v === "hits" ? v : "off";
+    return out;
   })();
+  var fountainMode = fountainSaved.mode;
+  var fountainHeight = fountainSaved.height;    // percent, 25-200
+  var fountainDensity = fountainSaved.density;  // percent, 25-200
+
+  function fountainPct(v) {
+    v = Math.round(+v / 5) * 5;
+    return isFinite(v) ? Math.max(25, Math.min(200, v)) : 100;
+  }
+
+  function saveFountain() {
+    try { localStorage.setItem(FOUNTAIN_STORE_KEY, JSON.stringify({ mode: fountainMode, height: fountainHeight, density: fountainDensity })); } catch (e) {}
+  }
   var fountainParts = [];
   var fountainRaf = 0;
   var fountainLast = 0;
@@ -6363,7 +6383,9 @@
 
   function setFountainMode(mode, save) {
     fountainMode = mode === "press" || mode === "hits" ? mode : "off";
-    if (save) { try { localStorage.setItem(FOUNTAIN_STORE_KEY, fountainMode); } catch (e) {} }
+    if (save) saveFountain();
+    var fx = document.getElementById("play-effects");
+    if (fx) fx.classList.toggle("fountain-off", fountainMode === "off");
     Array.prototype.forEach.call(document.querySelectorAll('#play-fountain-mode input[name="play-fountain"]'), function (r) {
       r.checked = r.value === fountainMode;
     });
@@ -6375,7 +6397,28 @@
     Array.prototype.forEach.call(document.querySelectorAll('#play-fountain-mode input[name="play-fountain"]'), function (r) {
       r.addEventListener("change", function () { if (r.checked) setFountainMode(r.value, true); });
     });
+    ["height", "density"].forEach(function (k) {
+      var el = document.getElementById("play-fountain-" + k);
+      if (el) el.addEventListener("input", function () { setFountainSlider(k, el.value, true); });
+    });
     setFountainMode(fountainMode, false);
+    syncFountainSliders();
+  }
+
+  function setFountainSlider(k, v, save) {
+    v = fountainPct(v);
+    if (k === "height") fountainHeight = v; else fountainDensity = v;
+    if (save) saveFountain();
+    syncFountainSliders();
+    return v;
+  }
+
+  function syncFountainSliders() {
+    [["height", fountainHeight], ["density", fountainDensity]].forEach(function (kv) {
+      var el = document.getElementById("play-fountain-" + kv[0]), out = document.getElementById("play-fountain-" + kv[0] + "-out");
+      if (el) { el.value = kv[1]; el.setAttribute("aria-valuetext", kv[1] + "%"); }
+      if (out) out.textContent = kv[1] + "%";
+    });
   }
 
   function fountainClear() {
@@ -6415,7 +6458,7 @@
     if (fountainMode === "off" || !document.body.classList.contains("mode-play")) return;
     if (fountainMode === "hits" && !fountainSongHit(note)) return;
     fountainHeld[note] = 0;
-    spawnFountain(note, 11);
+    spawnFountain(note, Math.max(3, Math.round(11 * fountainDensity / 100)));
     fountainStart();
   }
 
@@ -6438,12 +6481,13 @@
     fountainOrigin = { note: note, x: o.x, y: o.y };
     var i, up, side;
     for (i = 0; i < n; i++) {
-      up = 120 + Math.random() * 320;          // px/s upward: peaks about 70-150px above the key
+      up = (120 + Math.random() * 320) * Math.sqrt(fountainHeight / 100); // px/s upward: peaks about 70-150px above the key at 100% Height (peak scales with Height)
       side = (Math.random() - 0.5) * 2;
       fountainParts.push({ x: o.x + side * 2, y: o.y - 1, vx: side * (18 + Math.random() * 40), vy: -up,
-        r: 1.8 + Math.random() * 1.8, age: 0, life: 0.55 + Math.random() * 0.15, white: Math.random() < 0.35 });
+        r: 1.8 + Math.random() * 1.8, age: 0, life: (0.55 + Math.random() * 0.15) * (0.85 + 0.15 * fountainHeight / 100), white: Math.random() < 0.35 });
     }
-    if (fountainParts.length > FOUNTAIN_MAX) fountainParts.splice(0, fountainParts.length - FOUNTAIN_MAX);
+    var cap = Math.round(FOUNTAIN_MAX * Math.max(1, fountainDensity / 100));
+    if (fountainParts.length > cap) fountainParts.splice(0, fountainParts.length - cap);
   }
 
   // While a key stays held, stream sparks from its current top center at FOUNTAIN_RATE per second.
@@ -6451,7 +6495,7 @@
     var notes = Object.keys(fountainHeld), i, acc, note;
     for (i = 0; i < notes.length; i++) {
       note = notes[i];
-      acc = fountainHeld[note] + dt * FOUNTAIN_RATE;
+      acc = fountainHeld[note] + dt * FOUNTAIN_RATE * fountainDensity / 100;
       while (acc >= 1) { acc -= 1; spawnFountain(+note, 1); }
       if (fountainHeld.hasOwnProperty(note)) fountainHeld[note] = acc;
     }
@@ -6504,7 +6548,9 @@
       activeCount: function () { return fountainParts.length; },
       running: function () { return !!fountainRaf; },
       heldCount: function () { return Object.keys(fountainHeld).length; },
-      origin: function () { return fountainOrigin; }
+      origin: function () { return fountainOrigin; },
+      height: function () { return fountainHeight; },
+      density: function () { return fountainDensity; }
     },
     event: function (text) { logEvent(text); },
     feed: function (bytes, timeStamp) {

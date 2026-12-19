@@ -6106,11 +6106,63 @@ try {
     await midi(60);
     const off = await f();
     await pick("press");
-    const saved = await q.evaluate(() => localStorage.getItem("aplus.fountain.v1"));
+    const saved = JSON.parse(await q.evaluate(() => localStorage.getItem("aplus.fountain.v1")) || "null");
     await q.reload({ waitUntil: "load" });
     await q.waitForFunction(() => window.__pfTest && window.__pfTest.fountain);
     await pause(600);
     const reloaded = (await f()).mode;
+    // Height and Density sliders under the Key Fountain pills.
+    const sl = () => q.evaluate(() => {
+      const fx = document.getElementById("play-effects"), rows = [...fx.querySelectorAll(".play-fountain-row")], F = window.__pfTest.fountain;
+      return { labels: rows.map((r) => r.querySelector("label").textContent).join("|"), out: rows.map((r) => r.querySelector("output").textContent).join("|"),
+        api: F.height() + "|" + F.density(), dim: rows.map((r) => getComputedStyle(r).opacity).join("|"),
+        below: rows.length === 2 && rows[0].getBoundingClientRect().top >= document.getElementById("play-fountain-mode").getBoundingClientRect().bottom,
+        enabled: rows.every((r) => !r.querySelector("input").disabled) };
+    });
+    const setSl = async (k, v) => { await q.evaluate((k, v) => { const el = document.getElementById("play-fountain-" + k); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }, k, v); await pause(60); };
+    const riseAndPeak = async () => {
+      await sheet(false);
+      await q.evaluate(() => window.__pfTest.feed([0x90, 64, 100]));
+      let rise = 0, peak = 0;
+      for (let i = 0; i < 26; i++) {
+        await pause(50);
+        const s = await q.evaluate(() => {
+          const cv = document.getElementById("play-fountain"), d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data, dpr = window.devicePixelRatio || 1;
+          let my = -1;
+          for (let y = 0; y < cv.height && my < 0; y++) for (let x = 0; x < cv.width; x++) if (d[(y * cv.width + x) * 4 + 3] > 20) { my = y; break; }
+          const o = window.__pfTest.fountain.origin();
+          return { rise: my < 0 || !o ? 0 : o.y - my / dpr, n: window.__pfTest.fountain.activeCount() };
+        });
+        rise = Math.max(rise, s.rise); peak = Math.max(peak, s.n);
+      }
+      await q.evaluate(() => window.__pfTest.feed([0x80, 64, 0]));
+      await pause(1300);
+      await sheet(true, "display");
+      await openDisplayTab(q, "theme");
+      return { rise: Math.round(rise), peak };
+    };
+    await sheet(true, "display");
+    await openDisplayTab(q, "theme");
+    const slPress = await sl();
+    await pick("off");
+    const slOff = await sl();
+    await setSl("height", 200);
+    await setSl("density", 200);
+    const slOffSet = await sl();
+    await q.reload({ waitUntil: "load" });
+    await q.waitForFunction(() => window.__pfTest && window.__pfTest.fountain);
+    await pause(600);
+    await sheet(true, "display");
+    await openDisplayTab(q, "theme");
+    const slReload = await sl();
+    await pick("press");
+    const hi = await riseAndPeak();
+    await setSl("height", 50);
+    await setSl("density", 50);
+    const lo = await riseAndPeak();
+    await setSl("height", 100);
+    await setSl("density", 100);
+    await sheet(false);
     await sheet(false);
     await q.evaluate(() => window.__pfTest.feed([0x90, 64, 100]));
     const press = await f();
@@ -6159,18 +6211,22 @@ try {
     await sheet(true, "display");
     await q.evaluate(() => document.getElementById("play-display-reset-all").click());
     await pause(100);
-    const reset = { mode: (await f()).mode, saved: await q.evaluate(() => localStorage.getItem("aplus.fountain.v1")) };
-    check("fountain: Display Theme has Effects below Colors with Off | On Press | On Hits on one row (default Off), saved across reload, Reset All back to Off; Off spawns nothing, On Press streams from the key's top center while held (MIDI and touch) and stops on release, switching to Off while held clears it, On Hits only on a correct song note and streams while that note is held",
+    const reset = { mode: (await f()).mode, saved: JSON.parse(await q.evaluate(() => localStorage.getItem("aplus.fountain.v1")) || "null"), sl: await sl() };
+    check("fountain: Display Theme has Effects below Colors with Off | On Press | On Hits on one row (default Off), saved across reload, Reset All back to Off; Height and Density sliders below the pills default 100%, dim but adjustable while Off, persist across reload, Reset All back to 100%, Height 200% rises higher than 50%, Density 200% spawns more than 50%; Off spawns nothing, On Press streams from the key's top center while held (MIDI and touch) and stops on release, switching to Off while held clears it, On Hits only on a correct song note and streams while that note is held",
       ui.sections === "play-colors,play-effects" && ui.legend === "Effects" && ui.labels === "Off|On Press|On Hits" && ui.checked === "off" && ui.border === "1px" && ui.oneRow
-        && off.n === 0 && !off.run && saved === "press" && reloaded === "press"
+        && off.n === 0 && !off.run && saved && saved.mode === "press" && reloaded === "press"
+        && slPress.labels === "Height|Density" && slPress.out === "100%|100%" && slPress.below && slPress.dim === "1|1"
+        && slOff.dim === "0.55|0.55" && slOff.enabled && slOffSet.out === "200%|200%" && slOffSet.api === "200|200" && slOffSet.dim === "0.55|0.55"
+        && slReload.out === "200%|200%" && slReload.api === "200|200"
+        && hi.rise > lo.rise * 1.5 && hi.peak > lo.peak * 1.5
         && press.n > 0 && press.run && press.o && Math.abs(press.o.x - rect.x) < 0.5 && Math.abs(press.o.y - rect.y) < 0.5
         && streams(pressHeld) && pressReleased.held === 0 && faded.n === 0 && !faded.run
         && streams(touchHeld) && touchReleased.held === 0 && touchFaded.n === 0 && !touchFaded.run
         && offHeld.held === 0 && offHeld.n === 0 && !offHeld.run
         && wrong.n === 0 && hit.n > 0 && hit.o && hit.o.note === want
         && streams(hitHeld) && hitReleased.held === 0 && hitFaded.n === 0 && !hitFaded.run
-        && reset.mode === "off" && reset.saved === "off",
-      JSON.stringify({ ui, off, saved, reloaded, press, rect, pressHeld, pressReleased, faded, touchHeld, touchReleased, touchFaded, offHeld, want, wrong, hit, hitHeld, hitReleased, hitFaded, reset }));
+        && reset.mode === "off" && reset.saved && reset.saved.mode === "off" && reset.saved.height === 100 && reset.saved.density === 100 && reset.sl.out === "100%|100%",
+      JSON.stringify({ ui, off, saved, reloaded, slPress, slOff, slOffSet, slReload, hi, lo, press, rect, pressHeld, pressReleased, faded, touchHeld, touchReleased, touchFaded, offHeld, want, wrong, hit, hitHeld, hitReleased, hitFaded, reset }));
     await q.close();
   }
 
