@@ -6140,6 +6140,8 @@
     setFountainMode("off", false);
     setFountainSlider("height", 100, false);
     setFountainSlider("density", 100, false);
+    setFountainStyle("sparks", false);
+    setFountainEmoji(FOUNTAIN_EMOJI_DEFAULT, false);
     saveFountain();
     setPlayKeysPref(playKeysDefault());
     setColor(COLOR_DEFAULT, true);
@@ -6356,17 +6358,35 @@
   var FOUNTAIN_MAX = 280;
   var FOUNTAIN_RATE = 32;           // sparks per second streamed while a key stays held
   var fountainHeld = {};           // note -> spawn accumulator, for keys still held down
-  // Stored as JSON {mode, height, density}; older saves are the plain mode string "off" | "press" | "hits".
+  var FOUNTAIN_EMOJI_DEFAULT = "🎵✨🔥💖";
+  var FOUNTAIN_NOTES = ["♪", "♫", "♬"];
+  // Stored as JSON {mode, height, density, style, emoji}; older saves are the plain mode string "off" | "press" | "hits".
   var fountainSaved = (function () {
-    var out = { mode: "off", height: 100, density: 100 }, v;
+    var out = { mode: "off", height: 100, density: 100, style: "sparks", emoji: FOUNTAIN_EMOJI_DEFAULT }, v;
     try { v = localStorage.getItem(FOUNTAIN_STORE_KEY); } catch (e) { v = null; }
-    if (v && v.charAt(0) === "{") { try { v = JSON.parse(v); out.height = fountainPct(v.height); out.density = fountainPct(v.density); v = v.mode; } catch (e) { v = null; } }
+    if (v && v.charAt(0) === "{") { try { v = JSON.parse(v); out.height = fountainPct(v.height); out.density = fountainPct(v.density);
+      if (v.style === "notes" || v.style === "emoji") out.style = v.style;
+      if (typeof v.emoji === "string") out.emoji = v.emoji.slice(0, 64);
+      v = v.mode; } catch (e) { v = null; } }
     out.mode = v === "press" || v === "hits" ? v : "off";
     return out;
   })();
   var fountainMode = fountainSaved.mode;
   var fountainHeight = fountainSaved.height;    // percent, 25-200
   var fountainDensity = fountainSaved.density;  // percent, 25-200
+  var fountainStyle = fountainSaved.style;      // "sparks" | "notes" | "emoji"
+  var fountainEmoji = fountainSaved.emoji;      // text of the Emoji box
+  var fountainGlyphs = parseFountainEmoji(fountainEmoji);
+  var fountainSprites = new Map();              // stamp cache: glyph | accent | dpr -> offscreen canvas
+
+  // Split the Emoji box into grapheme clusters (so ZWJ / skin-tone / flag sequences stay whole), drop spaces.
+  function parseFountainEmoji(text) {
+    var str = String(text || ""), list;
+    if (typeof Intl !== "undefined" && Intl.Segmenter) list = Array.from(new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(str), function (x) { return x.segment; });
+    else list = Array.from(str);
+    list = list.filter(function (g) { return !/^\s*$/.test(g); });
+    return list.length ? list : ["🎵", "✨", "🔥", "💖"];
+  }
 
   function fountainPct(v) {
     v = Math.round(+v / 5) * 5;
@@ -6374,7 +6394,7 @@
   }
 
   function saveFountain() {
-    try { localStorage.setItem(FOUNTAIN_STORE_KEY, JSON.stringify({ mode: fountainMode, height: fountainHeight, density: fountainDensity })); } catch (e) {}
+    try { localStorage.setItem(FOUNTAIN_STORE_KEY, JSON.stringify({ mode: fountainMode, height: fountainHeight, density: fountainDensity, style: fountainStyle, emoji: fountainEmoji })); } catch (e) {}
   }
   var fountainParts = [];
   var fountainRaf = 0;
@@ -6401,8 +6421,39 @@
       var el = document.getElementById("play-fountain-" + k);
       if (el) el.addEventListener("input", function () { setFountainSlider(k, el.value, true); });
     });
+    Array.prototype.forEach.call(document.querySelectorAll('#play-fountain-style input[name="play-fountain-style"]'), function (r) {
+      r.addEventListener("change", function () { if (r.checked) setFountainStyle(r.value, true); });
+    });
+    var emojiEl = document.getElementById("play-fountain-emoji");
+    if (emojiEl) emojiEl.addEventListener("input", function () { setFountainEmoji(emojiEl.value, true); });
     setFountainMode(fountainMode, false);
     syncFountainSliders();
+    syncFountainStyle();
+  }
+
+  function setFountainStyle(style, save) {
+    fountainStyle = style === "notes" || style === "emoji" ? style : "sparks";
+    if (save) saveFountain();
+    syncFountainStyle();
+    return fountainStyle;
+  }
+
+  function setFountainEmoji(text, save) {
+    fountainEmoji = String(text == null ? "" : text).slice(0, 64);
+    fountainGlyphs = parseFountainEmoji(fountainEmoji);
+    if (save) saveFountain();
+    var el = document.getElementById("play-fountain-emoji");
+    if (el && el.value !== fountainEmoji) el.value = fountainEmoji;
+    return fountainEmoji;
+  }
+
+  function syncFountainStyle() {
+    Array.prototype.forEach.call(document.querySelectorAll('#play-fountain-style input[name="play-fountain-style"]'), function (r) {
+      r.checked = r.value === fountainStyle;
+    });
+    var row = document.getElementById("play-fountain-emoji-row"), el = document.getElementById("play-fountain-emoji");
+    if (row) row.hidden = fountainStyle !== "emoji";
+    if (el && el.value !== fountainEmoji) el.value = fountainEmoji;
   }
 
   function setFountainSlider(k, v, save) {
@@ -6458,7 +6509,9 @@
     if (fountainMode === "off" || !document.body.classList.contains("mode-play")) return;
     if (fountainMode === "hits" && !fountainSongHit(note)) return;
     fountainHeld[note] = 0;
-    spawnFountain(note, Math.max(3, Math.round(11 * fountainDensity / 100)));
+    var burst = Math.max(3, Math.round(11 * fountainDensity / 100));
+    if (fountainStyle !== "sparks") burst = Math.max(2, Math.round(burst * 0.55)); // bigger glyphs: fewer of them
+    spawnFountain(note, burst);
     fountainStart();
   }
 
@@ -6485,6 +6538,14 @@
       side = (Math.random() - 0.5) * 2;
       fountainParts.push({ x: o.x + side * 2, y: o.y - 1, vx: side * (18 + Math.random() * 40), vy: -up,
         r: 1.8 + Math.random() * 1.8, age: 0, life: (0.55 + Math.random() * 0.15) * (0.85 + 0.15 * fountainHeight / 100), white: Math.random() < 0.35 });
+      if (fountainStyle !== "sparks") {
+        var glyphs = fountainStyle === "notes" ? FOUNTAIN_NOTES : fountainGlyphs, last = fountainParts[fountainParts.length - 1];
+        last.glyph = glyphs[Math.floor(Math.random() * glyphs.length)];
+        last.style = fountainStyle;
+        last.size = 19 + Math.random() * 6;
+        last.rot = (Math.random() - 0.5) * 0.6;
+        last.vrot = (Math.random() - 0.5) * 3;
+      }
     }
     var cap = Math.round(FOUNTAIN_MAX * Math.max(1, fountainDensity / 100));
     if (fountainParts.length > cap) fountainParts.splice(0, fountainParts.length - cap);
@@ -6495,10 +6556,39 @@
     var notes = Object.keys(fountainHeld), i, acc, note;
     for (i = 0; i < notes.length; i++) {
       note = notes[i];
-      acc = fountainHeld[note] + dt * FOUNTAIN_RATE * fountainDensity / 100;
+      acc = fountainHeld[note] + dt * FOUNTAIN_RATE * (fountainStyle === "sparks" ? 1 : 0.55) * fountainDensity / 100;
       while (acc >= 1) { acc -= 1; spawnFountain(+note, 1); }
       if (fountainHeld.hasOwnProperty(note)) fountainHeld[note] = acc;
     }
+  }
+
+  var FOUNTAIN_GLYPH_PX = 24; // logical size a glyph stamp is drawn at before per-particle scaling
+
+  // Offscreen stamp of one glyph (cached, max 64): notes in the theme accent with a soft dark halo, emoji in color.
+  function fountainSprite(glyph, style, accent, dpr) {
+    var key = style + "|" + glyph + "|" + (style === "notes" ? accent : "") + "|" + dpr, hit = fountainSprites.get(key);
+    if (hit) return hit;
+    var pad = 6, side = Math.ceil((FOUNTAIN_GLYPH_PX + pad * 2) * dpr), c = document.createElement("canvas");
+    c.width = side; c.height = side;
+    var g = c.getContext("2d");
+    g.scale(dpr, dpr);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    var mid = side / dpr / 2;
+    if (style === "notes") {
+      g.font = FOUNTAIN_GLYPH_PX + 'px "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif';
+      g.shadowColor = "rgba(0, 0, 0, 0.7)";
+      g.shadowBlur = 4;
+      g.fillStyle = accent;
+      g.fillText(glyph, mid, mid);
+      g.fillText(glyph, mid, mid);
+    } else {
+      g.font = FOUNTAIN_GLYPH_PX + 'px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+      g.fillText(glyph, mid, mid);
+    }
+    if (fountainSprites.size >= 64) fountainSprites.delete(fountainSprites.keys().next().value);
+    fountainSprites.set(key, c);
+    return c;
   }
 
   function fountainFrame(now) {
@@ -6527,6 +6617,18 @@
       q.y += q.vy * dt;
       keep.push(q);
       k = 1 - q.age / q.life;
+      if (q.glyph) {
+        q.rot += q.vrot * dt;
+        var sp = fountainSprite(q.glyph, q.style, base, dpr);
+        var grow = Math.min(1, q.age / 0.12), sc = (0.5 + 0.5 * grow) * (0.8 + 0.2 * k) * q.size / FOUNTAIN_GLYPH_PX;
+        g.globalAlpha = Math.min(1, k * 1.6);
+        g.save();
+        g.translate(q.x, q.y);
+        g.rotate(q.rot);
+        g.drawImage(sp, -sp.width / dpr / 2 * sc, -sp.height / dpr / 2 * sc, sp.width / dpr * sc, sp.height / dpr * sc);
+        g.restore();
+        continue;
+      }
       g.globalAlpha = Math.min(1, k * 1.4);
       g.fillStyle = q.white ? core : base;
       g.shadowColor = base;
@@ -6550,7 +6652,10 @@
       heldCount: function () { return Object.keys(fountainHeld).length; },
       origin: function () { return fountainOrigin; },
       height: function () { return fountainHeight; },
-      density: function () { return fountainDensity; }
+      density: function () { return fountainDensity; },
+      style: function () { return fountainStyle; },
+      emoji: function () { return fountainEmoji; },
+      glyphs: function () { return (fountainStyle === "notes" ? FOUNTAIN_NOTES : fountainStyle === "emoji" ? fountainGlyphs : []).slice(); }
     },
     event: function (text) { logEvent(text); },
     feed: function (bytes, timeStamp) {

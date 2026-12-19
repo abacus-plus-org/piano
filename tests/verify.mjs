@@ -6208,11 +6208,49 @@ try {
     const hitReleased = await f();
     await pause(1000);
     const hitFaded = await f();
+    // Style: Sparks | Notes | Emoji under the Key Fountain pills, with the emoji box only for Emoji.
+    const sty = () => q.evaluate(() => {
+      const st = document.getElementById("play-fountain-style"), labs = [...st.querySelectorAll("label")], lr = labs.map((l) => l.getBoundingClientRect());
+      const row = document.getElementById("play-fountain-emoji-row"), F = window.__pfTest.fountain;
+      return { labels: labs.map((l) => l.textContent.trim()).join("|"), checked: (st.querySelector("input:checked") || {}).value,
+        oneRow: lr.every((r) => Math.abs(r.top - lr[0].top) < 1 && r.left >= 0 && r.right <= 390) && labs.every((l) => l.scrollWidth <= l.clientWidth + 1),
+        between: st.getBoundingClientRect().top >= document.getElementById("play-fountain-mode").getBoundingClientRect().bottom
+          && document.getElementById("play-fountain-height").getBoundingClientRect().top >= (row.hidden ? st : row).getBoundingClientRect().bottom,
+        hidden: row.hidden, val: document.getElementById("play-fountain-emoji").value, style: F.style(), glyphs: F.glyphs().join(" "),
+        dim: getComputedStyle(st).opacity + "|" + (row.hidden ? "-" : getComputedStyle(row).opacity) + "|" + getComputedStyle(document.getElementById("play-fountain-style-label")).opacity };
+    });
+    const pickStyle = async (v) => { await q.evaluate((v) => document.querySelector('#play-fountain-style input[value="' + v + '"]').click(), v); await pause(60); };
+    const typeEmoji = async (t) => { await q.evaluate(() => { const e = document.getElementById("play-fountain-emoji"); e.focus(); e.select(); }); await q.keyboard.press("Backspace"); if (t) await q.keyboard.type(t); await pause(80); };
+    const drawnPx = async () => { await sheet(false); await q.evaluate(() => window.__pfTest.feed([0x90, 64, 100])); await pause(350);
+      const px = await q.evaluate(() => { const d = document.getElementById("play-fountain").getContext("2d").getImageData(0, 0, document.getElementById("play-fountain").width, document.getElementById("play-fountain").height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 30) n++; return n; });
+      await q.evaluate(() => window.__pfTest.feed([0x80, 64, 0])); await pause(1300); await sheet(true, "display"); await openDisplayTab(q, "theme"); return px; };
+    await pick("press");
+    const stDef = await sty();
+    await pick("off");
+    const stOff = await sty();
+    await pick("press");
+    await pickStyle("notes");
+    const stNotes = await sty();
+    const notesPx = await drawnPx();
+    await pickStyle("emoji");
+    const stEmoji = await sty();
+    await typeEmoji("🎹❤️\u200d🔥🌟");
+    const stTyped = await sty();
+    const emojiPx = await drawnPx();
+    await q.reload({ waitUntil: "load" });
+    await q.waitForFunction(() => window.__pfTest && window.__pfTest.fountain);
+    await pause(600);
+    await sheet(true, "display");
+    await openDisplayTab(q, "theme");
+    const stReload = await sty();
+    await typeEmoji("");
+    const stCleared = await sty();
+    const clearedPx = await drawnPx();
     await sheet(true, "display");
     await q.evaluate(() => document.getElementById("play-display-reset-all").click());
     await pause(100);
-    const reset = { mode: (await f()).mode, saved: JSON.parse(await q.evaluate(() => localStorage.getItem("aplus.fountain.v1")) || "null"), sl: await sl() };
-    check("fountain: Display Theme has Effects below Colors with Off | On Press | On Hits on one row (default Off), saved across reload, Reset All back to Off; Height and Density sliders below the pills default 100%, dim but adjustable while Off, persist across reload, Reset All back to 100%, Height 200% rises higher than 50%, Density 200% spawns more than 50%; Off spawns nothing, On Press streams from the key's top center while held (MIDI and touch) and stops on release, switching to Off while held clears it, On Hits only on a correct song note and streams while that note is held",
+    const reset = { mode: (await f()).mode, saved: JSON.parse(await q.evaluate(() => localStorage.getItem("aplus.fountain.v1")) || "null"), sl: await sl(), st: await sty() };
+    check("fountain: Display Theme has Effects below Colors with Off | On Press | On Hits on one row (default Off), saved across reload, Reset All back to Off; Height and Density sliders below the pills default 100%, dim but adjustable while Off, persist across reload, Reset All back to 100%, Height 200% rises higher than 50%, Density 200% spawns more than 50%; Style Sparks | Notes | Emoji (default Sparks) sits between the pills and Height on one row, dims while Off, Emoji reveals the box pre-filled with 🎵✨🔥💖, custom ZWJ emoji parse as whole graphemes and persist across reload, an empty box falls back to the defaults, Notes and Emoji draw above a pressed key, Reset All back to Sparks and the default emojis; Off spawns nothing, On Press streams from the key's top center while held (MIDI and touch) and stops on release, switching to Off while held clears it, On Hits only on a correct song note and streams while that note is held",
       ui.sections === "play-colors,play-effects" && ui.legend === "Effects" && ui.labels === "Off|On Press|On Hits" && ui.checked === "off" && ui.border === "1px" && ui.oneRow
         && off.n === 0 && !off.run && saved && saved.mode === "press" && reloaded === "press"
         && slPress.labels === "Height|Density" && slPress.out === "100%|100%" && slPress.below && slPress.dim === "1|1"
@@ -6225,8 +6263,15 @@ try {
         && offHeld.held === 0 && offHeld.n === 0 && !offHeld.run
         && wrong.n === 0 && hit.n > 0 && hit.o && hit.o.note === want
         && streams(hitHeld) && hitReleased.held === 0 && hitFaded.n === 0 && !hitFaded.run
-        && reset.mode === "off" && reset.saved && reset.saved.mode === "off" && reset.saved.height === 100 && reset.saved.density === 100 && reset.sl.out === "100%|100%",
-      JSON.stringify({ ui, off, saved, reloaded, slPress, slOff, slOffSet, slReload, hi, lo, press, rect, pressHeld, pressReleased, faded, touchHeld, touchReleased, touchFaded, offHeld, want, wrong, hit, hitHeld, hitReleased, hitFaded, reset }));
+        && reset.mode === "off" && reset.saved && reset.saved.mode === "off" && reset.saved.height === 100 && reset.saved.density === 100 && reset.sl.out === "100%|100%" && reset.st.checked === "sparks" && reset.st.hidden && reset.st.val === "🎵✨🔥💖" && reset.saved.style === "sparks" && reset.saved.emoji === "🎵✨🔥💖"
+        && stDef.labels === "Sparks|Notes|Emoji" && stDef.checked === "sparks" && stDef.hidden && stDef.oneRow && stDef.between && stDef.dim === "1|-|1"
+        && stOff.dim === "0.55|-|0.55"
+        && stNotes.checked === "notes" && stNotes.hidden && stNotes.glyphs === "♪ ♫ ♬" && notesPx > 0
+        && stEmoji.checked === "emoji" && !stEmoji.hidden && stEmoji.val === "🎵✨🔥💖" && stEmoji.glyphs === "🎵 ✨ 🔥 💖"
+        && stTyped.glyphs === "🎹 ❤️‍🔥 🌟" && emojiPx > 0
+        && stReload.checked === "emoji" && !stReload.hidden && stReload.val === "🎹❤️\u200d🔥🌟" && stReload.glyphs === "🎹 ❤️‍🔥 🌟"
+        && stCleared.val === "" && stCleared.glyphs === "🎵 ✨ 🔥 💖" && clearedPx > 0,
+      JSON.stringify({ stDef, stOff, stNotes, notesPx, stEmoji, stTyped, emojiPx, stReload, stCleared, clearedPx, ui, off, saved, reloaded, slPress, slOff, slOffSet, slReload, hi, lo, press, rect, pressHeld, pressReleased, faded, touchHeld, touchReleased, touchFaded, offHeld, want, wrong, hit, hitHeld, hitReleased, hitFaded, reset }));
     await q.close();
   }
 

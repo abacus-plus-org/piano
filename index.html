@@ -164,8 +164,8 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797642278">
-  <link rel="preload" href="data/sound.json?v=1797642278" as="fetch">
+  <link rel="stylesheet" href="css/style.css?v=1797643629">
+  <link rel="preload" href="data/sound.json?v=1797643629" as="fetch">
 </head>
 <body class="mode-play">
   <div class="top">
@@ -287,6 +287,15 @@
               <label><input type="radio" name="play-fountain" value="off" checked> Off</label>
               <label><input type="radio" name="play-fountain" value="press"> On Press</label>
               <label><input type="radio" name="play-fountain" value="hits"> On Hits</label>
+            </div>
+            <div class="play-prop-label" id="play-fountain-style-label">Style</div>
+            <div class="play-keys-modes" id="play-fountain-style" role="radiogroup" aria-labelledby="play-fountain-style-label">
+              <label><input type="radio" name="play-fountain-style" value="sparks" checked> Sparks</label>
+              <label><input type="radio" name="play-fountain-style" value="notes"> Notes</label>
+              <label><input type="radio" name="play-fountain-style" value="emoji"> Emoji</label>
+            </div>
+            <div class="play-fountain-emoji-row" id="play-fountain-emoji-row" hidden>
+              <input id="play-fountain-emoji" type="text" value="🎵✨🔥💖" aria-label="Fountain emojis" maxlength="64" autocomplete="off" spellcheck="false">
             </div>
             <div class="play-prop-row play-color-row play-fountain-row">
               <label for="play-fountain-height" class="play-prop-label">Height</label>
@@ -473,12 +482,12 @@
 
   <script>
   /* Start loading shared sound data (voices, beats, drums) before app.js runs. */
-  window.__apSound = fetch("data/sound.json?v=1797642278").then(function (r) {
+  window.__apSound = fetch("data/sound.json?v=1797643629").then(function (r) {
     if (!r.ok) throw new Error("sound.json " + r.status);
     return r.json();
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797642278" defer></script>
+  <script src="js/app.js?v=1797643629" defer></script>
 </body>
 </html>

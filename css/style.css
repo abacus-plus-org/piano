@@ -1972,8 +1972,28 @@ html[data-pill-fill="tinted"] .play-keys-modes label:active {
 #play-effects .play-prop-label { margin-top: 2px; }
 #play-fountain-mode { flex-wrap: nowrap; margin-top: 4px; }
 #play-panel-display #play-fountain-mode label { flex: 1 1 0; }
+/* Style: Sparks | Notes | Emoji, with the custom emoji box shown only for Emoji. */
+#play-fountain-style, #play-fountain-emoji-row { margin-top: 4px; }
+#play-fountain-style { flex-wrap: nowrap; }
+#play-panel-display #play-fountain-style label { flex: 1 1 0; }
+#play-fountain-emoji-row[hidden] { display: none; }
+#play-fountain-emoji {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font-size: 1rem;
+}
+#play-fountain-emoji:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Height and Density sliders: dimmed (still adjustable) while Key Fountain is Off. */
-#play-effects.fountain-off .play-fountain-row { opacity: 0.55; }
+/* Style, the emoji box, Height and Density: dimmed (still adjustable) while Key Fountain is Off. */
+#play-effects.fountain-off .play-fountain-row, #play-effects.fountain-off #play-fountain-style-label,
+#play-effects.fountain-off #play-fountain-style, #play-effects.fountain-off #play-fountain-emoji-row { opacity: 0.55; }
 #play-effects.fountain-off .play-fountain-row input[type="range"] { accent-color: var(--text-dim); }
 #play-fountain { display: none; }
 body.mode-play #play-fountain { display: block; position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
