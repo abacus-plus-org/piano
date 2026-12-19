@@ -303,6 +303,11 @@
               <output id="play-fountain-height-out" for="play-fountain-height">100%</output>
             </div>
             <div class="play-prop-row play-color-row play-fountain-row">
+              <label for="play-fountain-spread" class="play-prop-label">Spread</label>
+              <input type="range" id="play-fountain-spread" min="0" max="200" step="5" value="100" aria-valuetext="100%">
+              <output id="play-fountain-spread-out" for="play-fountain-spread">100%</output>
+            </div>
+            <div class="play-prop-row play-color-row play-fountain-row">
               <label for="play-fountain-density" class="play-prop-label">Density</label>
               <input type="range" id="play-fountain-density" min="25" max="200" step="5" value="100" aria-valuetext="100%">
               <output id="play-fountain-density-out" for="play-fountain-density">100%</output>
@@ -488,6 +493,6 @@
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797650582" defer></script>
+  <script src="js/app.js?v=1797651953" defer></script>
 </body>
 </html>

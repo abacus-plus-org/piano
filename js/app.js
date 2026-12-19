@@ -6197,6 +6197,7 @@
   function resetDisplayAll() {
     setFountainMode("off", false);
     setFountainSlider("height", 100, false);
+    setFountainSlider("spread", 100, false);
     setFountainSlider("density", 100, false);
     setFountainStyle("sparks", false);
     setFountainEmoji(FOUNTAIN_EMOJI_DEFAULT, false);
@@ -6419,11 +6420,11 @@
   var FOUNTAIN_FLOOR = 0.03;        // a decaying tone or sample quieter than this no longer streams
   var FOUNTAIN_EMOJI_DEFAULT = "🎵✨🔥💖";
   var FOUNTAIN_NOTES = ["♪", "♫", "♬"];
-  // Stored as JSON {mode, height, density, style, emoji}; older saves are the plain mode string "off" | "press" | "hits".
+  // Stored as JSON {mode, height, spread, density, style, emoji}; older saves are the plain mode string "off" | "press" | "hits".
   var fountainSaved = (function () {
-    var out = { mode: "off", height: 100, density: 100, style: "sparks", emoji: FOUNTAIN_EMOJI_DEFAULT }, v;
+    var out = { mode: "off", height: 100, spread: 100, density: 100, style: "sparks", emoji: FOUNTAIN_EMOJI_DEFAULT }, v;
     try { v = localStorage.getItem(FOUNTAIN_STORE_KEY); } catch (e) { v = null; }
-    if (v && v.charAt(0) === "{") { try { v = JSON.parse(v); out.height = fountainPct(v.height); out.density = fountainPct(v.density);
+    if (v && v.charAt(0) === "{") { try { v = JSON.parse(v); out.height = fountainPct(v.height); out.spread = fountainPct(v.spread, 0); out.density = fountainPct(v.density);
       if (v.style === "notes" || v.style === "emoji") out.style = v.style;
       if (typeof v.emoji === "string") out.emoji = v.emoji.slice(0, 64);
       v = v.mode; } catch (e) { v = null; } }
@@ -6432,6 +6433,7 @@
   })();
   var fountainMode = fountainSaved.mode;
   var fountainHeight = fountainSaved.height;    // percent, 25-200
+  var fountainSpread = fountainSaved.spread;    // percent, 0-200 (0 = straight up the key lane)
   var fountainDensity = fountainSaved.density;  // percent, 25-200
   var fountainStyle = fountainSaved.style;      // "sparks" | "notes" | "emoji"
   var fountainEmoji = fountainSaved.emoji;      // text of the Emoji box
@@ -6447,13 +6449,13 @@
     return list.length ? list : ["🎵", "✨", "🔥", "💖"];
   }
 
-  function fountainPct(v) {
+  function fountainPct(v, min) {
     v = Math.round(+v / 5) * 5;
-    return isFinite(v) ? Math.max(25, Math.min(200, v)) : 100;
+    return isFinite(v) ? Math.max(min == null ? 25 : min, Math.min(200, v)) : 100;
   }
 
   function saveFountain() {
-    try { localStorage.setItem(FOUNTAIN_STORE_KEY, JSON.stringify({ mode: fountainMode, height: fountainHeight, density: fountainDensity, style: fountainStyle, emoji: fountainEmoji })); } catch (e) {}
+    try { localStorage.setItem(FOUNTAIN_STORE_KEY, JSON.stringify({ mode: fountainMode, height: fountainHeight, spread: fountainSpread, density: fountainDensity, style: fountainStyle, emoji: fountainEmoji })); } catch (e) {}
   }
   var fountainParts = [];
   var fountainRaf = 0;
@@ -6476,7 +6478,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('#play-fountain-mode input[name="play-fountain"]'), function (r) {
       r.addEventListener("change", function () { if (r.checked) setFountainMode(r.value, true); });
     });
-    ["height", "density"].forEach(function (k) {
+    ["height", "spread", "density"].forEach(function (k) {
       var el = document.getElementById("play-fountain-" + k);
       if (el) el.addEventListener("input", function () { setFountainSlider(k, el.value, true); });
     });
@@ -6516,15 +6518,15 @@
   }
 
   function setFountainSlider(k, v, save) {
-    v = fountainPct(v);
-    if (k === "height") fountainHeight = v; else fountainDensity = v;
+    v = fountainPct(v, k === "spread" ? 0 : 25);
+    if (k === "height") fountainHeight = v; else if (k === "spread") fountainSpread = v; else fountainDensity = v;
     if (save) saveFountain();
     syncFountainSliders();
     return v;
   }
 
   function syncFountainSliders() {
-    [["height", fountainHeight], ["density", fountainDensity]].forEach(function (kv) {
+    [["height", fountainHeight], ["spread", fountainSpread], ["density", fountainDensity]].forEach(function (kv) {
       var el = document.getElementById("play-fountain-" + kv[0]), out = document.getElementById("play-fountain-" + kv[0] + "-out");
       if (el) { el.value = kv[1]; el.setAttribute("aria-valuetext", kv[1] + "%"); }
       if (out) out.textContent = kv[1] + "%";
@@ -6601,10 +6603,11 @@
     fountainOrigin = { note: note, x: o.x, y: o.y };
     var i, up, side, h = fountainHeld[note];
     var hScale = (fountainHeight / 100) * fountainVelHeightScale(h && h.vel); // Height slider x this press's velocity
+    var wScale = fountainSpread / 100; // Spread slider: 0 = straight up, 1 = as before, 2 = twice as wide
     for (i = 0; i < n; i++) {
       up = (120 + Math.random() * 320) * Math.sqrt(hScale); // px/s upward: peaks about 70-150px above the key at 100% Height (peak scales with Height)
       side = (Math.random() - 0.5) * 2;
-      fountainParts.push({ x: o.x + side * 2, y: o.y - 1, vx: side * (18 + Math.random() * 40), vy: -up,
+      fountainParts.push({ x: o.x + side * 2 * wScale, y: o.y - 1, vx: side * (18 + Math.random() * 40) * wScale, vy: -up,
         r: 1.8 + Math.random() * 1.8, age: 0, life: (0.55 + Math.random() * 0.15) * (0.85 + 0.15 * hScale), white: Math.random() < 0.35 });
       if (fountainStyle !== "sparks") {
         var glyphs = fountainStyle === "notes" ? FOUNTAIN_NOTES : fountainGlyphs, last = fountainParts[fountainParts.length - 1];
@@ -6757,7 +6760,8 @@
       origin: function () { return fountainOrigin; },
       height: function () { return fountainHeight; },
       velScale: function (vel) { return fountainVelHeightScale(vel); },
-      parts: function () { return fountainParts.map(function (q) { return { x: q.x, y: q.y, vy: q.vy }; }); },
+      spread: function () { return fountainSpread; },
+      parts: function () { return fountainParts.map(function (q) { return { x: q.x, y: q.y, vx: q.vx, vy: q.vy }; }); },
       density: function () { return fountainDensity; },
       style: function () { return fountainStyle; },
       emoji: function () { return fountainEmoji; },

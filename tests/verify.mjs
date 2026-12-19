@@ -6407,6 +6407,59 @@ try {
       await q.close();
     }
 
+    // Key Fountain Spread slider: Height, Spread, Density order; 0% straight up, 200% twice as wide as 100%; persists; Reset All -> 100%.
+    {
+      const q = await browser.newPage();
+      const errs = [];
+      q.on("pageerror", (e) => errs.push(String(e)));
+      q.on("console", (m) => { if (m.type() === "error" && !ignoreConsoleError(m.text())) errs.push(m.text()); });
+      await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      await q.goto(URL, { waitUntil: "load" });
+      await q.evaluate(() => { localStorage.removeItem("aplus.fountain.v1"); });
+      await q.reload({ waitUntil: "load" });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.fountain);
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      await pause(700);
+      const openDisplay = async () => { await q.evaluate(() => { window.__pfTest.play.setSheet(true); window.__pfTest.play.sheetTab("display"); }); await pause(300); };
+      await openDisplay();
+      const lay = await q.evaluate(() => {
+        const col = (id) => { const el = document.getElementById(id), row = el.closest(".play-prop-row"); return [row.querySelector("label").getBoundingClientRect().x, el.getBoundingClientRect().x, row.querySelector("output").getBoundingClientRect().x].map((v) => Math.round(v)); };
+        return { order: [...document.querySelectorAll("#play-effects .play-prop-row label")].map((l) => l.textContent.trim()), hue: col("play-hue"), spread: col("play-fountain-spread"),
+          min: document.getElementById("play-fountain-spread").min, max: document.getElementById("play-fountain-spread").max, step: document.getElementById("play-fountain-spread").step,
+          overflow: document.documentElement.scrollWidth > 390 };
+      });
+      await q.evaluate(() => document.querySelector('#play-fountain-mode input[value="press"]').click());
+      const burst = {};
+      for (const v of [0, 100, 200]) {
+        await q.evaluate((v) => { const el = document.getElementById("play-fountain-spread"); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }, v);
+        await q.evaluate(() => window.__pfTest.play.setSheet(false));
+        await pause(300);
+        let sum = 0, n = 0, zero = true, center = true;
+        for (let k = 0; k < 6; k++) {
+          const r = await q.evaluate(() => { window.__pfTest.feed([0x90, 60, 80]); const F = window.__pfTest.fountain, o = F.origin(), ps = F.parts();
+            return { s: ps.reduce((a, p) => a + Math.abs(p.vx), 0), n: ps.length, zero: ps.every((p) => p.vx === 0), center: ps.every((p) => p.x === o.x) }; });
+          sum += r.s; n += r.n; zero = zero && r.zero; center = center && r.center;
+          await q.evaluate(() => window.__pfTest.feed([0x80, 60, 0]));
+          await pause(1500);
+        }
+        burst[v] = { mean: +(sum / n).toFixed(2), zero, center };
+        await openDisplay();
+      }
+      await q.evaluate(() => { const el = document.getElementById("play-fountain-spread"); el.value = 150; el.dispatchEvent(new Event("input", { bubbles: true })); });
+      await q.reload({ waitUntil: "load" });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.fountain);
+      await pause(600);
+      const reloaded = await q.evaluate(() => window.__pfTest.fountain.spread());
+      await openDisplay();
+      await q.evaluate(() => document.getElementById("play-display-reset-all").click());
+      const reset = await q.evaluate(() => [window.__pfTest.fountain.spread(), document.getElementById("play-fountain-spread").value]);
+      const ratio = burst[100].mean ? burst[200].mean / burst[100].mean : 0;
+      const ok = lay.order.join(",") === "Height,Spread,Density" && lay.hue.join() === lay.spread.join() && lay.min === "0" && lay.max === "200" && lay.step === "5" && !lay.overflow
+        && burst[0].zero && burst[0].center && ratio > 1.6 && ratio < 2.4 && reloaded === 150 && reset.join() === "100,100" && errs.length === 0;
+      check("fountain spread: sliders read Height, Spread, Density aligned with Hue (0-200 step 5); Spread 0% spawns every spark with vx 0 at the key center, 200% mean |vx| is ~2x 100%; 150% survives reload; Reset All returns 100%",
+        ok, JSON.stringify({ lay, burst, ratio: +ratio.toFixed(2), reloaded, reset, errs }));
+      await q.close();
+    }
   // Songs catalog (files only).
   runSongsChecks(check, import.meta.url);
 
