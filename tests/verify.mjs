@@ -6299,6 +6299,66 @@ try {
     await q.close();
   }
 
+    // Key Fountain sustain matching: pedal-sustained keys keep streaming; the stream follows the selected sound's decay.
+    {
+      const q = await browser.newPage();
+      const errs = [];
+      q.on("pageerror", (e) => errs.push(String(e)));
+      q.on("console", (m) => { if (m.type() === "error" && !ignoreConsoleError(m.text())) errs.push(m.text()); });
+      await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+      await q.goto(URL, { waitUntil: "load" });
+      await q.evaluate(() => { localStorage.removeItem("aplus.fountain.v1"); localStorage.removeItem("aplus.sound.v1"); });
+      await q.reload({ waitUntil: "load" });
+      await q.waitForFunction(() => window.__pfTest && window.__pfTest.fountain && window.__pfTest.sound);
+      await q.evaluate(() => window.__pfTest.sound.ready());
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      await pause(500);
+      const feed = (b) => q.evaluate((b) => window.__pfTest.feed(b), b);
+      const held = () => q.evaluate(() => window.__pfTest.fountain.heldCount());
+      const parts = () => q.evaluate(() => window.__pfTest.fountain.activeCount());
+      const voice = (v) => q.evaluate((v) => { const el = document.querySelector('#play-voice input[value="' + v + '"]'); el.click(); return window.__pfTest.sound.voice(); }, v);
+      await q.evaluate(() => window.__pfTest.fountain && document.querySelector('#play-fountain-mode input[value="press"]').click());
+      await pause(60);
+      const mode = await q.evaluate(() => window.__pfTest.fountain.mode());
+      // a. pedal
+      await voice("organ");
+      await feed([0xB0, 64, 127]); await feed([0x90, 60, 100]); await pause(150);
+      await feed([0x80, 60, 0]); await pause(400);
+      const pedal = { heldAfterOff: await held(), parts: await parts(), sustained: await q.evaluate(() => window.__pfTest.getState().sustained) };
+      await feed([0xB0, 64, 0]); await pause(60);
+      pedal.heldAfterPedalUp = await held();
+      await pause(900);
+      pedal.faded = await parts();
+      // b. decaying tone: Soft Piano held
+      await voice("soft-piano");
+      const lvl = await q.evaluate(() => [0.5, 2, 3, 3.5, 7.5].map((t) => Math.round(window.__pfTest.fountain.level(60, t) * 1000) / 1000));
+      await feed([0x90, 62, 100]);
+      const piano = [];
+      for (const t of [500, 1500, 2500, 3200, 3600, 4500]) { await pause(t - (piano.length ? piano[piano.length - 1].t : 0)); piano.push({ t, held: await held(), n: await parts() }); }
+      await feed([0x80, 62, 0]); await pause(800);
+      // c. organ held past the same time
+      await voice("organ");
+      await feed([0x90, 64, 100]); await pause(4500);
+      const organ = { held: await held(), n: await parts() };
+      await feed([0x80, 64, 0]); await pause(60);
+      organ.heldAfterUp = await held();
+      await pause(900);
+      // d. short sample 0.25 s
+      const sv = await q.evaluate(async () => { const sr = 22050, b = new Float32Array(Math.round(0.25 * sr)); for (let i = 0; i < b.length; i++) b[i] = 0.5 * Math.sin(2 * Math.PI * 261.63 * i / sr); await window.__pfTest.sound.sample.loadPcm([b], sr); return { voice: window.__pfTest.sound.voice(), st: window.__pfTest.sound.sample.state() }; });
+      const sampleRun = async (n) => { await feed([0x90, n, 100]); const out = []; for (const t of [60, 150, 300, 450]) { await pause(t - (out.length ? out[out.length - 1].t : 0)); out.push({ t, held: await held() }); } await feed([0x80, n, 0]); await pause(800); return out; };
+      const s60 = await sampleRun(60);
+      const s72 = await sampleRun(72);
+      const rate72 = await q.evaluate(() => window.__pfTest.sound.sample.playbackRate(72));
+      await q.evaluate(async () => { await window.__pfTest.sound.sample.clear(); });
+      const ok = mode === "press" && pedal.heldAfterOff === 1 && pedal.parts > 0 && pedal.heldAfterPedalUp === 0 && pedal.faded === 0
+        && piano.find((x) => x.t === 2500).held === 1 && piano.find((x) => x.t === 3600).held === 0
+        && organ.held === 1 && organ.n > 0 && organ.heldAfterUp === 0
+        && sv.voice === "sample" && s60[0].held === 1 && s60[3].held === 0 && s72[1].held === 0;
+      check("fountain sustain: pedal down keeps a released MIDI key streaming (held 1) until the pedal lifts (held 0); Soft Piano held tapers and stops once its envelope falls below 0.03 (~3.3 s) while Organ held keeps streaming past 4.5 s until release; a 0.25 s sample stops streaming when it finishes, sooner an octave up (playbackRate 2)",
+        ok, JSON.stringify({ mode, pedal, lvl, piano, organ, sv, s60, s72, rate72, errs }));
+      await q.close();
+    }
+
   // Songs catalog (files only).
   runSongsChecks(check, import.meta.url);
 

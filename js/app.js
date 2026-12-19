@@ -2048,7 +2048,7 @@
     }
     setKeyVisual(note);
     updateReadout();
-    if (!state.held[note]) fountainRelease(note);
+    if (!state.held[note] && !state.sustained[note]) fountainRelease(note); // pedal keeps it streaming, like the sound
     if (!state.held[note] && !state.sustained[note]) soundNoteOff(note);
   }
 
@@ -2056,7 +2056,7 @@
     state.sustainOn = on;
     if (!on) {
       Object.keys(state.sustained).forEach(function (n) {
-        if (!state.held[n]) soundNoteOff(parseInt(n, 10));
+        if (!state.held[n]) { soundNoteOff(parseInt(n, 10)); fountainRelease(parseInt(n, 10)); }
       });
       state.sustained = {};
     }
@@ -6411,7 +6411,8 @@
   var FOUNTAIN_STORE_KEY = "aplus.fountain.v1";
   var FOUNTAIN_MAX = 280;
   var FOUNTAIN_RATE = 32;           // sparks per second streamed while a key stays held
-  var fountainHeld = {};           // note -> spawn accumulator, for keys still held down
+  var fountainHeld = {};           // note -> { acc: spawn accumulator, at: press time (ms) }, for keys still held or pedal-sustained
+  var FOUNTAIN_FLOOR = 0.03;        // a decaying tone or sample quieter than this no longer streams
   var FOUNTAIN_EMOJI_DEFAULT = "🎵✨🔥💖";
   var FOUNTAIN_NOTES = ["♪", "♫", "♬"];
   // Stored as JSON {mode, height, density, style, emoji}; older saves are the plain mode string "off" | "press" | "hits".
@@ -6562,7 +6563,7 @@
   function fountainNoteOn(note) {
     if (fountainMode === "off" || !document.body.classList.contains("mode-play")) return;
     if (fountainMode === "hits" && !fountainSongHit(note)) return;
-    fountainHeld[note] = 0;
+    fountainHeld[note] = { acc: 0, at: performance.now() };
     var burst = Math.max(3, Math.round(11 * fountainDensity / 100));
     if (fountainStyle !== "sparks") burst = Math.max(2, Math.round(burst * 0.55)); // bigger glyphs: fewer of them
     spawnFountain(note, burst);
@@ -6605,14 +6606,45 @@
     if (fountainParts.length > cap) fountainParts.splice(0, fountainParts.length - cap);
   }
 
-  // While a key stays held, stream sparks from its current top center at FOUNTAIN_RATE per second.
-  function fountainStream(dt) {
-    var notes = Object.keys(fountainHeld), i, acc, note;
+  // How loud the selected sound still is age seconds after a note starts, 0..1 (1 = keeps sounding).
+  // Follows the selected tone or sample even while sound is off, so the fountain matches the chosen sound.
+  function fountainLevel(note, age) {
+    var pcm = sampleState.pcm, def, pts, env, i, t0, l0, t1, l1, dur, tail;
+    if (audio.voice === SAMPLE_VOICE_ID && pcm && pcm.channels && pcm.channels.length && pcm.channels[0].length) {
+      // Samples play once; higher notes play faster and finish sooner.
+      dur = (pcm.duration || pcm.channels[0].length / pcm.sampleRate) / samplePlaybackRate(note);
+      tail = Math.min(0.08, dur / 4);
+      return age >= dur ? 0 : age > dur - tail ? (dur - age) / tail : 1;
+    }
+    def = voicePreset(audio.voice); // Sample selected but none loaded plays the default tone
+    if (!def || def.sustain) return 1;
+    env = def.env || {};
+    pts = env.points || [];
+    if (age <= (env.attack || 0) || !pts.length) return 1;
+    // Same envelope as startVoiceOn: exponential ramps through [level, time] points, level 0 meaning silence.
+    t0 = env.attack || 0;
+    l0 = 1;
+    for (i = 0; i < pts.length; i++) {
+      t1 = pts[i][1];
+      l1 = pts[i][0] === 0 ? 0.0001 : Math.max(0.0001, pts[i][0]);
+      if (age < t1) return t1 > t0 ? l0 * Math.pow(l1 / l0, (age - t0) / (t1 - t0)) : l1;
+      t0 = t1;
+      l0 = l1;
+    }
+    return 0;
+  }
+
+  // While a key stays held (or pedal-sustained), stream sparks from its current top center at FOUNTAIN_RATE per second,
+  // thinning out as the selected tone decays or sample plays out, and stopping once that sound has faded.
+  function fountainStream(dt, now) {
+    var notes = Object.keys(fountainHeld), i, h, note, level;
     for (i = 0; i < notes.length; i++) {
       note = notes[i];
-      acc = fountainHeld[note] + dt * FOUNTAIN_RATE * (fountainStyle === "sparks" ? 1 : 0.55) * fountainDensity / 100;
-      while (acc >= 1) { acc -= 1; spawnFountain(+note, 1); }
-      if (fountainHeld.hasOwnProperty(note)) fountainHeld[note] = acc;
+      h = fountainHeld[note];
+      level = fountainLevel(+note, (now - h.at) / 1000);
+      if (level <= FOUNTAIN_FLOOR) { delete fountainHeld[note]; continue; }
+      h.acc += dt * FOUNTAIN_RATE * level * (fountainStyle === "sparks" ? 1 : 0.55) * fountainDensity / 100;
+      while (h.acc >= 1) { h.acc -= 1; spawnFountain(+note, 1); }
     }
   }
 
@@ -6654,7 +6686,7 @@
     var cv = document.getElementById("play-fountain");
     if (!cv) { fountainParts = []; fountainHeld = {}; return; }
     var dt = Math.min(0.05, (now - fountainLast) / 1000);
-    fountainStream(dt);
+    fountainStream(dt, now);
     fountainLast = now;
     var dpr = window.devicePixelRatio || 1;
     var w = Math.round(window.innerWidth * dpr), h = Math.round(window.innerHeight * dpr);
@@ -6708,6 +6740,7 @@
       activeCount: function () { return fountainParts.length; },
       running: function () { return !!fountainRaf; },
       heldCount: function () { return Object.keys(fountainHeld).length; },
+      level: function (note, age) { return fountainLevel(note, age); },
       origin: function () { return fountainOrigin; },
       height: function () { return fountainHeight; },
       density: function () { return fountainDensity; },
