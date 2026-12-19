@@ -5167,8 +5167,7 @@
     var tabs = document.getElementById("mode-switch");
     if (!sound) return;
     if (inPlay && soundPanel) {
-      if (soundPanel.firstChild) soundPanel.insertBefore(sound, soundPanel.firstChild);
-      else soundPanel.appendChild(sound);
+      soundPanel.appendChild(sound);
     } else if (!inPlay && topTools && tabs) {
       topTools.insertBefore(sound, tabs);
     }
