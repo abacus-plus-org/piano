@@ -1681,6 +1681,7 @@ html[data-color]:not([data-color="amber"]) body.mode-play .keyboard.kb-geo .key.
 #play-display-reset-all { margin-top: 8px; }
 /* Display sections: faint hairlines between Range, Dimensions, Colors, Note Highway, and above Reset All. */
 #play-display-keyboard > .play-keys + .play-keys,
+#play-display-theme > .play-keys + .play-keys,
 .play-display-reset-row {
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   padding-top: 6px;
@@ -1965,3 +1966,11 @@ html[data-pill-fill="tinted"] .play-keys label:not(.play-prop-label):active,
 html[data-pill-fill="tinted"] .play-keys-modes label:active {
   background: color-mix(in srgb, var(--accent) 34%, var(--bg-elev));
 }
+
+/* Key Fountain: Off | On Press | On Hits under Display > Theme > Effects. */
+#play-effects { flex-direction: column; align-items: stretch; }
+#play-effects .play-prop-label { margin-top: 2px; }
+#play-fountain-mode { flex-wrap: nowrap; margin-top: 4px; }
+#play-panel-display #play-fountain-mode label { flex: 1 1 0; }
+#play-fountain { display: none; }
+body.mode-play #play-fountain { display: block; position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }

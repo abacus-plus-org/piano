@@ -2016,6 +2016,7 @@
     state.held[note] = entry;
     delete state.sustained[note];
     setKeyVisual(note);
+    if (source !== "glide") fountainNoteOn(note);
     soundNoteOn(note, vel, source);
     // Glide notes sound and light up, but they do not count as taps or MIDI:
     // no Wait-for-me advance, no session high/low or last-note stats.
@@ -6132,6 +6133,7 @@
   }
 
   function resetDisplayAll() {
+    setFountainMode("off", true);
     setPlayKeysPref(playKeysDefault());
     setColor(COLOR_DEFAULT, true);
     setFill("plain", true);
@@ -6269,6 +6271,7 @@
   }
   var displayResetAll = document.getElementById("play-display-reset-all");
   if (displayResetAll) displayResetAll.addEventListener("click", resetDisplayAll);
+  bindFountainUI();
   // Display: Theme | Keyboard | Notes only switch which Display sections show; Reset All stays below all three.
   (function bindDisplayTabs() {
     var row = document.getElementById("play-display-tab-row");
@@ -6340,7 +6343,136 @@
 
   /* ---------- test hook ---------- */
 
+
+  /* ---------- Key Fountain (Display > Theme > Effects): Off | On Press | On Hits ---------- */
+
+  var FOUNTAIN_STORE_KEY = "aplus.fountain.v1";
+  var FOUNTAIN_MAX = 240;
+  var fountainMode = (function () {
+    try { var v = localStorage.getItem(FOUNTAIN_STORE_KEY); return v === "press" || v === "hits" ? v : "off"; } catch (e) { return "off"; }
+  })();
+  var fountainParts = [];
+  var fountainRaf = 0;
+  var fountainLast = 0;
+  var fountainOrigin = null;
+
+  function setFountainMode(mode, save) {
+    fountainMode = mode === "press" || mode === "hits" ? mode : "off";
+    if (save) { try { localStorage.setItem(FOUNTAIN_STORE_KEY, fountainMode); } catch (e) {} }
+    Array.prototype.forEach.call(document.querySelectorAll('#play-fountain-mode input[name="play-fountain"]'), function (r) {
+      r.checked = r.value === fountainMode;
+    });
+    if (fountainMode === "off") fountainClear();
+    return fountainMode;
+  }
+
+  function bindFountainUI() {
+    Array.prototype.forEach.call(document.querySelectorAll('#play-fountain-mode input[name="play-fountain"]'), function (r) {
+      r.addEventListener("change", function () { if (r.checked) setFountainMode(r.value, true); });
+    });
+    setFountainMode(fountainMode, false);
+  }
+
+  function fountainClear() {
+    fountainParts = [];
+    if (fountainRaf) { cancelAnimationFrame(fountainRaf); fountainRaf = 0; }
+    var cv = document.getElementById("play-fountain");
+    if (cv) cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+  }
+
+  // Top-center of the key as drawn: the back edge of a 3D key, else the key element's top.
+  function fountainKeyTop(note) {
+    var sb = play3dActive() && play3d.screenBack && play3d.screenBack[note];
+    if (sb && play3d.canvas) {
+      var c = play3d.canvas.getBoundingClientRect();
+      return { x: c.left + sb.x, y: c.top + sb.clientY };
+    }
+    var el = keyEl(note);
+    if (!el) return null;
+    var r = el.getBoundingClientRect();
+    if (!r.width) return null;
+    return { x: r.left + r.width / 2, y: r.top };
+  }
+
+  // A correct song note: in Wait for me, the same test playKey uses; in Real Time, a note of the
+  // current or just-passed step (within half a beat) that the player has not already hit.
+  function fountainSongHit(note) {
+    if (!play.playing || beatsActive() || !play.midi || !document.body.classList.contains("mode-play")) return false;
+    var s = play.steps[play.step];
+    if (play.wait) return !!(s && s.notes.indexOf(note) >= 0 && !play.hit[note] && s.beat - play.beat <= EARLY_BEATS);
+    var prev = play.steps[play.step - 1];
+    return !!((s && s.notes.indexOf(note) >= 0 && s.beat - play.beat <= 0.5)
+      || (prev && prev.notes.indexOf(note) >= 0 && play.beat - prev.beat <= 0.5));
+  }
+
+  function fountainNoteOn(note) {
+    if (fountainMode === "off" || !document.body.classList.contains("mode-play")) return;
+    if (fountainMode === "hits" && !fountainSongHit(note)) return;
+    spawnFountain(note);
+  }
+
+  function spawnFountain(note) {
+    var o = fountainKeyTop(note);
+    if (!o) return;
+    fountainOrigin = { note: note, x: o.x, y: o.y };
+    var n = 18, i, up, side;
+    for (i = 0; i < n; i++) {
+      up = 120 + Math.random() * 320;          // px/s upward: peaks about 70-150px above the key
+      side = (Math.random() - 0.5) * 2;
+      fountainParts.push({ x: o.x + side * 2, y: o.y - 1, vx: side * (18 + Math.random() * 40), vy: -up,
+        r: 1.8 + Math.random() * 1.8, age: 0, life: 0.55 + Math.random() * 0.15, white: Math.random() < 0.35 });
+    }
+    if (fountainParts.length > FOUNTAIN_MAX) fountainParts.splice(0, fountainParts.length - FOUNTAIN_MAX);
+    if (!fountainRaf) { fountainLast = performance.now(); fountainRaf = requestAnimationFrame(fountainFrame); }
+  }
+
+  function fountainFrame(now) {
+    fountainRaf = 0;
+    var cv = document.getElementById("play-fountain");
+    if (!cv) { fountainParts = []; return; }
+    var dt = Math.min(0.05, (now - fountainLast) / 1000);
+    fountainLast = now;
+    var dpr = window.devicePixelRatio || 1;
+    var w = Math.round(window.innerWidth * dpr), h = Math.round(window.innerHeight * dpr);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    var g = cv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    var accent = cssThemeRgb("--accent");
+    var core = "rgb(" + Math.round(accent.r + (255 - accent.r) * 0.6) + ", " + Math.round(accent.g + (255 - accent.g) * 0.6) + ", " + Math.round(accent.b + (255 - accent.b) * 0.6) + ")";
+    var base = "rgb(" + accent.r + ", " + accent.g + ", " + accent.b + ")";
+    var keep = [], i, q, k;
+    for (i = 0; i < fountainParts.length; i++) {
+      q = fountainParts[i];
+      q.age += dt;
+      if (q.age >= q.life) continue;
+      q.vy += 640 * dt;
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+      keep.push(q);
+      k = 1 - q.age / q.life;
+      g.globalAlpha = Math.min(1, k * 1.4);
+      g.fillStyle = q.white ? core : base;
+      g.shadowColor = base;
+      g.shadowBlur = 6;
+      g.beginPath();
+      g.arc(q.x, q.y, Math.max(0.4, q.r * (0.4 + 0.6 * k)), 0, Math.PI * 2);
+      g.fill();
+    }
+    g.shadowBlur = 0;
+    g.globalAlpha = 1;
+    fountainParts = keep;
+    if (fountainParts.length) fountainRaf = requestAnimationFrame(fountainFrame);
+    else g.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  }
+
   window.__pfTest = {
+    fountain: {
+      mode: function () { return fountainMode; },
+      activeCount: function () { return fountainParts.length; },
+      running: function () { return !!fountainRaf; },
+      origin: function () { return fountainOrigin; }
+    },
     event: function (text) { logEvent(text); },
     feed: function (bytes, timeStamp) {
       var arr = Array.prototype.slice.call(bytes);

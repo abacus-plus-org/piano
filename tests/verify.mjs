@@ -3528,7 +3528,7 @@ try {
     const dt = dispTabs;
     check("play: Display has Theme | Keyboard | Notes underline view tabs, Theme active by default, each tab shows only its sections, and Reset All stays below every tab",
       dt.labels.join("|") === "Theme|Keyboard|Notes" && dt.rowRole === "tablist" && dt.controls === "play-display-theme,play-display-keyboard,play-display-notes"
-        && dt.sections.theme === "play-colors" && dt.sections.keyboard === "play-keys,play-dims" && dt.sections.notes === "play-highway-section"
+        && dt.sections.theme === "play-colors,play-effects" && dt.sections.keyboard === "play-keys,play-dims" && dt.sections.notes === "play-highway-section"
         && dt.theme.selected === "Theme" && dt.theme.theme && !dt.theme.keyboard && !dt.theme.notes && dt.theme.reset
         && dt.keyboard.selected === "Keyboard" && !dt.keyboard.theme && dt.keyboard.keyboard && !dt.keyboard.notes && dt.keyboard.reset
         && dt.notes.selected === "Notes" && !dt.notes.theme && !dt.notes.keyboard && dt.notes.notes && dt.notes.reset
@@ -6075,6 +6075,72 @@ try {
         && key.down === key.rest,
       JSON.stringify({ menu, back, groups, octaves, plus, row, beats, minusOff, play, key }));
     await p.close();
+  }
+
+  // Key Fountain: Display > Theme > Effects, Off | On Press | On Hits (default Off).
+  {
+    const q = await browser.newPage();
+    await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    await q.goto(URL, { waitUntil: "load" });
+    await q.evaluate(() => localStorage.removeItem("aplus.fountain.v1"));
+    await q.reload({ waitUntil: "load" });
+    await q.waitForFunction(() => window.__pfTest && window.__pfTest.play && window.__pfTest.fountain);
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    await pause(700);
+    const f = () => q.evaluate(() => { const F = window.__pfTest.fountain; return { mode: F.mode(), n: F.activeCount(), run: F.running(), o: F.origin() }; });
+    const midi = async (n) => { await q.evaluate((n) => window.__pfTest.feed([0x90, n, 100]), n); await pause(110); await q.evaluate((n) => window.__pfTest.feed([0x80, n, 0]), n); };
+    const pick = async (v) => { await q.evaluate((v) => document.querySelector('#play-fountain-mode input[value="' + v + '"]').click(), v); await pause(60); };
+    const sheet = async (open, tab) => { await q.evaluate((o, t) => { window.__pfTest.play.setSheet(o); if (t) window.__pfTest.play.sheetTab(t); }, open, tab || null); await pause(350); };
+    await sheet(true, "display");
+    await openDisplayTab(q, "theme");
+    const ui = await q.evaluate(() => {
+      const fs = document.getElementById("play-effects");
+      const labels = [...fs.querySelectorAll("#play-fountain-mode label")], lr = labels.map((l) => l.getBoundingClientRect());
+      return { sections: [...document.querySelectorAll("#play-display-theme fieldset")].map((x) => x.id).join(","), legend: fs.querySelector("legend").textContent,
+        labels: labels.map((l) => l.textContent.trim()).join("|"), checked: (fs.querySelector("input:checked") || {}).value, border: getComputedStyle(fs).borderTopWidth,
+        oneRow: lr.every((r) => Math.abs(r.top - lr[0].top) < 1 && r.left >= 0 && r.right <= 390) && labels.every((l) => l.scrollWidth <= l.clientWidth + 1) };
+    });
+    await midi(60);
+    const off = await f();
+    await pick("press");
+    const saved = await q.evaluate(() => localStorage.getItem("aplus.fountain.v1"));
+    await q.reload({ waitUntil: "load" });
+    await q.waitForFunction(() => window.__pfTest && window.__pfTest.fountain);
+    await pause(600);
+    const reloaded = (await f()).mode;
+    await sheet(false);
+    await midi(64);
+    const press = await f();
+    const rect = await q.evaluate(() => { const r = document.querySelector('#keyboard [data-note="64"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top }; });
+    await pause(1000);
+    const faded = await f();
+    await sheet(true, "display");
+    await pick("hits");
+    await sheet(true, "music");
+    await q.evaluate(() => document.getElementById("play-toggle").click());
+    await sheet(false);
+    await q.waitForFunction(() => window.__pfTest.play.state().beat >= -0.01, { timeout: 8000 }).catch(() => {});
+    const want = await q.evaluate(() => window.__pfTest.play.state().next[0]);
+    const wrongNote = [61, 63, 66, 68].find((n) => n !== want);
+    await midi(wrongNote);
+    const wrong = await f();
+    await pause(900);
+    await midi(want);
+    const hit = await f();
+    await pause(1000);
+    await sheet(true, "display");
+    await q.evaluate(() => document.getElementById("play-display-reset-all").click());
+    await pause(100);
+    const reset = { mode: (await f()).mode, saved: await q.evaluate(() => localStorage.getItem("aplus.fountain.v1")) };
+    check("fountain: Display Theme has Effects below Colors with Off | On Press | On Hits on one row (default Off), saved across reload, Reset All back to Off; Off spawns nothing, On Press bursts from the key's top center then stops, On Hits only on a correct song note",
+      ui.sections === "play-colors,play-effects" && ui.legend === "Effects" && ui.labels === "Off|On Press|On Hits" && ui.checked === "off" && ui.border === "1px" && ui.oneRow
+        && off.n === 0 && !off.run && saved === "press" && reloaded === "press"
+        && press.n > 0 && press.run && press.o && Math.abs(press.o.x - rect.x) < 0.5 && Math.abs(press.o.y - rect.y) < 0.5
+        && faded.n === 0 && !faded.run
+        && wrong.n === 0 && hit.n > 0 && hit.o && hit.o.note === want
+        && reset.mode === "off" && reset.saved === "off",
+      JSON.stringify({ ui, off, saved, reloaded, press, rect, faded, want, wrong, hit, reset }));
+    await q.close();
   }
 
   // Songs catalog (files only).
