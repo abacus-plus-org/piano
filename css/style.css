@@ -2151,3 +2151,6 @@ body.mode-play .play-game-over {
 #play-game-again { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 body.mode-play .play-game-hud[hidden], body.mode-play .play-game-over[hidden] { display: none; }
 .play-game-title { margin: 0; font-size: 1.05rem; font-weight: 650; color: var(--text); }
+
+/* MIDI keyboard connection line at the top of Test > Stats (moved from the old Keyboard panel). */
+#panel-stats > .play-midi { margin-bottom: 8px; }

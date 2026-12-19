@@ -164,7 +164,7 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797660726">
+  <link rel="stylesheet" href="css/style.css?v=1797660943">
   <link rel="preload" href="data/sound.json?v=1797645937" as="fetch">
 </head>
 <body class="mode-play">
@@ -222,7 +222,6 @@
             <li><button type="button" id="play-menu-music" data-play-panel="music">Music</button></li>
             <li><button type="button" id="play-menu-display" data-play-panel="display">Display</button></li>
             <li><button type="button" id="play-menu-sound" data-play-panel="sound">Sound</button></li>
-            <li><button type="button" id="play-menu-keyboard" data-play-panel="keyboard">Keyboard</button></li>
             <li><button type="button" id="play-menu-arcade" data-play-panel="arcade">Arcade</button></li>
             <li><button type="button" id="play-menu-test" data-play-panel="test">Test</button></li>
           </ul>
@@ -413,12 +412,6 @@
             <p class="play-sample-status" id="play-sample-status" role="status">No saved samples yet</p>
           </div>
         </div>
-        <div id="play-panel-keyboard" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
-          <div class="play-midi" id="play-midi">
-            <p class="play-midi-msg" id="play-midi-msg" role="status"></p>
-            <button type="button" id="play-midi-connect" hidden aria-label="Connect MIDI keyboard.">Connect</button>
-          </div>
-        </div>
         <div id="play-panel-arcade" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
         <div id="play-game" class="play-game">
           <h2 class="play-game-title">Space Invaders</h2>
@@ -436,6 +429,10 @@
     </div>
     <div id="pane-stage" class="pane-stage">
       <div id="panel-stats" class="pane pane-stats" role="tabpanel" aria-labelledby="tab-stats">
+        <div class="play-midi" id="play-midi">
+          <p class="play-midi-msg" id="play-midi-msg" role="status"></p>
+          <button type="button" id="play-midi-connect" hidden aria-label="Connect MIDI keyboard.">Connect</button>
+        </div>
         <div class="readout">
           <div class="card now-card">
             <div class="label head"><span>Last note</span><span class="ch">ch <span id="last-ch">—</span></span></div>
@@ -519,6 +516,6 @@
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797660726" defer></script>
+  <script src="js/app.js?v=1797660943" defer></script>
 </body>
 </html>

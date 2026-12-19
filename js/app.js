@@ -4509,8 +4509,8 @@
 
   var MODE_STORE_KEY = "aplus.mode.v1";
   var SHEET_TAB_STORE_KEY = "aplus.playsheet.tab.v2";
-  var SHEET_TABS = ["music", "display", "sound", "keyboard", "arcade", "test"];
-  var SHEET_TAB_LABELS = { music: "Music", display: "Display", sound: "Sound", keyboard: "Keyboard", arcade: "Arcade", test: "Test" };
+  var SHEET_TABS = ["music", "display", "sound", "arcade", "test"];
+  var SHEET_TAB_LABELS = { music: "Music", display: "Display", sound: "Sound", arcade: "Arcade", test: "Test" };
   var sheetTab = "menu";
   var LOOKAHEAD_BEATS = 5;   // default beats visible above the keys (Display → Highway)
   var PLAY_KEY_RATIO = 4.5;  // white key visible length / width (real: ~150 / 23.5 mm, front part shown)
