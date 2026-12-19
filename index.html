@@ -164,7 +164,7 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797721057">
+  <link rel="stylesheet" href="css/style.css?v=1797722200">
   <link rel="preload" href="data/sound.json?v=1797645937" as="fetch">
 </head>
 <body class="mode-play">
@@ -412,9 +412,17 @@
           </div>
         </div>
         <div id="play-panel-arcade" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
-        <div class="play-keys view-tabs" id="play-arcade-tabs" role="radiogroup" aria-label="Space Invaders or Name that Note">
-          <label><input type="radio" name="play-arcade" value="invaders" aria-pressed="true" checked> Space Invaders</label>
-          <label><input type="radio" name="play-arcade" value="ntn" aria-pressed="false"> Name that Note</label>
+        <div id="play-arcade-list" class="play-song-list play-arcade-list" role="list" aria-label="Games">
+          <button type="button" class="play-arcade-item" data-arcade-game="invaders">
+            <span class="play-arcade-name">Space Invaders</span>
+            <span class="play-arcade-desc">Baddies drop straight down over your keys. Play the key to shoot them down.</span>
+            <span class="play-arcade-best">Best <output id="play-arcade-best-invaders">0</output></span>
+          </button>
+          <button type="button" class="play-arcade-item" data-arcade-game="ntn">
+            <span class="play-arcade-name">Name that Note</span>
+            <span class="play-arcade-desc">Hear a note and play it on your keyboard.</span>
+            <span class="play-arcade-best">Best <output id="play-arcade-best-ntn">0</output></span>
+          </button>
         </div>
         <div id="play-game" class="play-game arcade-settings">
           <p class="play-game-desc">Baddies drop straight down over your keys. Play the key to shoot them down.</p>
@@ -579,6 +587,6 @@
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797721057" defer></script>
+  <script src="js/app.js?v=1797722200" defer></script>
 </body>
 </html>

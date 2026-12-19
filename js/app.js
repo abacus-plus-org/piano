@@ -5348,6 +5348,7 @@
     if (!opts || opts.history !== false) {
       if (pe.sheet && !pe.sheet.hidden && !play.playing) setPlayHistory("panel");
     }
+    if (id === "arcade") arcadeTab("list");
     if (id === "test" && typeof fitSlots === "function") fitSlots();
     if (id === "music") scrollSelectedSongIntoView();
     if (id === "sound") setSoundTab(soundIsSample() ? "samples" : "tones");
@@ -5397,7 +5398,7 @@
       setPlaySheet(true);
     } else if (pe.sheet.hidden) {
       setPlaySheet(true);
-    } else if (sheetTab !== "menu") {
+    } else if (sheetTab !== "menu" && !arcadeBack()) {
       showPlayMenu();
     }
   });
@@ -5744,7 +5745,7 @@
         openPlayPanel(btn.getAttribute("data-play-panel"));
       });
     }
-    if (back) back.addEventListener("click", function () { showPlayMenu(); });
+    if (back) back.addEventListener("click", function () { if (!arcadeBack()) showPlayMenu(); });
   })();
   // Full screen: the button shows only where the browser allows it; the resize that follows re-fits the keys.
   var fsBtn = document.getElementById("play-fullscreen"), docEl = document.documentElement;
@@ -6505,7 +6506,7 @@
       e.preventDefault();
       if (play.playing) pausePlay();
       else if (pe.sheet && pe.sheet.hidden) setPlaySheet(true);
-      else if (sheetTab !== "menu") showPlayMenu();
+      else if (sheetTab !== "menu" && !arcadeBack()) showPlayMenu();
       return;
     }
   });
@@ -7968,17 +7969,23 @@
     var out = gameEl("play-game-start-pace-out");
     if (out) out.textContent = gameSet.startPace.toFixed(1);
   }
+  var arcadeView = "list"; // "list" | "invaders" | "ntn"
   function arcadeTab(tab) {
-    var ntnOn = tab === "ntn";
-    Array.prototype.forEach.call(document.querySelectorAll('#play-arcade-tabs input[name="play-arcade"]'), function (r) {
-      r.checked = (r.value === "ntn") === ntnOn;
-      r.setAttribute("aria-pressed", r.checked ? "true" : "false");
-    });
-    var gi = gameEl("play-game"), nt = gameEl("play-ntn");
-    if (gi) gi.hidden = ntnOn;
-    if (nt) nt.hidden = !ntnOn;
+    arcadeView = tab === "ntn" || tab === "invaders" ? tab : "list";
+    var list = gameEl("play-arcade-list"), gi = gameEl("play-game"), nt = gameEl("play-ntn");
+    if (list) list.hidden = arcadeView !== "list";
+    if (gi) gi.hidden = arcadeView !== "invaders";
+    if (nt) nt.hidden = arcadeView !== "ntn";
+    var title = playTitleEl();
+    if (title && sheetTab === "arcade") title.textContent = arcadeView === "ntn" ? "Name that Note" : arcadeView === "invaders" ? "Space Invaders" : "Arcade";
     syncGameBest();
     if (typeof syncNtnUI === "function") syncNtnUI();
+  }
+  // Back from a game's settings returns to the Arcade game list.
+  function arcadeBack() {
+    if (sheetTab !== "arcade" || arcadeView === "list" || !pe.sheet || pe.sheet.hidden) return false;
+    arcadeTab("list");
+    return true;
   }
 
   function gameEl(id) { return document.getElementById(id); }
@@ -8007,6 +8014,8 @@
   function syncGameBest() {
     var b = gameEl("play-game-best");
     if (b) b.textContent = String(gameBest);
+    var lb = gameEl("play-arcade-best-invaders");
+    if (lb) lb.textContent = String(gameBest);
     var t = gameEl("play-game-toggle");
     if (t) t.textContent = game.on ? "Stop" : "Start";
   }
@@ -8073,6 +8082,7 @@
   function gameOpenPanel() {
     setPlaySheet(true);
     openPlayPanel("arcade");
+    arcadeTab("invaders");
     syncGameBest();
   }
 
@@ -8260,8 +8270,10 @@
     if (again) again.addEventListener("click", function () { gameStart(); });
     var close = gameEl("play-game-close");
     if (close) close.addEventListener("click", function () { gameStop(true); });
-    Array.prototype.forEach.call(document.querySelectorAll('#play-arcade-tabs input[name="play-arcade"]'), function (r) {
-      r.addEventListener("change", function () { if (r.checked) arcadeTab(r.value); });
+    var list = gameEl("play-arcade-list");
+    if (list) list.addEventListener("click", function (e) {
+      var btn = e.target.closest("[data-arcade-game]");
+      if (btn && list.contains(btn)) arcadeTab(btn.getAttribute("data-arcade-game"));
     });
     [["play-game-keys", "keys"], ["play-game-labels", "labels"], ["play-game-shield-count", "shields"]].forEach(function (pair) {
       Array.prototype.forEach.call(document.querySelectorAll('input[name="' + pair[0] + '"]'), function (r) {
@@ -8275,7 +8287,7 @@
     var sl = gameEl("play-game-start-pace");
     if (sl) sl.addEventListener("input", function () { gameSet.startPace = gamePaceSetting(sl.value); saveGameStore(); syncGameSettingsUI(); });
     syncGameSettingsUI();
-    arcadeTab("invaders");
+    arcadeTab("list");
     syncGameBest();
   }
 
@@ -8301,6 +8313,8 @@
   function syncNtnUI() {
     var b = gameEl("play-ntn-best");
     if (b) b.textContent = String(ntnBest);
+    var lb = gameEl("play-arcade-best-ntn");
+    if (lb) lb.textContent = String(ntnBest);
     var t = gameEl("play-ntn-toggle");
     if (t) t.textContent = ntn.on ? "Stop" : "Start";
     [["play-ntn-keys", ntnSet.keys], ["play-ntn-octave", ntnSet.octave], ["play-ntn-hints", ntnSet.hints], ["play-ntn-guesses", ntnSet.guesses]].forEach(function (pair) {
