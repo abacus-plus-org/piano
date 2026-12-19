@@ -164,7 +164,7 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797658474">
+  <link rel="stylesheet" href="css/style.css?v=1797660136">
   <link rel="preload" href="data/sound.json?v=1797645937" as="fetch">
 </head>
 <body class="mode-play">
@@ -227,9 +227,15 @@
           </ul>
         </nav>
         <div id="play-panel-music" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
-        <div class="play-keys view-tabs" id="play-lib-row" role="radiogroup" aria-label="Songs or Beats">
+        <div class="play-keys view-tabs" id="play-lib-row" role="radiogroup" aria-label="Songs, Beats, or Game">
           <label title="Play along with songs."><input type="radio" name="play-lib" value="songs" aria-pressed="true" checked> Songs</label>
           <label title="Loop a drum beat to play over."><input type="radio" name="play-lib" value="beats" aria-pressed="false"> Beats</label>
+          <label title="Shoot down baddies by playing the keys."><input type="radio" name="play-lib" value="game" aria-pressed="false"> Game</label>
+        </div>
+        <div id="play-game" class="play-game" hidden>
+          <p class="play-game-desc">Baddies drop straight down over your keys. Play the key to shoot them down.</p>
+          <p class="play-game-best">Best <output id="play-game-best">0</output></p>
+          <div class="play-actions"><button type="button" id="play-game-toggle">Start</button></div>
         </div>
         <div id="play-song" class="play-song-list" role="listbox" aria-label="Song." tabindex="0"></div>
         <div id="play-beat" class="play-song-list" role="listbox" aria-label="Beat." tabindex="0" hidden></div>
@@ -477,6 +483,23 @@
     </div>
     </div>
     <canvas id="play-fountain" aria-hidden="true"></canvas>
+    <canvas id="play-game-canvas" aria-hidden="true"></canvas>
+    <div id="play-game-hud" class="play-game-hud" hidden>
+      <span>Score <b id="play-game-score">0</b></span>
+      <span>Combo <b id="play-game-combo">×0</b></span>
+      <span class="play-game-shields" id="play-game-shields" role="img" aria-label="3 of 3 shields"><i></i><i></i><i></i></span>
+      <span>Pace <b id="play-game-pace">1.0</b></span>
+      <button type="button" id="play-game-stop">Stop</button>
+    </div>
+    <div id="play-game-over" class="play-game-over" role="dialog" aria-label="Game Over" hidden>
+      <h2>Game Over</h2>
+      <p>Score <b id="play-game-over-score">0</b></p>
+      <p>Best <b id="play-game-over-best">0</b></p>
+      <div class="play-game-over-actions">
+        <button type="button" id="play-game-again">Play Again</button>
+        <button type="button" id="play-game-close">Close</button>
+      </div>
+    </div>
     <div id="kb-scroll" class="kb-scroll">
       <div id="keyboard" class="keyboard" aria-label="On-screen keyboard"></div>
     </div>
@@ -493,6 +516,6 @@
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797658474" defer></script>
+  <script src="js/app.js?v=1797660136" defer></script>
 </body>
 </html>

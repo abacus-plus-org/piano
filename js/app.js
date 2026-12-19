@@ -2017,6 +2017,7 @@
     delete state.sustained[note];
     setKeyVisual(note);
     fountainNoteOn(note, vel); // sliding onto a key (glide) fountains like pressing it
+    gameNoteOn(note);
     soundNoteOn(note, vel, source);
     // Glide notes sound and light up, but they do not count as taps or MIDI:
     // no Wait-for-me advance, no session high/low or last-note stats.
@@ -4832,6 +4833,7 @@
   }
   function beatStart() {
     if (beats.playing) return;
+    gameStop(false);
     if (!soundDataReady) {
       if (soundLoadError) return;
       if (soundDataWait && soundDataWait.then) {
@@ -5185,6 +5187,8 @@
       pe.pause.hidden = false;
       pe.pause.textContent = "Pause";
       pe.pause.setAttribute("aria-label", "Pause.");
+    } else if (game && game.on) {
+      pe.pause.hidden = true;
     } else if (beatsActive() && beats.playing) {
       pe.pause.hidden = false;
       pe.pause.textContent = "Stop";
@@ -5323,6 +5327,7 @@
 
   function setPlaying(on) {
     play.playing = on && !!play.midi;
+    if (play.playing) gameStop(false);
     if (!play.playing && fountainMode === "hits") fountainStopHeld();
     if (!play.playing) stopPlayback();
     if (play.playing && !play.raf) { play.last = performance.now(); play.raf = requestAnimationFrame(playFrame); }
@@ -5593,7 +5598,7 @@
       g.lineWidth = 1;
       g.beginPath(); g.moveTo(nearL, H - 0.5); g.lineTo(nearR, H - 0.5); g.stroke();
     }
-    var msg = beatsActive() ? "" : !play.midi ? "Loading song…" : (!play.playing && play.beat <= -effectiveLeadInBeats() ? "Press Play." :
+    var msg = beatsActive() || (game && game.on) ? "" : !play.midi ? "Loading song…" : (!play.playing && play.beat <= -effectiveLeadInBeats() ? "Press Play." :
       (!play.playing && play.step >= play.steps.length ? "Done. Press Play to play again." : ""));
     if (msg) {
       g.fillStyle = cssThemeVar("--text-dim") || "#b5a89a";
@@ -5614,7 +5619,7 @@
     pe.modeKeyboard.tabIndex = on ? -1 : 0;
     pe.modePlay.tabIndex = on ? 0 : -1;
     if (remember !== false) { try { localStorage.setItem(MODE_STORE_KEY, mode); } catch (e) {} }
-    if (!on) { setPlaying(false); beatStop(); dropPlayHistory(); setPlaySheet(false); }
+    if (!on) { setPlaying(false); beatStop(); gameStop(false); dropPlayHistory(); setPlaySheet(false); }
     fitLandscapeKeys();
     rebuildKeyboard();
     if (on) { loadSongIndex(); setPlaySheet(true, remember !== false); }
@@ -5746,13 +5751,20 @@
   }
   function syncLibUI(initial) {
     var on = beatsActive();
+    var gv = libView === "game";
     Array.prototype.forEach.call(document.querySelectorAll('#play-lib-row input[name="play-lib"]'), function (r) {
-      r.checked = r.value === beats.mode;
+      r.checked = r.value === (gv ? "game" : beats.mode);
       r.setAttribute("aria-pressed", r.checked ? "true" : "false");
     });
-    if (pe.song) pe.song.hidden = on;
-    if (pe.beat) pe.beat.hidden = !on;
-    if (pe.challenge) pe.challenge.hidden = on;
+    if (pe.song) pe.song.hidden = on || gv;
+    if (pe.beat) pe.beat.hidden = !on || gv;
+    if (pe.challenge) pe.challenge.hidden = on || gv;
+    var gp = document.getElementById("play-game");
+    if (gp) gp.hidden = !gv;
+    if (pe.tempoRow) pe.tempoRow.hidden = gv;
+    var pa = document.querySelector("#play-panel-music > .play-actions");
+    if (pa) pa.hidden = gv;
+    if (gv) syncGameBest();
     setBeatSelection(beats.id);
     syncTempoUI();
     if (initial === true) return;
@@ -5762,7 +5774,17 @@
     lightNextKeys();
   }
   function setLibMode(mode, remember) {
+    if (mode === "game") {
+      libView = "game";
+      if (play.playing) setPlaying(false);
+      beatStop();
+      syncLibUI(true);
+      return;
+    }
+    libView = mode === "beats" ? "beats" : "songs";
+    if (game.on) gameStop(false);
     mode = mode === "beats" ? "beats" : "songs";
+    if (mode === beats.mode) { syncLibUI(); return; }
     if (mode === beats.mode) { syncLibUI(); return; }
     if (mode === "beats") { if (play.playing) setPlaying(false); }
     else beatStop();
@@ -6952,6 +6974,22 @@
         return ctx.startRendering().then(hashAudioBuffer);
       }
     },
+    game: {
+      running: function () { return game.on && !game.over; },
+      over: function () { return game.over; },
+      score: function () { return game.score; },
+      combo: function () { return game.combo; },
+      shields: function () { return game.shields; },
+      pace: function () { return +game.pace.toFixed(2); },
+      best: function () { return gameBest; },
+      floor: function () { gameLanes(); return game.floor; },
+      lanes: function () { return gameLanes(); },
+      baddies: function () { var lanes = gameLanes(); return game.baddies.map(function (b) { var l = gameLane(b.note, lanes); return { note: b.note, name: noteName(b.note), x: l ? l.x : null, y: b.y }; }); },
+      shots: function () { var lanes = gameLanes(); return game.shots.map(function (s) { var l = gameLane(s.note, lanes); return { note: s.note, x: l ? l.x : null, y: s.y }; }); },
+      parts: function () { return game.parts.length; },
+      start: function () { gameStart(); },
+      stop: function () { gameStop(false); }
+    },
     play: {
       state: function () {
         return { song: play.song && play.song.id, rung: play.rung, steps: play.steps.length, step: play.step,
@@ -7789,5 +7827,303 @@
   if (isDebugHash()) showPane("help", { remember: false, fromBoot: true });
   else showPane(loadPanePref(), { remember: false, fromBoot: true });
   sizePaneStage();
+
+  /* ---------- Music > Game: Space Invaders v1 ----------
+     Baddies drop straight down the lanes of the visible keys; pressing a key fires a shot up its lane. */
+  var GAME_STORE_KEY = "aplus.game.v1";
+  var GAME_SHIELDS = 3;
+  // Two-frame pixel invaders (rows of 0/1).
+  var GAME_SPRITES = [
+    ["00100000100", "00010001000", "00111111100", "01101110110", "11111111111", "10111111101", "10100000101", "00011011000"],
+    ["00100000100", "10010001001", "10111111101", "11101110111", "11111111111", "01111111110", "00100000100", "01000000010"]
+  ];
+  var libView = "songs";               // Music tab shown: songs | beats | game (Game is not saved)
+  var game = { on: false, over: false, score: 0, combo: 0, shields: GAME_SHIELDS, pace: 1, kills: 0,
+    baddies: [], shots: [], parts: [], flash: 0, spawnIn: 0, raf: 0, last: 0, floor: 0, nextId: 1 };
+  var gameBest = (function () {
+    var v = 0;
+    try { v = parseInt(JSON.parse(localStorage.getItem(GAME_STORE_KEY) || "{}").best, 10) || 0; } catch (e) {}
+    return Math.max(0, v);
+  })();
+
+  function gameEl(id) { return document.getElementById(id); }
+
+  // Lanes of the keys currently on screen: { note, black, x (center), w, top }, in screen px.
+  function gameLanes() {
+    var sc = document.getElementById("kb-scroll"), view = sc ? sc.getBoundingClientRect() : { left: 0, right: window.innerWidth };
+    var out = [], floor = Infinity;
+    els.keyboard.querySelectorAll(".key[data-note]").forEach(function (el) {
+      if (el.classList.contains("key-silhouette") || el.getAttribute("aria-hidden") === "true") return;
+      var note = +el.dataset.note, r = el.getBoundingClientRect(), top = fountainKeyTop(note);
+      if (!r.width || r.right <= view.left + 1 || r.left >= view.right - 1) return;
+      var y = top ? top.y : r.top;
+      floor = Math.min(floor, y);
+      out.push({ note: note, black: el.classList.contains("black"), x: top ? top.x : r.left + r.width / 2, w: r.width, top: y });
+    });
+    game.floor = isFinite(floor) ? floor : window.innerHeight;
+    return out;
+  }
+  function gameLane(note, lanes) {
+    lanes = lanes || gameLanes();
+    for (var i = 0; i < lanes.length; i++) if (lanes[i].note === note) return lanes[i];
+    return null;
+  }
+
+  function syncGameBest() {
+    var b = gameEl("play-game-best");
+    if (b) b.textContent = String(gameBest);
+    var t = gameEl("play-game-toggle");
+    if (t) t.textContent = game.on ? "Stop" : "Start";
+  }
+
+  function syncGameHud() {
+    var s = gameEl("play-game-score"), c = gameEl("play-game-combo"), p = gameEl("play-game-pace"), sh = gameEl("play-game-shields");
+    if (s) s.textContent = String(game.score);
+    if (c) c.textContent = "×" + game.combo;
+    if (p) p.textContent = game.pace.toFixed(1);
+    if (sh) {
+      sh.setAttribute("aria-label", game.shields + " of " + GAME_SHIELDS + " shields");
+      Array.prototype.forEach.call(sh.children, function (i, k) { i.classList.toggle("lost", k >= game.shields); });
+    }
+  }
+
+  function gameShowOver(show) {
+    var card = gameEl("play-game-over");
+    if (!card) return;
+    card.hidden = !show;
+    if (show) {
+      gameEl("play-game-over-score").textContent = String(game.score);
+      gameEl("play-game-over-best").textContent = String(gameBest);
+    }
+  }
+
+  function gameClearCanvas() {
+    var cv = gameEl("play-game-canvas");
+    if (cv) cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
+  }
+
+  function gameStart() {
+    if (play.playing) setPlaying(false);
+    if (beats.playing) beatStop();
+    game.on = true; game.over = false;
+    game.score = 0; game.combo = 0; game.shields = GAME_SHIELDS; game.pace = 1; game.kills = 0;
+    game.baddies = []; game.shots = []; game.parts = []; game.flash = 0; game.spawnIn = 0.6;
+    gameShowOver(false);
+    setPlaySheet(false);
+    gameEl("play-game-hud").hidden = false;
+    syncGameHud();
+    syncGameBest();
+    updatePlayChrome();
+    game.last = performance.now();
+    if (!game.raf) game.raf = requestAnimationFrame(gameFrame);
+  }
+
+  // Stop and clean up: cancel the frame, clear canvas, HUD and Game Over card.
+  function gameStop(reopen) {
+    if (!game || (!game.on && !game.raf)) { if (reopen && game) gameOpenPanel(); return; }
+    game.on = false; game.over = false;
+    if (game.raf) { cancelAnimationFrame(game.raf); game.raf = 0; }
+    game.baddies = []; game.shots = []; game.parts = []; game.flash = 0;
+    gameClearCanvas();
+    var hud = gameEl("play-game-hud");
+    if (hud) hud.hidden = true;
+    gameShowOver(false);
+    syncGameBest();
+    if (reopen) gameOpenPanel();
+    updatePlayChrome();
+  }
+
+  function gameOpenPanel() {
+    libView = "game";
+    setPlaySheet(true);
+    openPlayPanel("music");
+    syncLibUI(true);
+  }
+
+  function gameEnd() {
+    game.over = true;
+    game.baddies = []; game.shots = [];
+    if (game.score > gameBest) {
+      gameBest = game.score;
+      try { localStorage.setItem(GAME_STORE_KEY, JSON.stringify({ best: gameBest })); } catch (e) {}
+    }
+    syncGameHud();
+    syncGameBest();
+    gameShowOver(true);
+  }
+
+  function gameSpawn() {
+    var lanes = gameLanes();
+    var busy = {};
+    game.baddies.forEach(function (b) { busy[b.note] = true; });
+    var pool = lanes.filter(function (l) { return !busy[l.note] && (!l.black || game.pace >= 3); });
+    if (!pool.length) pool = lanes.filter(function (l) { return !l.black || game.pace >= 3; });
+    if (!pool.length) return;
+    var l = pool[Math.floor(Math.random() * pool.length)];
+    var hud = gameEl("play-game-hud");
+    game.baddies.push({ id: game.nextId++, note: l.note, y: (hud ? hud.getBoundingClientRect().bottom : 0) + 26 }); // below the HUD
+  }
+
+  // Any key press (touch, mouse, MIDI) fires a shot straight up that key's lane.
+  function gameNoteOn(note) {
+    if (!game.on || game.over) return;
+    var l = gameLane(note);
+    if (!l) return;
+    game.shots.push({ note: note, y: l.top });
+  }
+
+  function gameBurst(x, y, n) {
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 160;
+      game.parts.push({ x: x, y: y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, age: 0, life: 0.35 + Math.random() * 0.25, r: 1.6 + Math.random() * 1.8 });
+    }
+  }
+
+  function gameHit(b, lanes) {
+    var l = gameLane(b.note, lanes);
+    game.baddies.splice(game.baddies.indexOf(b), 1);
+    game.combo += 1;
+    game.score += 10 * game.combo;
+    game.kills += 1;
+    game.pace = Math.min(10, 1 + game.kills * 0.12);
+    if (l) gameBurst(l.x, b.y, 16);
+    syncGameHud();
+  }
+
+  function gameFrame(now) {
+    game.raf = 0;
+    if (!game.on) return;
+    var dt = Math.min(0.05, (now - game.last) / 1000);
+    game.last = now;
+    var lanes = gameLanes(), floor = game.floor, i, b, s, l;
+    var k = (game.pace - 1) / 9;
+    var speed = 55 + 150 * k;          // px/s down: ~55 at pace 1.0, ~205 at pace 10.0
+    var shotSpeed = 900;
+    if (!game.over) {
+      game.spawnIn -= dt;
+      if (game.spawnIn <= 0) { gameSpawn(); game.spawnIn = 1.9 - 1.3 * k; }
+      for (i = game.baddies.length - 1; i >= 0; i--) {
+        b = game.baddies[i];
+        b.y += speed * dt;
+        l = gameLane(b.note, lanes);
+        if (b.y + 12 >= floor || !l) {
+          game.baddies.splice(i, 1);
+          game.shields -= 1;
+          game.combo = 0;
+          game.flash = 0.35;
+          if (l) gameBurst(l.x, floor - 6, 8);
+          syncGameHud();
+          if (game.shields <= 0) { game.shields = 0; gameEnd(); break; }
+        }
+      }
+      for (i = game.shots.length - 1; i >= 0; i--) {
+        s = game.shots[i];
+        var prev = s.y;
+        s.y -= shotSpeed * dt;
+        // lowest baddie in this lane
+        var target = null;
+        for (var j = 0; j < game.baddies.length; j++) {
+          b = game.baddies[j];
+          if (b.note === s.note && (!target || b.y > target.y)) target = b;
+        }
+        if (target && s.y <= target.y + 12 && prev >= target.y - 12) {
+          game.shots.splice(i, 1);
+          gameHit(target, lanes);
+        } else if (s.y < -20) {
+          game.shots.splice(i, 1);
+        }
+      }
+    }
+    for (i = game.parts.length - 1; i >= 0; i--) {
+      var q = game.parts[i];
+      q.age += dt;
+      if (q.age >= q.life) { game.parts.splice(i, 1); continue; }
+      q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 200 * dt;
+    }
+    if (game.flash > 0) game.flash = Math.max(0, game.flash - dt);
+    gameDraw(lanes, now);
+    if (game.on) game.raf = requestAnimationFrame(gameFrame);
+  }
+
+  function gameDrawInvader(g, x, y, size, frame, color, glow) {
+    var rows = GAME_SPRITES[frame], px = size / 11, r, c;
+    g.fillStyle = color;
+    g.shadowColor = glow;
+    g.shadowBlur = 8;
+    for (r = 0; r < rows.length; r++) {
+      for (c = 0; c < 11; c++) {
+        if (rows[r].charAt(c) === "1") g.fillRect(Math.round(x - size / 2 + c * px), Math.round(y - 4 * px + r * px), Math.ceil(px), Math.ceil(px));
+      }
+    }
+    g.shadowBlur = 0;
+  }
+
+  function gameDraw(lanes, now) {
+    var cv = gameEl("play-game-canvas");
+    if (!cv) return;
+    var dpr = window.devicePixelRatio || 1, floor = game.floor;
+    var w = Math.round(window.innerWidth * dpr), h = Math.round(Math.max(1, floor) * dpr);
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    cv.style.height = Math.max(1, floor) + "px";
+    var g = cv.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, window.innerWidth, floor);
+    var accent = cssThemeRgba("--accent", 1), glow = cssThemeRgba("--glow", 1), text = cssThemeRgba("--text", 1);
+    var frame = Math.floor(now / 380) % 2, i, b, l, s, q;
+    // shield line along the top of the keys
+    g.fillStyle = game.flash > 0 ? "rgba(232, 72, 64, " + (0.35 + 0.6 * game.flash / 0.35) + ")" : cssThemeRgba("--accent", 0.35);
+    g.fillRect(0, floor - 2, window.innerWidth, 2);
+    // shots
+    for (i = 0; i < game.shots.length; i++) {
+      s = game.shots[i];
+      l = gameLane(s.note, lanes);
+      if (!l) continue;
+      g.shadowColor = glow; g.shadowBlur = 12;
+      g.fillStyle = glow;
+      g.fillRect(l.x - 2, s.y - 18, 4, 18);
+      g.fillStyle = "#fff";
+      g.fillRect(l.x - 1, s.y - 18, 2, 18);
+      g.shadowBlur = 0;
+    }
+    // baddies with the key's note name beneath
+    g.textAlign = "center";
+    g.textBaseline = "top";
+    for (i = 0; i < game.baddies.length; i++) {
+      b = game.baddies[i];
+      l = gameLane(b.note, lanes);
+      if (!l) continue;
+      var size = Math.max(18, Math.min(34, (l.black ? l.w * 1.6 : l.w) * 0.72));
+      gameDrawInvader(g, l.x, b.y, size, frame, accent, glow);
+      g.font = "650 11px system-ui, sans-serif";
+      g.fillStyle = "rgba(0, 0, 0, 0.6)";
+      g.fillText(noteName(b.note), l.x + 1, b.y + size * 4 / 11 + 3);
+      g.fillStyle = text;
+      g.fillText(noteName(b.note), l.x, b.y + size * 4 / 11 + 2);
+    }
+    // bursts
+    for (i = 0; i < game.parts.length; i++) {
+      q = game.parts[i];
+      var f = 1 - q.age / q.life;
+      g.globalAlpha = f;
+      g.fillStyle = i % 3 ? accent : glow;
+      g.shadowColor = glow; g.shadowBlur = 6;
+      g.fillRect(q.x - q.r, q.y - q.r, q.r * 2, q.r * 2);
+    }
+    g.shadowBlur = 0;
+    g.globalAlpha = 1;
+  }
+
+  function bindGameUI() {
+    var t = gameEl("play-game-toggle");
+    if (t) t.addEventListener("click", function () { if (game.on) gameStop(false); else gameStart(); });
+    var st = gameEl("play-game-stop");
+    if (st) st.addEventListener("click", function () { gameStop(true); });
+    var again = gameEl("play-game-again");
+    if (again) again.addEventListener("click", function () { gameStart(); });
+    var close = gameEl("play-game-close");
+    if (close) close.addEventListener("click", function () { gameStop(true); });
+    syncGameBest();
+  }
   bindFountainUI();
+  bindGameUI();
 })();
