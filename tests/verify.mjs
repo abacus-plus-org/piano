@@ -6237,6 +6237,11 @@ try {
     await typeEmoji("🎹❤️\u200d🔥🌟");
     const stTyped = await sty();
     const emojiPx = await drawnPx();
+    await typeEmoji("A+");
+    await sheet(false); await q.evaluate(() => window.__pfTest.feed([0x90, 64, 100])); await pause(350);
+    const letterCol = await q.evaluate(() => { const d = document.getElementById("play-fountain").getContext("2d").getImageData(0, 0, document.getElementById("play-fountain").width, document.getElementById("play-fountain").height).data; let n = 0, r = 0, g = 0, b = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] >= 150) { n++; r += d[i]; g += d[i + 1]; b += d[i + 2]; } return { n, avg: n ? [r / n, g / n, b / n].map(Math.round) : [0, 0, 0], accent: getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() }; });
+    await q.evaluate(() => window.__pfTest.feed([0x80, 64, 0])); await pause(1300); await sheet(true, "display"); await openDisplayTab(q, "theme");
+    await typeEmoji("🎹❤️\u200d🔥🌟");
     await q.reload({ waitUntil: "load" });
     await q.waitForFunction(() => window.__pfTest && window.__pfTest.fountain);
     await pause(600);
@@ -6250,7 +6255,7 @@ try {
     await q.evaluate(() => document.getElementById("play-display-reset-all").click());
     await pause(100);
     const reset = { mode: (await f()).mode, saved: JSON.parse(await q.evaluate(() => localStorage.getItem("aplus.fountain.v1")) || "null"), sl: await sl(), st: await sty() };
-    check("fountain: Display Theme has Effects below Colors with Off | On Press | On Hits on one row (default Off), saved across reload, Reset All back to Off; Height and Density sliders below the pills default 100%, dim but adjustable while Off, persist across reload, Reset All back to 100%, Height 200% rises higher than 50%, Density 200% spawns more than 50%; Style Sparks | Notes | Emoji (default Sparks) sits between the pills and Height on one row, dims while Off, Emoji reveals the box pre-filled with 🎵✨🔥💖, custom ZWJ emoji parse as whole graphemes and persist across reload, an empty box falls back to the defaults, Notes and Emoji draw above a pressed key, Reset All back to Sparks and the default emojis; Off spawns nothing, On Press streams from the key's top center while held (MIDI and touch) and stops on release, switching to Off while held clears it, On Hits only on a correct song note and streams while that note is held",
+    check("fountain: Display Theme has Effects below Colors with Off | On Press | On Hits on one row (default Off), saved across reload, Reset All back to Off; Height and Density sliders below the pills default 100%, dim but adjustable while Off, persist across reload, Reset All back to 100%, Height 200% rises higher than 50%, Density 200% spawns more than 50%; Style Sparks | Notes | Emoji (default Sparks) sits between the pills and Height on one row, dims while Off, Emoji reveals the box pre-filled with 🎵✨🔥💖, custom ZWJ emoji parse as whole graphemes and persist across reload, an empty box falls back to the defaults, Notes and Emoji draw above a pressed key, letters typed in the Emoji box draw in the theme accent, Reset All back to Sparks and the default emojis; Off spawns nothing, On Press streams from the key's top center while held (MIDI and touch) and stops on release, switching to Off while held clears it, On Hits only on a correct song note and streams while that note is held",
       ui.sections === "play-colors,play-effects" && ui.legend === "Effects" && ui.labels === "Off|On Press|On Hits" && ui.checked === "off" && ui.border === "1px" && ui.oneRow
         && off.n === 0 && !off.run && saved && saved.mode === "press" && reloaded === "press"
         && slPress.labels === "Height|Density" && slPress.out === "100%|100%" && slPress.below && slPress.dim === "1|1"
@@ -6269,6 +6274,7 @@ try {
         && stNotes.checked === "notes" && stNotes.hidden && stNotes.glyphs === "♪ ♫ ♬" && notesPx > 0
         && stEmoji.checked === "emoji" && !stEmoji.hidden && stEmoji.val === "🎵✨🔥💖" && stEmoji.glyphs === "🎵 ✨ 🔥 💖"
         && stTyped.glyphs === "🎹 ❤️‍🔥 🌟" && emojiPx > 0
+        && letterCol.n > 0 && letterCol.avg[0] > letterCol.avg[2] + 40 && letterCol.avg[0] > 120
         && stReload.checked === "emoji" && !stReload.hidden && stReload.val === "🎹❤️\u200d🔥🌟" && stReload.glyphs === "🎹 ❤️‍🔥 🌟"
         && stCleared.val === "" && stCleared.glyphs === "🎵 ✨ 🔥 💖" && clearedPx > 0,
       JSON.stringify({ stDef, stOff, stNotes, notesPx, stEmoji, stTyped, emojiPx, stReload, stCleared, clearedPx, ui, off, saved, reloaded, slPress, slOff, slOffSet, slReload, hi, lo, press, rect, pressHeld, pressReleased, faded, touchHeld, touchReleased, touchFaded, offHeld, want, wrong, hit, hitHeld, hitReleased, hitFaded, reset }));

@@ -2016,7 +2016,7 @@
     state.held[note] = entry;
     delete state.sustained[note];
     setKeyVisual(note);
-    if (source !== "glide") fountainNoteOn(note);
+    fountainNoteOn(note); // sliding onto a key (glide) fountains like pressing it
     soundNoteOn(note, vel, source);
     // Glide notes sound and light up, but they do not count as taps or MIDI:
     // no Wait-for-me advance, no session high/low or last-note stats.
@@ -6564,9 +6564,9 @@
 
   var FOUNTAIN_GLYPH_PX = 24; // logical size a glyph stamp is drawn at before per-particle scaling
 
-  // Offscreen stamp of one glyph (cached, max 64): notes in the theme accent with a soft dark halo, emoji in color.
+  // Offscreen stamp of one glyph (cached, max 64): notes, letters and plain symbols in the theme accent with a soft dark halo, color emoji in color.
   function fountainSprite(glyph, style, accent, dpr) {
-    var key = style + "|" + glyph + "|" + (style === "notes" ? accent : "") + "|" + dpr, hit = fountainSprites.get(key);
+    var key = style + "|" + glyph + "|" + accent + "|" + dpr, hit = fountainSprites.get(key);
     if (hit) return hit;
     var pad = 6, side = Math.ceil((FOUNTAIN_GLYPH_PX + pad * 2) * dpr), c = document.createElement("canvas");
     c.width = side; c.height = side;
@@ -6584,6 +6584,10 @@
       g.fillText(glyph, mid, mid);
     } else {
       g.font = FOUNTAIN_GLYPH_PX + 'px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+      g.shadowColor = "rgba(0, 0, 0, 0.7)";
+      g.shadowBlur = 4;
+      g.fillStyle = accent; // letters and plain symbols take the accent; color emoji keep their own colors
+      g.fillText(glyph, mid, mid);
       g.fillText(glyph, mid, mid);
     }
     if (fountainSprites.size >= 64) fountainSprites.delete(fountainSprites.keys().next().value);
