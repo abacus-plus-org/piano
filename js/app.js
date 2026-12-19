@@ -2581,6 +2581,88 @@
     debugEvent("Page hidden.");
   }
 
+  // Linux without ALSA sequencer (e.g. the Jetson Nano's stock kernel): Web MIDI
+  // fails with InvalidStateError, so read the keyboard through the local bridge
+  // (tools/midi-bridge.py on ws://127.0.0.1:8788) instead. Same minimal
+  // MIDIAccess shape as window.AplusNative above.
+  var bridge = null; // { ws, access } while connected to the local bridge
+
+  function connectBridge() {
+    if (bridge) return Promise.resolve(bridge.access);
+    if (typeof WebSocket !== "function") return Promise.reject(new Error("no WebSocket"));
+    return new Promise(function (resolve, reject) {
+      var ws, settled = false;
+      try { ws = new WebSocket("ws://127.0.0.1:8788"); } catch (e) { reject(e); return; }
+      var access = { inputs: new Map(), onstatechange: null };
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        try { ws.close(); } catch (e) {}
+        reject(new Error("bridge timeout"));
+      }, 1000);
+      ws.onopen = function () {
+        if (settled) { try { ws.close(); } catch (e) {} return; }
+        settled = true;
+        clearTimeout(timer);
+        bridge = { ws: ws, access: access };
+        resolve(access);
+      };
+      ws.onerror = function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error("bridge unavailable"));
+      };
+      ws.onmessage = function (e) {
+        var msg;
+        try { msg = JSON.parse(e.data); } catch (err) { return; }
+        if (!msg || bridge === null || bridge.ws !== ws) return;
+        if (msg.type === "devices") {
+          var ids = (msg.devices || []).map(function (d) { return String(d.id); });
+          var changed = [];
+          access.inputs.forEach(function (port, id) {
+            if (ids.indexOf(id) < 0) {
+              port.state = "disconnected";
+              access.inputs.delete(id);
+              changed.push(port);
+            }
+          });
+          (msg.devices || []).forEach(function (d) {
+            var id = String(d.id);
+            if (access.inputs.has(id)) return;
+            var port = { id: id, name: d.name, type: "input", state: "connected", connection: "open", onmidimessage: null };
+            access.inputs.set(id, port);
+            changed.push(port);
+          });
+          changed.forEach(function (port) {
+            if (access.onstatechange) access.onstatechange({ port: port });
+          });
+        } else if (msg.type === "midi") {
+          var port = access.inputs.get(String(msg.id));
+          if (port && port.onmidimessage) port.onmidimessage({ data: new Uint8Array(msg.data), target: port, timeStamp: performance.now() });
+        }
+      };
+      ws.onclose = function () {
+        if (!bridge || bridge.ws !== ws) return;
+        bridge = null;
+        var gone = [];
+        access.inputs.forEach(function (port) { port.state = "disconnected"; gone.push(port); });
+        access.inputs.clear();
+        gone.forEach(function (port) {
+          if (access.onstatechange) access.onstatechange({ port: port });
+        });
+        if (state.access === access) {
+          // Let go so tapping Connect can reach a restarted bridge.
+          setTimeout(function () {
+            if (state.access !== access || bridge) return;
+            dropAccess("Local MIDI bridge disconnected.");
+            showConnect();
+          }, STATE_CHANGE_DEBOUNCE + 20);
+        }
+      };
+    });
+  }
+
   // A new MIDIAccess when the current one looks empty/stale (common on Android).
   // Goes through the same single-flight guard. Never used from the prompt state,
   // so it cannot reintroduce auto-connect before the user taps.
@@ -2595,6 +2677,8 @@
       return Promise.resolve(state.access);
     }
     var old = state.access;
+    // Connected through the local MIDI bridge: Web MIDI would only fail again.
+    if (bridge && old === bridge.access) return Promise.resolve(old);
     var p;
     try {
       p = navigator.requestMIDIAccess({ sysex: false });
@@ -2818,7 +2902,7 @@
       p = Promise.reject(e);
     }
     debugEvent("MIDI access requested.");
-    midiRequest = p.then(function (access) {
+    function connected(access) {
       midiRequest = null;
       midiRequestHadGesture = false;
       state.connecting = false;
@@ -2835,7 +2919,22 @@
       syncInputs(access);
       updateConnectionStatus();
       return access;
-    }, function (err) {
+    }
+    midiRequest = p.then(connected, function (err) {
+      if (err && err.name === "InvalidStateError") {
+        return connectBridge().then(function (access) {
+          connected(access);
+          logEvent("Connected via local MIDI bridge.");
+          return access;
+        }, function () {
+          return failed(err);
+        });
+      }
+      return failed(err);
+    });
+    return midiRequest;
+
+    function failed(err) {
       var showedGesture = midiRequestHadGesture;
       midiRequest = null;
       midiRequestHadGesture = false;
@@ -2851,8 +2950,7 @@
       } else {
         setStatus("err", "Couldn't open MIDI: " + escapeHtml(name + (msg ? (": " + msg) : "")) + ".", true);
       }
-    });
-    return midiRequest;
+    }
   }
 
   // Tapping can't undo a block, so hide the button and say where to fix it.
@@ -2938,6 +3036,8 @@
     } else if (permState === "prompt") {
       // A tap is needed: first visit, or the setting was cleared.
       markBootDecided();
+      // A live local MIDI bridge connection doesn't depend on the browser's MIDI permission.
+      if (bridge && state.access === bridge.access) return;
       if (state.access || document.body.classList.contains("blocked")) dropAccess();
       showFirstVisit();
     }
