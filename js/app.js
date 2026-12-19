@@ -5567,15 +5567,20 @@
         var isNext = cur && Math.abs(n.start - cur.beat) < 1e-6 && !play.hit[n.note];
         var xl = c.x + 1.5, xr = c.x + Math.max(4.5, c.w - 1.5);
         var xl0 = xAt(xl, s0), xr0 = xAt(xr, s0), xl1 = xAt(xl, s1), xr1 = xAt(xr, s1);
-        g.globalAlpha = done ? 0.25 : (isNext ? 1 : 0.8);
-        g.fillStyle = n.note < 60 ? cssThemeShade("--accent", 0.185) : cssThemeVar("--accent");
+        // Hollow bars: translucent theme tint inside a crisp theme-colored border.
+        var lh = n.note < 60;
         quadPath(g, xl0, xr0, yb, xl1, xr1, yt, Math.min(4 * s0, (xr0 - xl0) / 3, (yb - yt) / 2));
+        g.globalAlpha = done ? 0.25 : 1;
+        g.fillStyle = cssThemeRgba("--accent", isNext ? (lh ? 0.24 : 0.3) : (lh ? 0.12 : 0.18));
         g.fill();
-        if (isNext) { g.globalAlpha = 1; g.strokeStyle = cssThemeVar("--glow"); g.lineWidth = 2; g.stroke(); }
+        g.globalAlpha = done ? 0.3 : (isNext ? 1 : 0.95);
+        g.strokeStyle = isNext ? cssThemeVar("--glow") : (lh ? cssThemeShade("--accent", 0.185) : cssThemeVar("--accent"));
+        g.lineWidth = isNext ? 2.25 : 1.75;
+        g.stroke();
         var fs = Math.round(Math.max(9, Math.min(12, 12 * s0)));
         if (xr0 - xl0 >= 12 && yb - yt >= fs + 6) {
           g.globalAlpha = done ? 0.35 : 1;
-          g.fillStyle = cssThemeVar("--accent-ink") || "#1a120a";
+          g.fillStyle = cssThemeVar("--text") || "#f5ede3";
           g.font = "600 " + fs + "px system-ui, sans-serif";
           g.fillText(noteName(n.note).replace(/-?\d+$/, ""), (xl0 + xr0) / 2, yb - 5);
         }
