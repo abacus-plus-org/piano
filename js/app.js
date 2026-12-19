@@ -2048,6 +2048,7 @@
     }
     setKeyVisual(note);
     updateReadout();
+    if (!state.held[note]) fountainRelease(note);
     if (!state.held[note] && !state.sustained[note]) soundNoteOff(note);
   }
 
@@ -2566,6 +2567,7 @@
     state.held = {};
     state.sustained = {};
     state.sustainOn = false;
+    fountainStopHeld();
     Object.keys(notes).forEach(function (n) { setKeyVisual(parseInt(n, 10)); });
     if (Object.keys(notes).length) updateReadout();
     silenceAll(true);
@@ -4100,6 +4102,7 @@
     window.addEventListener("blur", function () {
       if (sampleRec.holding || sampleRec.recording) endSampleHold(true);
     });
+    window.addEventListener("blur", fountainStopHeld);
     syncSampleUI();
     loadSampleLibrary();
   }
@@ -5267,6 +5270,7 @@
 
   function setPlaying(on) {
     play.playing = on && !!play.midi;
+    if (!play.playing && fountainMode === "hits") fountainStopHeld();
     if (!play.playing) stopPlayback();
     if (play.playing && !play.raf) { play.last = performance.now(); play.raf = requestAnimationFrame(playFrame); }
     updatePlayChrome();
@@ -6271,7 +6275,6 @@
   }
   var displayResetAll = document.getElementById("play-display-reset-all");
   if (displayResetAll) displayResetAll.addEventListener("click", resetDisplayAll);
-  bindFountainUI();
   // Display: Theme | Keyboard | Notes only switch which Display sections show; Reset All stays below all three.
   (function bindDisplayTabs() {
     var row = document.getElementById("play-display-tab-row");
@@ -6347,7 +6350,9 @@
   /* ---------- Key Fountain (Display > Theme > Effects): Off | On Press | On Hits ---------- */
 
   var FOUNTAIN_STORE_KEY = "aplus.fountain.v1";
-  var FOUNTAIN_MAX = 240;
+  var FOUNTAIN_MAX = 280;
+  var FOUNTAIN_RATE = 32;           // sparks per second streamed while a key stays held
+  var fountainHeld = {};           // note -> spawn accumulator, for keys still held down
   var fountainMode = (function () {
     try { var v = localStorage.getItem(FOUNTAIN_STORE_KEY); return v === "press" || v === "hits" ? v : "off"; } catch (e) { return "off"; }
   })();
@@ -6375,6 +6380,7 @@
 
   function fountainClear() {
     fountainParts = [];
+    fountainHeld = {};
     if (fountainRaf) { cancelAnimationFrame(fountainRaf); fountainRaf = 0; }
     var cv = document.getElementById("play-fountain");
     if (cv) cv.getContext("2d").clearRect(0, 0, cv.width, cv.height);
@@ -6408,14 +6414,29 @@
   function fountainNoteOn(note) {
     if (fountainMode === "off" || !document.body.classList.contains("mode-play")) return;
     if (fountainMode === "hits" && !fountainSongHit(note)) return;
-    spawnFountain(note);
+    fountainHeld[note] = 0;
+    spawnFountain(note, 11);
+    fountainStart();
   }
 
-  function spawnFountain(note) {
+  // Key released (every source up): stop spawning; the sparks already out finish their arc.
+  function fountainRelease(note) { delete fountainHeld[note]; }
+
+  function fountainStopHeld() {
+    var held = Object.keys(fountainHeld);
+    fountainHeld = {};
+    if (held.length && !fountainParts.length && fountainRaf) { cancelAnimationFrame(fountainRaf); fountainRaf = 0; }
+  }
+
+  function fountainStart() {
+    if (!fountainRaf) { fountainLast = performance.now(); fountainRaf = requestAnimationFrame(fountainFrame); }
+  }
+
+  function spawnFountain(note, n) {
     var o = fountainKeyTop(note);
     if (!o) return;
     fountainOrigin = { note: note, x: o.x, y: o.y };
-    var n = 18, i, up, side;
+    var i, up, side;
     for (i = 0; i < n; i++) {
       up = 120 + Math.random() * 320;          // px/s upward: peaks about 70-150px above the key
       side = (Math.random() - 0.5) * 2;
@@ -6423,14 +6444,25 @@
         r: 1.8 + Math.random() * 1.8, age: 0, life: 0.55 + Math.random() * 0.15, white: Math.random() < 0.35 });
     }
     if (fountainParts.length > FOUNTAIN_MAX) fountainParts.splice(0, fountainParts.length - FOUNTAIN_MAX);
-    if (!fountainRaf) { fountainLast = performance.now(); fountainRaf = requestAnimationFrame(fountainFrame); }
+  }
+
+  // While a key stays held, stream sparks from its current top center at FOUNTAIN_RATE per second.
+  function fountainStream(dt) {
+    var notes = Object.keys(fountainHeld), i, acc, note;
+    for (i = 0; i < notes.length; i++) {
+      note = notes[i];
+      acc = fountainHeld[note] + dt * FOUNTAIN_RATE;
+      while (acc >= 1) { acc -= 1; spawnFountain(+note, 1); }
+      if (fountainHeld.hasOwnProperty(note)) fountainHeld[note] = acc;
+    }
   }
 
   function fountainFrame(now) {
     fountainRaf = 0;
     var cv = document.getElementById("play-fountain");
-    if (!cv) { fountainParts = []; return; }
+    if (!cv) { fountainParts = []; fountainHeld = {}; return; }
     var dt = Math.min(0.05, (now - fountainLast) / 1000);
+    fountainStream(dt);
     fountainLast = now;
     var dpr = window.devicePixelRatio || 1;
     var w = Math.round(window.innerWidth * dpr), h = Math.round(window.innerHeight * dpr);
@@ -6462,7 +6494,7 @@
     g.shadowBlur = 0;
     g.globalAlpha = 1;
     fountainParts = keep;
-    if (fountainParts.length) fountainRaf = requestAnimationFrame(fountainFrame);
+    if (fountainParts.length || Object.keys(fountainHeld).length) fountainRaf = requestAnimationFrame(fountainFrame);
     else g.clearRect(0, 0, window.innerWidth, window.innerHeight);
   }
 
@@ -6471,6 +6503,7 @@
       mode: function () { return fountainMode; },
       activeCount: function () { return fountainParts.length; },
       running: function () { return !!fountainRaf; },
+      heldCount: function () { return Object.keys(fountainHeld).length; },
       origin: function () { return fountainOrigin; }
     },
     event: function (text) { logEvent(text); },
@@ -7448,4 +7481,5 @@
   if (isDebugHash()) showPane("help", { remember: false, fromBoot: true });
   else showPane(loadPanePref(), { remember: false, fromBoot: true });
   sizePaneStage();
+  bindFountainUI();
 })();

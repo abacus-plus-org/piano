@@ -6087,8 +6087,11 @@ try {
     await q.waitForFunction(() => window.__pfTest && window.__pfTest.play && window.__pfTest.fountain);
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     await pause(700);
-    const f = () => q.evaluate(() => { const F = window.__pfTest.fountain; return { mode: F.mode(), n: F.activeCount(), run: F.running(), o: F.origin() }; });
+    const f = () => q.evaluate(() => { const F = window.__pfTest.fountain; return { mode: F.mode(), n: F.activeCount(), run: F.running(), o: F.origin(), held: F.heldCount() }; });
     const midi = async (n) => { await q.evaluate((n) => window.__pfTest.feed([0x90, n, 100]), n); await pause(110); await q.evaluate((n) => window.__pfTest.feed([0x80, n, 0]), n); };
+    // Hold for ~850ms, sampling every 100ms: the stream must keep going well past the initial burst's ~650ms life.
+    const holdSamples = async () => { const out = []; for (let i = 0; i < 8; i++) { await pause(100); out.push(await f()); } return out; };
+    const streams = (a) => a.length > 0 && a.every((x) => x.held === 1 && x.n > 0 && x.run);
     const pick = async (v) => { await q.evaluate((v) => document.querySelector('#play-fountain-mode input[value="' + v + '"]').click(), v); await pause(60); };
     const sheet = async (open, tab) => { await q.evaluate((o, t) => { window.__pfTest.play.setSheet(o); if (t) window.__pfTest.play.sheetTab(t); }, open, tab || null); await pause(350); };
     await sheet(true, "display");
@@ -6109,11 +6112,31 @@ try {
     await pause(600);
     const reloaded = (await f()).mode;
     await sheet(false);
-    await midi(64);
+    await q.evaluate(() => window.__pfTest.feed([0x90, 64, 100]));
     const press = await f();
+    const pressHeld = await holdSamples();
     const rect = await q.evaluate(() => { const r = document.querySelector('#keyboard [data-note="64"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top }; });
     await pause(1000);
+    await q.evaluate(() => window.__pfTest.feed([0x80, 64, 0]));
+    await pause(40);
+    const pressReleased = await f();
+    await pause(1000);
     const faded = await f();
+    const tRect = await q.evaluate(() => { const r = document.querySelector('#keyboard [data-note="67"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height * 0.7 }; });
+    await q.touchscreen.touchStart(tRect.x, tRect.y);
+    const touchHeld = await holdSamples();
+    await q.touchscreen.touchEnd();
+    await pause(40);
+    const touchReleased = await f();
+    await pause(1000);
+    const touchFaded = await f();
+    await q.evaluate(() => window.__pfTest.feed([0x90, 62, 100]));
+    await pause(300);
+    await sheet(true, "display");
+    await openDisplayTab(q, "theme");
+    await pick("off");
+    const offHeld = await f();
+    await q.evaluate(() => window.__pfTest.feed([0x80, 62, 0]));
     await sheet(true, "display");
     await pick("hits");
     await sheet(true, "music");
@@ -6125,21 +6148,29 @@ try {
     await midi(wrongNote);
     const wrong = await f();
     await pause(900);
-    await midi(want);
+    await q.evaluate((n) => window.__pfTest.feed([0x90, n, 100]), want);
     const hit = await f();
+    const hitHeld = await holdSamples();
+    await q.evaluate((n) => window.__pfTest.feed([0x80, n, 0]), want);
+    await pause(40);
+    const hitReleased = await f();
     await pause(1000);
+    const hitFaded = await f();
     await sheet(true, "display");
     await q.evaluate(() => document.getElementById("play-display-reset-all").click());
     await pause(100);
     const reset = { mode: (await f()).mode, saved: await q.evaluate(() => localStorage.getItem("aplus.fountain.v1")) };
-    check("fountain: Display Theme has Effects below Colors with Off | On Press | On Hits on one row (default Off), saved across reload, Reset All back to Off; Off spawns nothing, On Press bursts from the key's top center then stops, On Hits only on a correct song note",
+    check("fountain: Display Theme has Effects below Colors with Off | On Press | On Hits on one row (default Off), saved across reload, Reset All back to Off; Off spawns nothing, On Press streams from the key's top center while held (MIDI and touch) and stops on release, switching to Off while held clears it, On Hits only on a correct song note and streams while that note is held",
       ui.sections === "play-colors,play-effects" && ui.legend === "Effects" && ui.labels === "Off|On Press|On Hits" && ui.checked === "off" && ui.border === "1px" && ui.oneRow
         && off.n === 0 && !off.run && saved === "press" && reloaded === "press"
         && press.n > 0 && press.run && press.o && Math.abs(press.o.x - rect.x) < 0.5 && Math.abs(press.o.y - rect.y) < 0.5
-        && faded.n === 0 && !faded.run
+        && streams(pressHeld) && pressReleased.held === 0 && faded.n === 0 && !faded.run
+        && streams(touchHeld) && touchReleased.held === 0 && touchFaded.n === 0 && !touchFaded.run
+        && offHeld.held === 0 && offHeld.n === 0 && !offHeld.run
         && wrong.n === 0 && hit.n > 0 && hit.o && hit.o.note === want
+        && streams(hitHeld) && hitReleased.held === 0 && hitFaded.n === 0 && !hitFaded.run
         && reset.mode === "off" && reset.saved === "off",
-      JSON.stringify({ ui, off, saved, reloaded, press, rect, faded, want, wrong, hit, reset }));
+      JSON.stringify({ ui, off, saved, reloaded, press, rect, pressHeld, pressReleased, faded, touchHeld, touchReleased, touchFaded, offHeld, want, wrong, hit, hitHeld, hitReleased, hitFaded, reset }));
     await q.close();
   }
 
