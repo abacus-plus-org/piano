@@ -28,13 +28,18 @@ RESCAN_S = 1.0
 
 def device_name(path):
     base = os.path.basename(path)
-    m = re.match(r"midiC(\d+)D\d+$", base)
+    m = re.match(r"midiC(\d+)D(\d+)$", base)
     if m:
-        n = m.group(1)
-        for p in ("/sys/class/sound/card%s/device/product" % n, "/proc/asound/card%s/id" % n):
+        n, d = m.group(1), m.group(2)
+        for p in (
+            "/proc/asound/card%s/midi%s" % (n, d),
+            "/sys/class/sound/card%s/device/../product" % n,
+            "/sys/class/sound/card%s/device/product" % n,
+            "/proc/asound/card%s/id" % n,
+        ):
             try:
                 with open(p) as f:
-                    name = f.read().strip()
+                    name = f.readline().strip()
                 if name:
                     return name
             except OSError:
@@ -344,9 +349,9 @@ class Bridge:
             rlist = [self.srv] + [c.sock for c in self.clients]
             fds = {d.fd: d for d in self.devices.values() if d.fd is not None}
             rlist += list(fds)
+            timeout = max(0.05, RESCAN_S - (time.monotonic() - self.last_scan))
             if len(self.devices) < len(self.wanted()):
                 timeout = min(timeout, 0.25)  # a test FIFO / device waiting to be opened
-            timeout = max(0.05, RESCAN_S - (time.monotonic() - self.last_scan))
             try:
                 ready, _, _ = select.select(rlist, [], [], timeout)
             except InterruptedError:
