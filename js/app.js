@@ -4611,7 +4611,8 @@
   var MODE_STORE_KEY = "aplus.mode.v1";
   var SHEET_TAB_STORE_KEY = "aplus.playsheet.tab.v2";
   var SHEET_TABS = ["music", "display", "sound", "arcade", "test"];
-  var SHEET_TAB_LABELS = { music: "Music", display: "Display", sound: "Sounds", arcade: "Arcade", test: "Connection" };
+  var SHEET_MENU_IDS = ["songs", "beats", "music", "display", "sound", "arcade", "test"]; // "songs" / "beats" open the music panel in that mode
+  var SHEET_TAB_LABELS = { music: "Songs", songs: "Songs", beats: "Jam", display: "Display", sound: "Sounds", arcade: "Arcade", test: "Connection" };
   var sheetTab = "menu";
   var LOOKAHEAD_BEATS = 5;   // default beats visible above the keys (Display → Highway)
   var PLAY_KEY_RATIO = 4.5;  // white key visible length / width (real: ~150 / 23.5 mm, front part shown)
@@ -5327,14 +5328,17 @@
   }
 
   function openPlayPanel(id, opts) {
-    if (SHEET_TABS.indexOf(id) === -1) return;
-    sheetTab = id;
+    if (SHEET_MENU_IDS.indexOf(id) === -1) return;
+    if (id === "songs" || id === "beats") { setLibMode(id); id = "music"; sheetTab = beatsActive() ? "beats" : "songs"; }
+    else if (id === "music") sheetTab = beatsActive() ? "beats" : "songs";
+    else sheetTab = id;
+    var tab = sheetTab;
     var menu = playMenuEl(), back = playBackEl(), title = playTitleEl(), i, name, panel, on;
     if (menu) menu.hidden = true;
     if (back) back.hidden = false;
     if (title) {
       title.hidden = false;
-      title.textContent = SHEET_TAB_LABELS[id] || "";
+      title.textContent = SHEET_TAB_LABELS[tab] || "";
     }
     for (i = 0; i < SHEET_TABS.length; i++) {
       name = SHEET_TABS[i];

@@ -164,7 +164,7 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797665289">
+  <link rel="stylesheet" href="css/style.css?v=1797721057">
   <link rel="preload" href="data/sound.json?v=1797645937" as="fetch">
 </head>
 <body class="mode-play">
@@ -219,18 +219,17 @@
         </div>
         <nav id="play-menu" class="play-menu" aria-label="Play menu">
           <ul class="play-menu-list">
-            <li><button type="button" id="play-menu-music" data-play-panel="music">Music</button></li>
+            <li><button type="button" id="play-menu-songs" data-play-panel="songs">Songs</button></li>
+            <li><button type="button" id="play-menu-beats" data-play-panel="beats">Jam</button></li>
             <li><button type="button" id="play-menu-arcade" data-play-panel="arcade">Arcade</button></li>
-            <li><button type="button" id="play-menu-display" data-play-panel="display">Display</button></li>
-            <li><button type="button" id="play-menu-sound" data-play-panel="sound">Sounds</button></li>
-            <li><button type="button" id="play-menu-test" data-play-panel="test">Connection</button></li>
           </ul>
+          <div class="play-menu-utils" role="group" aria-label="Display, Sounds, and Connection">
+            <button type="button" id="play-menu-display" data-play-panel="display">Display</button>
+            <button type="button" id="play-menu-sound" data-play-panel="sound">Sounds</button>
+            <button type="button" id="play-menu-test" data-play-panel="test">Connection</button>
+          </div>
         </nav>
         <div id="play-panel-music" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
-        <div class="play-keys view-tabs" id="play-lib-row" role="radiogroup" aria-label="Songs or Beats">
-          <label title="Play along with songs."><input type="radio" name="play-lib" value="songs" aria-pressed="true" checked> Songs</label>
-          <label title="Loop a drum beat to play over."><input type="radio" name="play-lib" value="beats" aria-pressed="false"> Beats</label>
-        </div>
         <div id="play-song" class="play-song-list" role="listbox" aria-label="Song." tabindex="0"></div>
         <div id="play-beat" class="play-song-list" role="listbox" aria-label="Beat." tabindex="0" hidden></div>
         <fieldset class="play-challenge" id="play-challenge">
@@ -580,6 +579,6 @@
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797665289" defer></script>
+  <script src="js/app.js?v=1797721057" defer></script>
 </body>
 </html>
