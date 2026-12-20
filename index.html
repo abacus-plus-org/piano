@@ -164,7 +164,7 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797731685">
+  <link rel="stylesheet" href="css/style.css?v=1797735518">
   <link rel="preload" href="data/sound.json?v=1797645937" as="fetch">
 </head>
 <body class="mode-play">
@@ -432,11 +432,23 @@
         <div id="play-game" class="play-game arcade-settings">
           <p class="play-game-desc">Baddies drop straight down over your keys. Play the key to shoot them down.</p>
           <p class="play-game-best">Best <output id="play-game-best">0</output></p>
-          <div class="play-prop-label" id="play-game-keys-label">Keys</div>
-          <div class="play-keys-modes" role="radiogroup" aria-label="Keys">
-            <label><input type="radio" name="play-game-keys" value="auto" checked> Auto</label>
-            <label><input type="radio" name="play-game-keys" value="white"> White</label>
-            <label><input type="radio" name="play-game-keys" value="all"> All</label>
+          <div class="play-prop-row">
+            <label for="play-game-key" class="play-prop-label">Key</label>
+            <select id="play-game-key">
+              <option value="auto" selected>Auto</option>
+              <option value="c">C Major</option>
+              <option value="g">G Major</option>
+              <option value="d">D Major</option>
+              <option value="a">A Major</option>
+              <option value="e">E Major</option>
+              <option value="f">F Major</option>
+              <option value="bb">B♭ Major</option>
+              <option value="eb">E♭ Major</option>
+              <option value="am">A Minor</option>
+              <option value="em">E Minor</option>
+              <option value="dm">D Minor</option>
+              <option value="chromatic">Chromatic</option>
+            </select>
           </div>
           <div class="play-prop-label" id="play-game-labels-label">Labels</div>
           <div class="play-keys-modes" role="radiogroup" aria-label="Labels">
@@ -660,6 +672,6 @@
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797731685" defer></script>
+  <script src="js/app.js?v=1797735518" defer></script>
 </body>
 </html>

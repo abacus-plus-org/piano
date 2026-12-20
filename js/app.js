@@ -7107,7 +7107,7 @@
       baddies: function () { var lanes = gameLanes(); return game.baddies.map(function (b) { var l = gameLane(b.note, lanes); return { note: b.note, name: noteName(b.note), x: l ? l.x : null, y: b.y }; }); },
       shots: function () { var lanes = gameLanes(); return game.shots.map(function (s) { var l = gameLane(s.note, lanes); return { note: s.note, x: l ? l.x : null, y: s.y }; }); },
       parts: function () { return game.parts.length; },
-      settings: function () { return { keys: gameSet.keys, labels: gameSet.labels, startPace: gameSet.startPace, shields: gameSet.shields }; },
+      settings: function () { return { key: gameSet.key, labels: gameSet.labels, startPace: gameSet.startPace, shields: gameSet.shields }; },
       start: function () { gameStart(); },
       stop: function () { gameStop(false); }
     },
@@ -7967,22 +7967,29 @@
   // Settings (saved in aplus.game.v1 alongside best).
   function gamePaceSetting(v) { v = Math.round((+v) * 2) / 2; return v >= 1 && v <= 8 ? v : 1; }
   var gameSet = {
-    keys: gameSaved.keys === "white" || gameSaved.keys === "all" ? gameSaved.keys : "auto",
+    key: (function () {
+      var ids = ["auto", "c", "g", "d", "a", "e", "f", "bb", "eb", "am", "em", "dm", "chromatic"];
+      if (ids.indexOf(gameSaved.key) >= 0) return gameSaved.key;
+      // Older saves used Keys Auto/White/All.
+      return gameSaved.keys === "white" ? "c" : gameSaved.keys === "all" ? "chromatic" : "auto";
+    })(),
     labels: gameSaved.labels === "hide" ? "hide" : "show",
     startPace: gamePaceSetting(gameSaved.startPace),
     shields: +gameSaved.shields === 1 || +gameSaved.shields === 5 ? +gameSaved.shields : 3
   };
   function saveGameStore() {
-    try { localStorage.setItem(GAME_STORE_KEY, JSON.stringify({ best: gameBest, keys: gameSet.keys, labels: gameSet.labels, startPace: gameSet.startPace, shields: gameSet.shields })); } catch (e) {}
+    try { localStorage.setItem(GAME_STORE_KEY, JSON.stringify({ best: gameBest, key: gameSet.key, labels: gameSet.labels, startPace: gameSet.startPace, shields: gameSet.shields })); } catch (e) {}
   }
   function syncGameSettingsUI() {
-    [["play-game-keys", gameSet.keys], ["play-game-labels", gameSet.labels], ["play-game-shield-count", String(gameSet.shields)]].forEach(function (pair) {
+    [["play-game-labels", gameSet.labels], ["play-game-shield-count", String(gameSet.shields)]].forEach(function (pair) {
       Array.prototype.forEach.call(document.querySelectorAll('input[name="' + pair[0] + '"]'), function (r) { r.checked = r.value === pair[1]; });
     });
     var sl = gameEl("play-game-start-pace");
     if (sl) { sl.value = String(gameSet.startPace); sl.setAttribute("aria-valuetext", gameSet.startPace.toFixed(1)); }
     var out = gameEl("play-game-start-pace-out");
     if (out) out.textContent = gameSet.startPace.toFixed(1);
+    var sel = gameEl("play-game-key");
+    if (sel) sel.value = gameSet.key;
   }
   var arcadeView = "list"; // "list" | "invaders" | "ntn" | "simon"
   function arcadeTab(tab) {
@@ -8121,9 +8128,13 @@
     var lanes = gameLanes();
     var busy = {};
     game.baddies.forEach(function (b) { busy[b.note] = true; });
-    var okBlack = function (l) { return !l.black || gameSet.keys === "all" || (gameSet.keys === "auto" && game.pace >= 3); };
-    var pool = lanes.filter(function (l) { return !busy[l.note] && okBlack(l); });
-    if (!pool.length) pool = lanes.filter(okBlack);
+    // Auto: white keys below pace 3.0, all keys from 3.0 up. A musical key: only its scale notes (Simon Says' scale definitions).
+    var scale = gameSet.key !== "auto" && SIMON_KEYS[gameSet.key] ? SIMON_KEYS[gameSet.key][1] : null;
+    var okLane = scale ? function (l) { return scale.indexOf(l.note % 12) >= 0; } : function (l) { return !l.black || game.pace >= 3; };
+    var allowed = lanes.filter(okLane);
+    if (!allowed.length) allowed = lanes;
+    var pool = allowed.filter(function (l) { return !busy[l.note]; });
+    if (!pool.length) pool = allowed;
     if (!pool.length) return;
     var l = pool[Math.floor(Math.random() * pool.length)];
     var hud = gameEl("play-game-hud");
@@ -8294,7 +8305,7 @@
       var btn = e.target.closest("[data-arcade-game]");
       if (btn && list.contains(btn)) arcadeTab(btn.getAttribute("data-arcade-game"));
     });
-    [["play-game-keys", "keys"], ["play-game-labels", "labels"], ["play-game-shield-count", "shields"]].forEach(function (pair) {
+    [["play-game-labels", "labels"], ["play-game-shield-count", "shields"]].forEach(function (pair) {
       Array.prototype.forEach.call(document.querySelectorAll('input[name="' + pair[0] + '"]'), function (r) {
         r.addEventListener("change", function () {
           if (!r.checked) return;
@@ -8303,6 +8314,8 @@
         });
       });
     });
+    var ks = gameEl("play-game-key");
+    if (ks) ks.addEventListener("change", function () { if (ks.value === "auto" || SIMON_KEYS[ks.value]) { gameSet.key = ks.value; saveGameStore(); } });
     var sl = gameEl("play-game-start-pace");
     if (sl) sl.addEventListener("input", function () { gameSet.startPace = gamePaceSetting(sl.value); saveGameStore(); syncGameSettingsUI(); });
     syncGameSettingsUI();

@@ -2270,7 +2270,7 @@ button.key.ntn-reveal:not(.held) { box-shadow: inset 0 0 0 3px var(--accent), 0 
 
 /* Arcade > Simon Says: settings, prompt step counter, key highlight during Simon's playback. */
 #play-simon-toggle { flex: 0 0 calc(50% - 4px); background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 650; }
-#play-simon .play-prop-row select { flex: 1 1 auto; width: auto; padding: 6px 10px; }
+#play-simon .play-prop-row select, #play-game .play-prop-row select { flex: 1 1 auto; width: auto; padding: 6px 10px; }
 #play-simon-tempo-out { width: 7ch; white-space: nowrap; }
 /* Simon settings: tighter spacing so Start sits above the keys in portrait; short screens scroll. */
 #play-simon { gap: 6px; }
