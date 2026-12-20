@@ -164,7 +164,7 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797735518">
+  <link rel="stylesheet" href="css/style.css?v=1797736578">
   <link rel="preload" href="data/sound.json?v=1797645937" as="fetch">
 </head>
 <body class="mode-play">
@@ -409,6 +409,19 @@
               <button type="button" id="play-sample-name-cancel" class="play-sample-side">Cancel</button>
             </form>
             <p class="play-sample-status" id="play-sample-status" role="status">No saved samples yet</p>
+          </div>
+          <div class="play-mic" id="play-mic">
+            <div class="play-prop-label" id="play-mic-label">Mic Monitor</div>
+            <div class="play-keys-modes" role="radiogroup" aria-labelledby="play-mic-label">
+              <label><input type="radio" name="play-mic" value="off" checked> Off</label>
+              <label><input type="radio" name="play-mic" value="on"> On</label>
+            </div>
+            <div class="play-prop-row">
+              <label for="play-mic-volume" class="play-prop-label">Mic Volume</label>
+              <input type="range" id="play-mic-volume" min="0" max="100" step="1" value="80" aria-valuetext="80%">
+              <output id="play-mic-volume-out" for="play-mic-volume">80%</output>
+            </div>
+            <p class="play-mic-status" id="play-mic-status" role="status">Use headphones to avoid feedback.</p>
           </div>
         </div>
         <div id="play-panel-arcade" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
@@ -672,6 +685,6 @@
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797735518" defer></script>
+  <script src="js/app.js?v=1797736578" defer></script>
 </body>
 </html>

@@ -5276,6 +5276,8 @@
     if (!sound) return;
     if (inPlay && soundPanel) {
       soundPanel.appendChild(sound);
+      var micBox = document.getElementById("play-mic");
+      if (micBox) soundPanel.appendChild(micBox); // Mic Monitor sits below the volume bar
     } else if (!inPlay && topTools && tabs) {
       topTools.insertBefore(sound, tabs);
     }
@@ -7080,6 +7082,14 @@
       start: function () { simonStart(); },
       stop: function () { simonStop(false); }
     },
+    mic: {
+      active: function () { return !!mic.on; },
+      volume: function () { return micVolume; },
+      status: function () { var st = document.getElementById("play-mic-status"); return st ? st.textContent : ""; },
+      error: function () { return mic.error; },
+      setEnabled: function (on) { micSetEnabled(!!on); },
+      setVolume: function (v) { micSetVolume(v); }
+    },
     ntn: {
       running: function () { return !!(ntn && ntn.on); },
       target: function () { return ntn.target; },
@@ -8816,4 +8826,123 @@
   }
 
   bindSimonUI();
+
+  /* ---------- Sounds > Mic Monitor ----------
+     Live microphone passthrough: mic stream -> gain -> speakers. Always Off on page load. */
+  var MIC_STORE_KEY = "aplus.mic.v1";
+  var micVolume = (function () {
+    try { var v = JSON.parse(localStorage.getItem(MIC_STORE_KEY) || "{}"); var n = parseInt(v && v.volume, 10); return n >= 0 && n <= 100 ? n : 80; } catch (e) { return 80; }
+  })();
+  var mic = { on: false, want: false, pending: false, stream: null, source: null, gain: null, error: "" };
+
+  function saveMicStore() { try { localStorage.setItem(MIC_STORE_KEY, JSON.stringify({ volume: micVolume })); } catch (e) {} }
+  function micStatusText() {
+    if (mic.error) return mic.error;
+    if (!mic.on) return "Use headphones to avoid feedback.";
+    var tr = mic.stream && mic.stream.getAudioTracks()[0];
+    var label = tr && tr.label ? tr.label.trim() : "";
+    return label ? "Live \u2014 " + label : "Live";
+  }
+  function syncMicUI() {
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="play-mic"]'), function (r) { r.checked = (r.value === "on") === mic.on; });
+    var sl = document.getElementById("play-mic-volume");
+    if (sl) { sl.value = String(micVolume); sl.setAttribute("aria-valuetext", micVolume + "%"); }
+    var out = document.getElementById("play-mic-volume-out");
+    if (out) out.textContent = micVolume + "%";
+    var st = document.getElementById("play-mic-status");
+    if (st) st.textContent = micStatusText();
+  }
+  function micRelease() {
+    if (mic.source) { try { mic.source.disconnect(); } catch (e) {} mic.source = null; }
+    if (mic.gain) { try { mic.gain.disconnect(); } catch (e) {} mic.gain = null; }
+    if (mic.stream) {
+      mic.stream.getTracks().forEach(function (tr) { tr.onended = null; });
+      stopStreamTracks(mic.stream);
+      mic.stream = null;
+    }
+    mic.on = false;
+  }
+  // Reuse the app's AudioContext; create it the same way if sound hasn't started yet.
+  function micContext() {
+    if (audio.ctx) return audio.ctx;
+    var ctx = ensureAudio();
+    if (ctx) return ctx;
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try { audio.ctx = new AC({ latencyHint: "interactive" }); } catch (e) { try { audio.ctx = new AC(); } catch (e2) { return null; } }
+    return audio.ctx;
+  }
+  function micErrorText(err) {
+    var name = err && err.name;
+    if (name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError") return "Mic permission denied.";
+    if (name === "NotFoundError" || name === "DevicesNotFoundError" || name === "OverconstrainedError") return "No microphone found.";
+    return "Couldn't start the microphone.";
+  }
+  function micStart() {
+    mic.error = "";
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+      mic.error = window.isSecureContext === false ? "Mic monitor needs HTTPS or localhost." : "No microphone found.";
+      syncMicUI();
+      return;
+    }
+    mic.want = true;
+    mic.pending = true;
+    syncMicUI();
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then(function (stream) {
+      mic.pending = false;
+      // Turned Off (or restarted) while the permission prompt or device was pending: release and don't connect.
+      if (!mic.want) { stopStreamTracks(stream); return; }
+      var ctx = micContext();
+      if (!ctx) { stopStreamTracks(stream); mic.want = false; mic.error = "Couldn't start the microphone."; syncMicUI(); return; }
+      try {
+        mic.stream = stream;
+        mic.source = ctx.createMediaStreamSource(stream);
+        mic.gain = ctx.createGain();
+        mic.gain.gain.value = micVolume / 100;
+        mic.source.connect(mic.gain);
+        mic.gain.connect(ctx.destination);
+      } catch (e) {
+        micRelease(); mic.want = false; mic.error = "Couldn't start the microphone."; syncMicUI(); return;
+      }
+      stream.getAudioTracks().forEach(function (tr) {
+        tr.onended = function () { if (mic.stream === stream) { mic.want = false; micRelease(); syncMicUI(); } };
+      });
+      mic.on = true;
+      if (ctx.state !== "running") { try { ctx.resume().then(function () {}, function () {}); } catch (e) {} }
+      syncMicUI();
+    }, function (err) {
+      mic.pending = false;
+      if (!mic.want) return;
+      mic.want = false;
+      mic.error = micErrorText(err);
+      syncMicUI();
+    });
+  }
+  function micStop() {
+    mic.want = false;
+    mic.error = "";
+    micRelease();
+    syncMicUI();
+  }
+  function micSetEnabled(on) {
+    if (on) { if (!mic.on && !mic.pending) micStart(); else mic.want = true; }
+    else micStop();
+  }
+  function micSetVolume(v) {
+    v = Math.round(+v);
+    if (!(v >= 0 && v <= 100)) return;
+    micVolume = v;
+    saveMicStore();
+    if (mic.gain && audio.ctx) { try { mic.gain.gain.setTargetAtTime(micVolume / 100, audio.ctx.currentTime, 0.015); } catch (e) { mic.gain.gain.value = micVolume / 100; } }
+    syncMicUI();
+  }
+  function bindMicUI() {
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="play-mic"]'), function (r) {
+      r.addEventListener("change", function () { if (r.checked) micSetEnabled(r.value === "on"); });
+    });
+    var sl = document.getElementById("play-mic-volume");
+    if (sl) sl.addEventListener("input", function () { micSetVolume(sl.value); });
+    syncMicUI();
+  }
+  bindMicUI();
 })();
