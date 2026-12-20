@@ -2019,6 +2019,7 @@
     fountainNoteOn(note, vel); // sliding onto a key (glide) fountains like pressing it
     gameNoteOn(note);
     ntnNoteOn(note);
+    simonNoteOn(note);
     soundNoteOn(note, vel, source);
     // Glide notes sound and light up, but they do not count as taps or MIDI:
     // no Wait-for-me advance, no session high/low or last-note stats.
@@ -4937,6 +4938,8 @@
     if (beats.playing) return;
     gameStop(false);
     ntnStop(false);
+    simonStop(false);
+    simonStop(false);
     if (!soundDataReady) {
       if (soundLoadError) return;
       if (soundDataWait && soundDataWait.then) {
@@ -5290,7 +5293,7 @@
       pe.pause.hidden = false;
       pe.pause.textContent = "Pause";
       pe.pause.setAttribute("aria-label", "Pause.");
-    } else if ((game && game.on) || (ntn && ntn.on)) {
+    } else if ((game && game.on) || (ntn && ntn.on) || (simon && simon.on)) {
       pe.pause.hidden = true;
     } else if (beatsActive() && beats.playing) {
       pe.pause.hidden = false;
@@ -5434,7 +5437,7 @@
 
   function setPlaying(on) {
     play.playing = on && !!play.midi;
-    if (play.playing) { gameStop(false); ntnStop(false); }
+    if (play.playing) { gameStop(false); ntnStop(false); simonStop(false); }
     if (!play.playing && fountainMode === "hits") fountainStopHeld();
     if (!play.playing) stopPlayback();
     if (play.playing && !play.raf) { play.last = performance.now(); play.raf = requestAnimationFrame(playFrame); }
@@ -5705,7 +5708,7 @@
       g.lineWidth = 1;
       g.beginPath(); g.moveTo(nearL, H - 0.5); g.lineTo(nearR, H - 0.5); g.stroke();
     }
-    var msg = beatsActive() || (game && game.on) || (ntn && ntn.on) ? "" : !play.midi ? "Loading song…" : (!play.playing && play.beat <= -effectiveLeadInBeats() ? "Press Play." :
+    var msg = beatsActive() || (game && game.on) || (ntn && ntn.on) || (simon && simon.on) ? "" : !play.midi ? "Loading song…" : (!play.playing && play.beat <= -effectiveLeadInBeats() ? "Press Play." :
       (!play.playing && play.step >= play.steps.length ? "Done. Press Play to play again." : ""));
     if (msg) {
       g.fillStyle = cssThemeVar("--text-dim") || "#b5a89a";
@@ -5726,7 +5729,7 @@
     pe.modeKeyboard.tabIndex = on ? -1 : 0;
     pe.modePlay.tabIndex = on ? 0 : -1;
     if (remember !== false) { try { localStorage.setItem(MODE_STORE_KEY, mode); } catch (e) {} }
-    if (!on) { setPlaying(false); beatStop(); gameStop(false); ntnStop(false); dropPlayHistory(); setPlaySheet(false); }
+    if (!on) { setPlaying(false); beatStop(); gameStop(false); ntnStop(false); simonStop(false); dropPlayHistory(); setPlaySheet(false); }
     fitLandscapeKeys();
     rebuildKeyboard();
     if (on) { loadSongIndex(); setPlaySheet(true, remember !== false); }
@@ -7065,6 +7068,18 @@
         return ctx.startRendering().then(hashAudioBuffer);
       }
     },
+    simon: {
+      running: function () { return !!(simon && simon.on); },
+      phase: function () { return simon.phase; },
+      sequence: function () { return simon.seq.slice(); },
+      step: function () { return simon.step; },
+      round: function () { return simon.round; },
+      best: function () { return simonBest; },
+      pool: function () { return simonPool(); },
+      settings: function () { return { hands: simonSet.hands, range: simonSet.range, key: simonSet.key, show: simonSet.show, tempo: simonSet.tempo, miss: simonSet.miss }; },
+      start: function () { simonStart(); },
+      stop: function () { simonStop(false); }
+    },
     ntn: {
       running: function () { return !!(ntn && ntn.on); },
       target: function () { return ntn.target; },
@@ -7969,17 +7984,20 @@
     var out = gameEl("play-game-start-pace-out");
     if (out) out.textContent = gameSet.startPace.toFixed(1);
   }
-  var arcadeView = "list"; // "list" | "invaders" | "ntn"
+  var arcadeView = "list"; // "list" | "invaders" | "ntn" | "simon"
   function arcadeTab(tab) {
-    arcadeView = tab === "ntn" || tab === "invaders" ? tab : "list";
+    arcadeView = tab === "ntn" || tab === "invaders" || tab === "simon" ? tab : "list";
     var list = gameEl("play-arcade-list"), gi = gameEl("play-game"), nt = gameEl("play-ntn");
     if (list) list.hidden = arcadeView !== "list";
     if (gi) gi.hidden = arcadeView !== "invaders";
     if (nt) nt.hidden = arcadeView !== "ntn";
+    var sm = gameEl("play-simon");
+    if (sm) sm.hidden = arcadeView !== "simon";
     var title = playTitleEl();
-    if (title && sheetTab === "arcade") title.textContent = arcadeView === "ntn" ? "Name that Note" : arcadeView === "invaders" ? "Space Invaders" : "Arcade";
+    if (title && sheetTab === "arcade") title.textContent = arcadeView === "ntn" ? "Name that Note" : arcadeView === "invaders" ? "Space Invaders" : arcadeView === "simon" ? "Simon Says" : "Arcade";
     syncGameBest();
     if (typeof syncNtnUI === "function") syncNtnUI();
+    if (typeof syncSimonUI === "function") syncSimonUI();
   }
   // Back from a game's settings returns to the Arcade game list.
   function arcadeBack() {
@@ -8051,6 +8069,7 @@
     if (play.playing) setPlaying(false);
     if (beats.playing) beatStop();
     ntnStop(false);
+    simonStop(false);
     game.on = true; game.over = false;
     game.score = 0; game.combo = 0; game.shields = gameSet.shields; game.pace = gameSet.startPace; game.kills = 0;
     game.baddies = []; game.shots = []; game.parts = []; game.flash = 0; game.spawnIn = 0.6;
@@ -8429,6 +8448,7 @@
     if (play.playing) setPlaying(false);
     if (beats.playing) beatStop();
     gameStop(false);
+    simonStop(false);
     ntnClearTimers();
     ntn.on = true;
     ntn.score = 0; ntn.streak = 0; ntn.prev = null; ntn.target = null; ntn.lock = false;
@@ -8484,4 +8504,303 @@
   bindFountainUI();
   bindGameUI();
   bindNtnUI();
+
+  /* ---------- Arcade > Simon Says ----------
+     Simon plays a growing sequence from the chosen note pool; the player echoes it on the keys. */
+  var SIMON_STORE_KEY = "aplus.simon.v1";
+  var SIMON_KEYS = {
+    c: [0, [0, 2, 4, 5, 7, 9, 11]], g: [7, [7, 9, 11, 0, 2, 4, 6]], d: [2, [2, 4, 6, 7, 9, 11, 1]],
+    a: [9, [9, 11, 1, 2, 4, 6, 8]], e: [4, [4, 6, 8, 9, 11, 1, 3]], f: [5, [5, 7, 9, 10, 0, 2, 4]],
+    bb: [10, [10, 0, 2, 3, 5, 7, 9]], eb: [3, [3, 5, 7, 8, 10, 0, 2]],
+    am: [9, [9, 11, 0, 2, 4, 5, 7]], em: [4, [4, 6, 7, 9, 11, 0, 2]], dm: [2, [2, 4, 5, 7, 9, 10, 0]],
+    chromatic: [0, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]]
+  };
+  var simonSaved = (function () {
+    try { var v = JSON.parse(localStorage.getItem(SIMON_STORE_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; }
+  })();
+  function simonPick(v, allowed, dflt) { return allowed.indexOf(v) >= 0 ? v : dflt; }
+  var simonBest = Math.max(0, parseInt(simonSaved.best, 10) || 0);
+  var simonSet = {
+    hands: simonPick(simonSaved.hands, ["right", "left", "both"], "right"),
+    range: simonPick(simonSaved.range, ["five", "octave", "visible"], "five"),
+    key: simonPick(simonSaved.key, Object.keys(SIMON_KEYS), "c"),
+    show: simonSaved.show === "ear" ? "ear" : "on",
+    tempo: (function () { var t = parseInt(simonSaved.tempo, 10); return t >= 60 && t <= 160 ? Math.round(t / 10) * 10 : 100; })(),
+    miss: simonSaved.miss === "retry" ? "retry" : "over"
+  };
+  var simon = { on: false, phase: "idle", seq: [], step: 0, round: 0, pool: [], timers: [], lit: [], tone: null };
+
+  function saveSimonStore() {
+    try { localStorage.setItem(SIMON_STORE_KEY, JSON.stringify({ best: simonBest, hands: simonSet.hands, range: simonSet.range, key: simonSet.key, show: simonSet.show, tempo: simonSet.tempo, miss: simonSet.miss })); } catch (e) {}
+  }
+  function syncSimonUI() {
+    if (!simonSet) return;
+    var b = gameEl("play-simon-best");
+    if (b) b.textContent = String(simonBest);
+    var lb = gameEl("play-arcade-best-simon");
+    if (lb) lb.textContent = String(simonBest);
+    var hb = gameEl("play-simon-hud-best");
+    if (hb) hb.textContent = String(simonBest);
+    [["play-simon-hands", simonSet.hands], ["play-simon-range", simonSet.range], ["play-simon-show", simonSet.show], ["play-simon-miss", simonSet.miss]].forEach(function (pair) {
+      Array.prototype.forEach.call(document.querySelectorAll('input[name="' + pair[0] + '"]'), function (r) { r.checked = r.value === pair[1]; });
+    });
+    var sel = gameEl("play-simon-key");
+    if (sel) sel.value = simonSet.key;
+    var sl = gameEl("play-simon-tempo");
+    if (sl) { sl.value = String(simonSet.tempo); sl.setAttribute("aria-valuetext", simonSet.tempo + " BPM"); }
+    var out = gameEl("play-simon-tempo-out");
+    if (out) out.textContent = simonSet.tempo + " BPM";
+  }
+  function syncSimonHud() {
+    var r = gameEl("play-simon-round");
+    if (r) r.textContent = String(Math.max(1, simon.round));
+    var hb = gameEl("play-simon-hud-best");
+    if (hb) hb.textContent = String(simonBest);
+  }
+
+  // Visible keys on screen, low to high (same test Space Invaders uses for lanes).
+  function simonVisible() {
+    var sc = document.getElementById("kb-scroll"), view = sc ? sc.getBoundingClientRect() : { left: 0, right: window.innerWidth };
+    var out = [];
+    els.keyboard.querySelectorAll(".key[data-note]").forEach(function (el) {
+      if (el.classList.contains("key-silhouette") || el.getAttribute("aria-hidden") === "true") return;
+      var r = el.getBoundingClientRect();
+      if (!r.width || r.right <= view.left + 1 || r.left >= view.right - 1) return;
+      out.push(+el.dataset.note);
+    });
+    return out.filter(function (n, i) { return out.indexOf(n) === i; }).sort(function (a, b) { return a - b; });
+  }
+  // The run of consecutive scale degrees from the tonic: 5 for 5-Finger, 8 for Octave
+  // (Chromatic: 5 or 13 consecutive semitones from C).
+  function simonRun(keyId, count, tonic) {
+    var sc = SIMON_KEYS[keyId][1], out = [tonic], n = tonic, guard = 0;
+    while (out.length < count && guard++ < 40) {
+      n += 1;
+      if (sc.indexOf(n % 12) >= 0) out.push(n);
+    }
+    return out;
+  }
+  // Octave of the tonic nearest to preferOct (tonic in octave preferOct) whose run keeps the most notes visible.
+  function simonPlace(keyId, count, preferOct, vis) {
+    var tonicPc = SIMON_KEYS[keyId][0], lo = vis[0], hi = vis[vis.length - 1], best = null;
+    for (var oct = 0; oct <= 9; oct++) {
+      var tonic = 12 * (oct + 1) + tonicPc;
+      var run = simonRun(keyId, count, tonic);
+      if (run[run.length - 1] < lo - 12 || tonic > hi + 12) continue;
+      var inside = run.filter(function (n) { return n >= lo && n <= hi; }).length;
+      var dist = Math.abs(oct - preferOct);
+      if (!best || inside > best.inside || (inside === best.inside && dist < best.dist)) best = { run: run, inside: inside, dist: dist };
+    }
+    return best ? best.run : [];
+  }
+  function simonPool() {
+    var vis = simonVisible();
+    if (!vis.length) return [];
+    var lo = vis[0], hi = vis[vis.length - 1], keySet = SIMON_KEYS[simonSet.key][1];
+    var inKey = vis.filter(function (n) { return keySet.indexOf(n % 12) >= 0; });
+    var hands = simonSet.hands, pool;
+    if (simonSet.range === "visible") {
+      var mid = (lo + hi) / 2;
+      if (hands === "right") pool = inKey.filter(function (n) { return n >= mid; });
+      else if (hands === "left") pool = inKey.filter(function (n) { return n <= mid; });
+      else pool = inKey;
+    } else {
+      var count = simonSet.range === "octave" ? (simonSet.key === "chromatic" ? 13 : 8) : 5;
+      var right = simonPlace(simonSet.key, count, 4, vis);
+      // Left sits an octave below Right; on a keyboard about one octave wide it falls back to the Right position.
+      var leftTonic = right.length ? right[0] - 12 : null;
+      var leftRun = leftTonic != null ? simonRun(simonSet.key, count, leftTonic) : [];
+      // Left only when its whole position is on the visible keyboard; otherwise fall back to the Right position.
+      var left = leftRun.length && leftRun[0] >= lo && leftRun[leftRun.length - 1] <= hi ? leftRun : right;
+      var pick = hands === "right" ? right : hands === "left" ? left : right.concat(left);
+      pool = pick.filter(function (n, i) { return pick.indexOf(n) === i && n >= lo && n <= hi; }).sort(function (a, b) { return a - b; });
+    }
+    if (pool.length < 2) pool = inKey;
+    if (pool.length < 2) pool = vis;
+    return pool;
+  }
+
+  function simonLater(fn, ms) { simon.timers.push(setTimeout(function () { if (simon.on) fn(); }, ms)); }
+  function simonClearTimers() { simon.timers.forEach(clearTimeout); simon.timers = []; }
+  function simonUnlight() {
+    simon.lit.forEach(function (n) { var el = keyEl(n); if (el) el.classList.remove("simon-lit"); });
+    simon.lit = [];
+  }
+  function simonLight(note) {
+    var el = keyEl(note);
+    if (el) { el.classList.add("simon-lit"); simon.lit.push(note); }
+  }
+  function simonMsg(text) { var m = gameEl("play-simon-msg"); if (m) m.textContent = text; }
+  function simonStepText(text) { var s = gameEl("play-simon-step"); if (s) s.textContent = text; }
+  function simonFeedback(text, kind) {
+    var f = gameEl("play-simon-feedback");
+    if (!f) return;
+    f.textContent = text || "\u00a0";
+    f.classList.toggle("is-right", kind === "right");
+    f.classList.toggle("is-wrong", kind === "wrong");
+  }
+  // Sound a Simon note through the active sound engine (even if Sound is off), like Name that Note.
+  function simonToneOn(note) {
+    simonSilence();
+    if (nativePiano()) { nativeCall("noteOn", note, 90); simon.tone = note; return; }
+    if (!soundDataReady) return;
+    var ctx = ensureAudio();
+    if (!ctx || ctx.state === "closed" || !audio.chain) return;
+    var play = function () {
+      if (!simon.on || ctx.state !== "running") return;
+      stopVoice(note, true);
+      if (!(audio.voice === SAMPLE_VOICE_ID && startSampleVoice(ctx, audio.chain.input, note, 90, ctx.currentTime, true))) {
+        startVoiceOn(ctx, audio.chain.input, note, 90, ctx.currentTime, soundProfile(), true);
+      }
+      simon.tone = note;
+    };
+    if (ctx.state !== "running") { try { ctx.resume().then(play, function () {}); } catch (e) {} } else play();
+  }
+  function simonSilence() {
+    if (simon.tone == null) return;
+    if (nativePiano()) nativeCall("noteOff", simon.tone); else stopVoice(simon.tone, false);
+    simon.tone = null;
+  }
+
+  // Simon plays the sequence at the chosen tempo, then hands over to the player.
+  function simonPlaySeq() {
+    simonClearTimers();
+    simonUnlight();
+    simon.phase = "playing";
+    simon.step = 0;
+    var beat = 60000 / simonSet.tempo, on = Math.min(550, beat * 0.65), show = simonSet.show === "on";
+    simonMsg(show ? "Watch\u2026" : "Listen\u2026");
+    simonStepText("");
+    simonFeedback("");
+    syncSimonHud();
+    simon.seq.forEach(function (note, i) {
+      simonLater(function () {
+        simonToneOn(note);
+        if (show) { simonUnlight(); simonLight(note); }
+        simonLater(function () { simonSilence(); if (show) simonUnlight(); }, on);
+      }, 500 + i * beat);
+    });
+    simonLater(function () {
+      simon.phase = "input";
+      simon.step = 0;
+      simonMsg("Your turn");
+      simonStepText("0 / " + simon.seq.length);
+    }, 500 + simon.seq.length * beat);
+  }
+  function simonAppend() {
+    var pool = simon.pool;
+    simon.seq.push(pool[Math.floor(Math.random() * pool.length)]);
+    simon.round = simon.seq.length;
+  }
+  function simonCleared() {
+    simon.phase = "playing";
+    if (simon.seq.length > simonBest) { simonBest = simon.seq.length; saveSimonStore(); }
+    syncSimonUI();
+    syncSimonHud();
+    simonStepText(simon.seq.length + " / " + simon.seq.length);
+    simonFeedback("Nice! \u2713", "right");
+    simonLater(function () { simonAppend(); simonPlaySeq(); }, 900);
+  }
+  function simonGameOver(expected) {
+    simon.phase = "gameover";
+    var cleared = simon.seq.length - 1;
+    simonFeedback("Was " + noteName(expected), "wrong");
+    if (simonSet.show === "on") simonLight(expected);
+    simonLater(function () {
+      simonUnlight();
+      var pr = gameEl("play-simon-prompt");
+      if (pr) pr.hidden = true;
+      var c = gameEl("play-simon-over-cleared"), b = gameEl("play-simon-over-best");
+      if (c) c.textContent = String(cleared);
+      if (b) b.textContent = String(simonBest);
+      var card = gameEl("play-simon-over");
+      if (card) card.hidden = false;
+    }, 1200);
+  }
+  function simonNoteOn(note) {
+    if (!simon || !simon.on || simon.phase !== "input") return;
+    var expected = simon.seq[simon.step];
+    if (note === expected) {
+      simon.step += 1;
+      simonStepText(simon.step + " / " + simon.seq.length);
+      simonFeedback("");
+      if (simon.step >= simon.seq.length) simonCleared();
+      return;
+    }
+    if (simonSet.miss === "retry") {
+      simon.phase = "playing";
+      simon.step = 0;
+      simonMsg("Your turn");
+      simonStepText("0 / " + simon.seq.length);
+      simonFeedback("Try again \u2014 " + (simonSet.show === "on" ? "watch" : "listen"), "wrong");
+      simonLater(simonPlaySeq, 1200);
+      return;
+    }
+    simon.phase = "playing";
+    simonGameOver(expected);
+  }
+  function simonStart() {
+    if (play.playing) setPlaying(false);
+    if (beats.playing) beatStop();
+    gameStop(false);
+    ntnStop(false);
+    simonStop(false);
+    simon.on = true;
+    simon.seq = []; simon.step = 0; simon.round = 1;
+    simon.pool = simonPool();
+    setPlaySheet(false);
+    gameEl("play-simon-hud").hidden = false;
+    gameEl("play-simon-prompt").hidden = false;
+    syncSimonHud();
+    updatePlayChrome();
+    drawHighway();
+    simonAppend();
+    simonPlaySeq();
+  }
+  function simonStop(reopen) {
+    if (!simon) return;
+    if (simon.on) {
+      simon.on = false;
+      simon.phase = "idle";
+      simonClearTimers();
+      simonSilence();
+      simonUnlight();
+      simon.seq = []; simon.step = 0;
+      var hud = gameEl("play-simon-hud"), pr = gameEl("play-simon-prompt"), card = gameEl("play-simon-over");
+      if (hud) hud.hidden = true;
+      if (pr) pr.hidden = true;
+      if (card) card.hidden = true;
+      simonFeedback("");
+      updatePlayChrome();
+      drawHighway();
+    }
+    syncSimonUI();
+    if (reopen) {
+      setPlaySheet(true);
+      openPlayPanel("arcade");
+      arcadeTab("simon");
+    }
+  }
+  function bindSimonUI() {
+    var t = gameEl("play-simon-toggle");
+    if (t) t.addEventListener("click", simonStart);
+    var st = gameEl("play-simon-stop");
+    if (st) st.addEventListener("click", function () { simonStop(true); });
+    var again = gameEl("play-simon-again");
+    if (again) again.addEventListener("click", simonStart);
+    var set = gameEl("play-simon-settings");
+    if (set) set.addEventListener("click", function () { simonStop(true); });
+    [["play-simon-hands", "hands"], ["play-simon-range", "range"], ["play-simon-show", "show"], ["play-simon-miss", "miss"]].forEach(function (pair) {
+      Array.prototype.forEach.call(document.querySelectorAll('input[name="' + pair[0] + '"]'), function (r) {
+        r.addEventListener("change", function () { if (r.checked) { simonSet[pair[1]] = r.value; saveSimonStore(); } });
+      });
+    });
+    var sel = gameEl("play-simon-key");
+    if (sel) sel.addEventListener("change", function () { if (SIMON_KEYS[sel.value]) { simonSet.key = sel.value; saveSimonStore(); } });
+    var sl = gameEl("play-simon-tempo");
+    if (sl) sl.addEventListener("input", function () { simonSet.tempo = Math.max(60, Math.min(160, Math.round((+sl.value || 100) / 10) * 10)); saveSimonStore(); syncSimonUI(); });
+    syncSimonUI();
+  }
+
+  bindSimonUI();
 })();

@@ -164,7 +164,7 @@
   };
 })();
 </script>
-  <link rel="stylesheet" href="css/style.css?v=1797722200">
+  <link rel="stylesheet" href="css/style.css?v=1797731685">
   <link rel="preload" href="data/sound.json?v=1797645937" as="fetch">
 </head>
 <body class="mode-play">
@@ -423,6 +423,11 @@
             <span class="play-arcade-desc">Hear a note and play it on your keyboard.</span>
             <span class="play-arcade-best">Best <output id="play-arcade-best-ntn">0</output></span>
           </button>
+          <button type="button" class="play-arcade-item" data-arcade-game="simon">
+            <span class="play-arcade-name">Simon Says</span>
+            <span class="play-arcade-desc">Watch and echo a growing melody on your keys.</span>
+            <span class="play-arcade-best">Best <output id="play-arcade-best-simon">0</output></span>
+          </button>
         </div>
         <div id="play-game" class="play-game arcade-settings">
           <p class="play-game-desc">Baddies drop straight down over your keys. Play the key to shoot them down.</p>
@@ -475,6 +480,55 @@
             <label><input type="radio" name="play-ntn-guesses" value="one"> 1 Try</label>
           </div>
           <div class="play-actions"><button type="button" id="play-ntn-toggle">Start</button></div>
+        </div>
+        <div id="play-simon" class="play-game arcade-settings" hidden>
+          <p class="play-game-desc">Watch and echo a growing melody on your keys.</p>
+          <p class="play-game-best">Best <output id="play-simon-best">0</output></p>
+          <div class="play-prop-label" id="play-simon-hands-label">Hands</div>
+          <div class="play-keys-modes" role="radiogroup" aria-labelledby="play-simon-hands-label">
+            <label><input type="radio" name="play-simon-hands" value="right" checked> Right</label>
+            <label><input type="radio" name="play-simon-hands" value="left"> Left</label>
+            <label><input type="radio" name="play-simon-hands" value="both"> Both</label>
+          </div>
+          <div class="play-prop-label" id="play-simon-range-label">Range</div>
+          <div class="play-keys-modes" role="radiogroup" aria-labelledby="play-simon-range-label">
+            <label><input type="radio" name="play-simon-range" value="five" checked> 5-Finger</label>
+            <label><input type="radio" name="play-simon-range" value="octave"> Octave</label>
+            <label><input type="radio" name="play-simon-range" value="visible"> Visible Keys</label>
+          </div>
+          <div class="play-prop-row">
+            <label for="play-simon-key" class="play-prop-label">Key</label>
+            <select id="play-simon-key">
+              <option value="c" selected>C Major</option>
+              <option value="g">G Major</option>
+              <option value="d">D Major</option>
+              <option value="a">A Major</option>
+              <option value="e">E Major</option>
+              <option value="f">F Major</option>
+              <option value="bb">B♭ Major</option>
+              <option value="eb">E♭ Major</option>
+              <option value="am">A Minor</option>
+              <option value="em">E Minor</option>
+              <option value="dm">D Minor</option>
+              <option value="chromatic">Chromatic</option>
+            </select>
+          </div>
+          <div class="play-prop-label" id="play-simon-show-label">Show Keys</div>
+          <div class="play-keys-modes" role="radiogroup" aria-labelledby="play-simon-show-label">
+            <label><input type="radio" name="play-simon-show" value="on" checked> On</label>
+            <label><input type="radio" name="play-simon-show" value="ear"> Ear Only</label>
+          </div>
+          <div class="play-prop-row">
+            <label for="play-simon-tempo" class="play-prop-label">Tempo</label>
+            <input type="range" id="play-simon-tempo" min="60" max="160" step="10" value="100" aria-valuetext="100 BPM">
+            <output id="play-simon-tempo-out" for="play-simon-tempo">100 BPM</output>
+          </div>
+          <div class="play-prop-label" id="play-simon-miss-label">On Miss</div>
+          <div class="play-keys-modes" role="radiogroup" aria-labelledby="play-simon-miss-label">
+            <label><input type="radio" name="play-simon-miss" value="over" checked> Game Over</label>
+            <label><input type="radio" name="play-simon-miss" value="retry"> Retry</label>
+          </div>
+          <div class="play-actions"><button type="button" id="play-simon-toggle">Start</button></div>
         </div>
         </div>
         <div id="play-panel-test" class="play-sheet-panel" role="region" aria-labelledby="play-panel-title" hidden>
@@ -554,6 +608,25 @@
       <button type="button" id="play-ntn-replay-hud">Replay</button>
       <button type="button" id="play-ntn-stop">Stop</button>
     </div>
+    <div id="play-simon-hud" class="play-game-hud" hidden>
+      <span>Round <b id="play-simon-round">1</b></span>
+      <span>Best <b id="play-simon-hud-best">0</b></span>
+      <button type="button" id="play-simon-stop">Stop</button>
+    </div>
+    <div id="play-simon-prompt" class="play-ntn-prompt" hidden>
+      <p id="play-simon-msg">Watch…</p>
+      <p id="play-simon-step" class="play-simon-step"></p>
+      <p id="play-simon-feedback" class="play-ntn-feedback" role="status" aria-live="polite">&nbsp;</p>
+    </div>
+    <div id="play-simon-over" class="play-game-over" role="dialog" aria-label="Game Over" hidden>
+      <h2>Game Over</h2>
+      <p>Cleared <b id="play-simon-over-cleared">0</b></p>
+      <p>Best <b id="play-simon-over-best">0</b></p>
+      <div class="play-game-over-actions">
+        <button type="button" id="play-simon-again">Play Again</button>
+        <button type="button" id="play-simon-settings">Settings</button>
+      </div>
+    </div>
     <div id="play-ntn-prompt" class="play-ntn-prompt" hidden>
       <p id="play-ntn-ask">Listen &amp; play the note</p>
       <button type="button" id="play-ntn-replay" class="play-ntn-replay" aria-label="Replay the note">
@@ -587,6 +660,6 @@
   });
   window.__apSound.then(function (data) { window.__apSoundData = data; }, function (err) { window.__apSoundError = err; });
   </script>
-  <script src="js/app.js?v=1797722200" defer></script>
+  <script src="js/app.js?v=1797731685" defer></script>
 </body>
 </html>
