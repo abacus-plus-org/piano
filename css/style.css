@@ -2279,13 +2279,3 @@ button.key.ntn-reveal:not(.held) { box-shadow: inset 0 0 0 3px var(--accent), 0 
 .play-simon-step:empty { display: none; }
 #play-simon-msg { font-size: 1rem; color: var(--text-dim); }
 button.key.simon-lit:not(.held) { box-shadow: inset 0 0 0 3px var(--accent), 0 0 14px color-mix(in srgb, var(--glow) 70%, transparent); }
-
-/* Sounds > Mic Monitor: Off | On, Mic Volume, and a quiet status line, below the volume bar. */
-#play-panel-sound > #play-mic { flex: 0 0 auto; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 6px; }
-#play-mic .play-keys-modes { flex-wrap: nowrap; }
-#play-mic .play-keys-modes label { flex: 1 1 0; }
-#play-mic .play-prop-label { margin: 0; }
-.play-mic-status { margin: 0; font-size: 0.8rem; color: var(--text-dim); line-height: 1.35; }
-
-/* Short screens: the Sounds panel scrolls so Mic Monitor stays above the keys. */
-#play-panel-sound:not([hidden]) { overflow-y: auto; -webkit-overflow-scrolling: touch; }
