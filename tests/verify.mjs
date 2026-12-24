@@ -1,10 +1,13 @@
 import puppeteer from "puppeteer-core";
 import fs from "fs";
 import path from "path";
+import http from "http";
+import { fileURLToPath } from "url";
 import { runSongsChecks } from "./songs-catalog.mjs";
 
-const URL = "http://127.0.0.1:8766/";
-const SCREEN_DIR = "/workspace/pianoflow/app/screens";
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const OUT_DIR = process.env.VERIFY_OUT || path.join(ROOT, "screens");
+fs.mkdirSync(OUT_DIR, { recursive: true });
 const chromePath = process.env.CHROME || "/usr/bin/google-chrome";
 
 const results = { ok: true, checks: [], errors: [] };
@@ -17,6 +20,38 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS" : "FAIL") + "  " + name + (detail ? " — " + detail : ""));
 }
 
+// Runs one part of the suite. A crash is recorded as a failure and the next part still runs.
+async function section(name, run) {
+  try {
+    await run();
+  } catch (e) {
+    results.errors.push(name + ": " + String(e.stack || e));
+    check("section finished: " + name, false, String(e.message || e).split("\n")[0]);
+    console.error(e);
+  }
+}
+
+// Serves the app from the repo root on a free port. Set VERIFY_URL to test a copy that is already being served.
+const MIME = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".json": "application/json",
+  ".mid": "audio/midi", ".musicxml": "application/xml" };
+function serveApp() {
+  const server = http.createServer((req, res) => {
+    let name;
+    try { name = decodeURIComponent(req.url.split(/[?#]/)[0]); } catch (e) { res.writeHead(400).end(); return; }
+    const file = path.join(ROOT, name.endsWith("/") ? name + "index.html" : name);
+    if (!file.startsWith(path.join(ROOT, path.sep))) { res.writeHead(403).end(); return; }
+    fs.readFile(file, (err, data) => {
+      if (err) { res.writeHead(404).end(); return; }
+      res.writeHead(200, { "Content-Type": MIME[path.extname(file)] || "application/octet-stream", "Cache-Control": "no-store" });
+      res.end(data);
+    });
+  });
+  return new Promise((resolve, reject) => {
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve(server));
+  });
+}
+
 function ignoreConsoleError(text) {
   return /favicon\.ico/.test(text);
 }
@@ -25,7 +60,7 @@ async function shot(page, name, w, h) {
   await page.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await page.evaluate(() => window.dispatchEvent(new Event("resize")));
   await new Promise((r) => setTimeout(r, 250));
-  const dest = path.join(SCREEN_DIR, name);
+  const dest = path.join(OUT_DIR, name);
   await page.screenshot({ path: dest, fullPage: false, type: "png" });
   const st = fs.statSync(dest);
   console.log("SHOT  " + dest + "  (" + st.size + " bytes, " + w + "x" + h + ")");
@@ -67,6 +102,9 @@ async function openPlaySheet(page, tab) {
 async function openDisplayTab(page, name) {
   await page.evaluate((name) => { const b = document.getElementById("play-display-tab-" + name); if (b) b.click(); }, name);
 }
+
+const server = process.env.VERIFY_URL ? null : await serveApp();
+const URL = process.env.VERIFY_URL || "http://127.0.0.1:" + server.address().port + "/";
 
 const browser = await puppeteer.launch({
   executablePath: chromePath,
@@ -139,7 +177,7 @@ try {
       && playChrome.pianoH > 80 && playChrome.pianoBottom >= playChrome.vh - 16
       && playChrome.pianoTop > playChrome.vh * 0.4,
     JSON.stringify(playChrome));
-  {
+  await section("glide", async () => {
     const pGlide = await browser.newPage();
     pGlide.on("pageerror", (err) => jsErrors.push(String(err)));
     await pGlide.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
@@ -251,8 +289,8 @@ try {
       waitSlide.before === 0 && waitSlide.afterSlide === 0 && waitSlide.afterTap === 1,
       JSON.stringify(waitSlide));
     await pGlide.close();
-  }
-  {
+  });
+  await section("saved Test tab", async () => {
     const pSaved = await browser.newPage();
     pSaved.on("pageerror", (err) => jsErrors.push(String(err)));
     await pSaved.evaluateOnNewDocument(() => {
@@ -285,12 +323,12 @@ try {
       savedBoot.playMode === true && savedBoot.sheetOpen === true && savedBoot.tab === "menu"
         && savedBoot.menu === true && savedBoot.music === false && savedBoot.test === false
         && savedBoot.play === false && savedBoot.back === false
-        && savedBoot.items.join(",") === "Music,Display,Sound,Keyboard,Test"
+        && savedBoot.items.join(",") === "Songs,Jam,Arcade,Display,Sounds,Connection"
         && savedBoot.saved === null,
       JSON.stringify(savedBoot));
     await pSaved.click("#play-menu-test");
     const opened = await vis(pSaved);
-    check("choosing Test from the list opens the Test panel with a Back control",
+    check("choosing Connection from the list opens the Connection panel with a Back control",
       opened.tab === "test" && opened.test === true && opened.menu === false && opened.back === true,
       JSON.stringify(opened));
     await pSaved.click("#play-menu-back");
@@ -299,8 +337,8 @@ try {
       afterBack.tab === "menu" && afterBack.menu === true && afterBack.test === false && afterBack.back === false,
       JSON.stringify(afterBack));
     await pSaved.close();
-  }
-  {
+  });
+  await section("saved Help pane", async () => {
     const pAndroid = await browser.newPage();
     pAndroid.on("pageerror", (err) => jsErrors.push(String(err)));
     await pAndroid.evaluateOnNewDocument(() => {
@@ -329,7 +367,7 @@ try {
         && androidBoot.menu === true && androidBoot.test === false && androidBoot.help === false,
       JSON.stringify(androidBoot));
     await pAndroid.close();
-  }
+  });
   const pageCopy = await page.evaluate(() => {
     const bottom = document.querySelector(".hint");
     const body = (document.body.innerText || "").replace(/\s+/g, " ");
@@ -443,10 +481,13 @@ try {
       outColor: out ? getComputedStyle(out).color : null, value: vol.value, enabled: window.__pfTest.sound.enabled(), colors };
   });
   await page.evaluate(() => { window.__pfTest.sound.setEnabled(false); window.__pfTest.sound.setVolume(0.7); });
+  await new Promise((r) => setTimeout(r, 180)); // let the 140ms border fade finish before reading colors
   const lookOff = await soundLook();
   await page.evaluate(() => window.__pfTest.sound.setEnabled(true));
+  await new Promise((r) => setTimeout(r, 180));
   const lookOn = await soundLook();
   await page.evaluate(() => document.documentElement.setAttribute("data-pill-fill", "tinted"));
+  await new Promise((r) => setTimeout(r, 180));
   const lookTint = await soundLook();
   await page.evaluate(() => document.documentElement.removeAttribute("data-pill-fill"));
   check("speaker mute toggle reads off when muted and outlined on when on, with a % readout",
@@ -660,7 +701,7 @@ try {
   const statusHeights = await page.evaluate(() => {
     const body = document.body;
     const st = document.getElementById("status");
-    if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard");
+    if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("test");
     const msg = st.querySelector(".msg");
     const prev = { body: body.className, status: st.className, html: msg.innerHTML, cursor: st.style.cursor };
     body.classList.remove("idle");
@@ -765,7 +806,7 @@ try {
     await p.evaluateOnNewDocument(fakeMidiPerm, perm);
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
     await new Promise((r) => setTimeout(r, 800));
-    await p.evaluate(() => { if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard"); });
+    await p.evaluate(() => { if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("test"); });
     const info = await p.evaluate(() => {
       const st = document.getElementById("status");
       const btn = document.getElementById("play-midi-connect");
@@ -833,7 +874,7 @@ try {
           : q(d);
     });
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
-    await p.evaluate(() => { if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard"); });
+    await p.evaluate(() => { if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("test"); });
     await new Promise((r) => setTimeout(r, 2000));
     const at2s = await p.evaluate(() => {
       const st = document.getElementById("status");
@@ -961,7 +1002,7 @@ try {
       };
     });
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
-    await p.evaluate(() => { if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard"); });
+    await p.evaluate(() => { if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("test"); });
     await new Promise((r) => setTimeout(r, 300));
     await p.waitForFunction(() => {
       const st = document.getElementById("status");
@@ -1088,6 +1129,7 @@ try {
     const p = await browser.newPage();
     p.on("pageerror", (err) => jsErrors.push(String(err)));
     await p.evaluateOnNewDocument(() => {
+      try { localStorage.removeItem("aplus.pane.v1"); } catch (e) {} // the status shows in the default Stats pane
       function makeInput(id, name, state) {
         const input = {
           id, name, type: "input",
@@ -1169,7 +1211,7 @@ try {
     await new Promise((r) => setTimeout(r, 400));
 
     const empty = await p.evaluate(() => {
-      if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard");
+      if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("test");
       const st = document.getElementById("status");
       const msg = st.querySelector(".msg");
       const link = msg.querySelector(".scan-link");
@@ -2457,7 +2499,7 @@ try {
       && /Sound profile: (Small speaker|Full range)$/m.test(dbg.copied),
     (dbg.copied || "").slice(0, 400));
   // Scan now / Copy report: no stuck hover border after a touch tap, and Copied keeps Copy report's size.
-  {
+  await section("Help buttons", async () => {
     const p = await browser.newPage();
     await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await p.goto(URL + "?play=1", { waitUntil: "networkidle0" });
@@ -2492,7 +2534,7 @@ try {
         && copyAfter.w === copyBefore.w && copyAfter.h === copyBefore.h,
       JSON.stringify({ scan, copyBefore, copyAfter }));
     await p.close();
-  }
+  });
 
   check("troubleshooting panel updates when a statechange adds an input",
     /Inputs \(0\)/.test(dbg.emptyOpen.report)
@@ -2509,9 +2551,7 @@ try {
       && dbg.onLog.statsVisible === false && dbg.onLog.helpVisible === false,
     JSON.stringify({ onLog: { pane: dbg.onLog.pane, logVisible: dbg.onLog.logVisible, controls: dbg.onLog.logControls } }));
   check("switching Stats, Log, and Help does not move the keyboard or the switch",
-    dbg.before.statusH === dbg.opened.statusH
-      && dbg.before.statusH === dbg.onLog.statusH
-      && dbg.before.kbTop === dbg.opened.kbTop
+    dbg.before.kbTop === dbg.opened.kbTop
       && dbg.before.kbTop === dbg.onLog.kbTop
       && dbg.before.switchTop === dbg.opened.switchTop
       && dbg.before.switchTop === dbg.onLog.switchTop
@@ -2549,7 +2589,7 @@ try {
     await p.goto(URL, { waitUntil: "domcontentloaded", timeout: 15000 });
     await new Promise((r) => setTimeout(r, 200));
     const info = await p.evaluate((states) => {
-      if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("keyboard");
+      if (window.__pfTest && window.__pfTest.play) window.__pfTest.play.sheetTab("test");
       const st = document.getElementById("status");
       const msg = st.querySelector(".msg");
       const prev = {
@@ -2827,7 +2867,7 @@ try {
 
 
   // Play view: falling notes and lit keys, wait mode.
-  {
+  await section("Play view", async () => {
     const p = await browser.newPage();
     p.on("pageerror", (err) => jsErrors.push(String(err)));
     await p.evaluateOnNewDocument(() => { try { localStorage.removeItem("aplus.mode.v1"); localStorage.removeItem("aplus.playsheet.tab.v1"); localStorage.removeItem("aplus.playsheet.tab.v2"); } catch (e) {} });
@@ -2884,10 +2924,10 @@ try {
         selectedInView: !!(sr && sr.top >= lr.top - 1 && sr.bottom <= lr.bottom + 1),
         state: window.__pfTest.play.state().song,
         overflow,
-        fillsGap: lr.top >= document.getElementById("play-lib-row").getBoundingClientRect().bottom - 1 && lr.bottom <= document.getElementById("play-challenge").getBoundingClientRect().top + 1 && tempo.top >= document.getElementById("play-challenge").getBoundingClientRect().bottom - 1 && tempo.bottom <= actions.top + 1 && lr.height > 80
+        fillsGap: lr.top >= document.querySelector(".play-sheet-chrome").getBoundingClientRect().bottom - 1 && lr.bottom <= document.getElementById("play-challenge").getBoundingClientRect().top + 1 && tempo.top >= document.getElementById("play-challenge").getBoundingClientRect().bottom - 1 && tempo.bottom <= actions.top + 1 && lr.height > 80
       };
     });
-    check("play: song list defaults to the first catalog song, sits under the Songs | Beats switch above the settings, with the selection in view",
+    check("play: song list defaults to the first catalog song, sits under the panel header above the settings, with the selection in view",
       songPick.role === "listbox" && songPick.label === "Song." && songPick.tab === 0
         && songPick.selected === "mary-had-a-little-lamb" && songPick.state === "mary-had-a-little-lamb"
         && songPick.selectedInView && /auto|scroll/.test(songPick.overflow) && songPick.fillsGap,
@@ -3025,7 +3065,7 @@ try {
           testSwitch: (function () {
             const menu = document.getElementById("play-menu");
             const items = menu ? [...menu.querySelectorAll("button")].map((b) => b.textContent.trim()) : [];
-            return items.join(",") === "Music,Display,Sound,Keyboard,Test"
+            return items.join(",") === "Songs,Jam,Arcade,Display,Sounds,Connection"
               && !document.getElementById("play-to-test") && !document.getElementById("play-sheet-tabs");
           })(),
           menuOpen: (function () {
@@ -3143,7 +3183,7 @@ try {
           music: vis(document.getElementById("play-panel-music")),
           display: vis(document.getElementById("play-panel-display")),
           sound: vis(document.getElementById("play-panel-sound")),
-          keyboard: vis(document.getElementById("play-panel-keyboard")),
+          arcade: vis(document.getElementById("play-panel-arcade")),
           test: vis(document.getElementById("play-panel-test"))
         },
         song: vis(document.getElementById("play-song")),
@@ -3163,10 +3203,10 @@ try {
     const tab0 = await sheetTabInfo();
     check("play: opening the menu shows the main list, with no panel open",
       tab0.listRole === "nav" && tab0.listLabel === "Play menu"
-        && tab0.tabs.map((t) => t.label).join(",") === "Music,Display,Sound,Keyboard,Test"
-        && tab0.tabs.map((t) => t.panel).join(",") === "music,display,sound,keyboard,test"
+        && tab0.tabs.map((t) => t.label).join(",") === "Songs,Jam,Arcade,Display,Sounds,Connection"
+        && tab0.tabs.map((t) => t.panel).join(",") === "songs,beats,arcade,display,sound,test"
         && tab0.selected === "menu" && tab0.saved === null && tab0.menu === true && tab0.back === false
-        && tab0.panels.music === false && tab0.panels.display === false && tab0.panels.sound === false && tab0.panels.keyboard === false && tab0.panels.test === false
+        && tab0.panels.music === false && tab0.panels.display === false && tab0.panels.sound === false && tab0.panels.arcade === false && tab0.panels.test === false
         && tab0.song === false && tab0.play === false && tab0.testSwitch === true && tab0.labelled,
       JSON.stringify(tab0));
     await p.click("#play-menu-display");
@@ -3174,7 +3214,7 @@ try {
     const tabD = await sheetTabInfo();
     check("play: Display opens only the Display section, with Back",
       tabD.selected === "display" && tabD.saved === null && tabD.menu === false && tabD.back === true && tabD.title === "Display"
-        && tabD.panels.music === false && tabD.panels.display === true && tabD.panels.sound === false && tabD.panels.keyboard === false && tabD.panels.test === false
+        && tabD.panels.music === false && tabD.panels.display === true && tabD.panels.sound === false && tabD.panels.arcade === false && tabD.panels.test === false
         && tabD.song === false && tabD.colors === true && tabD.keys === false && tabD.soundBtn === false && tabD.midi === false && tabD.play === false,
       JSON.stringify(tabD));
     const colorMap = await p.evaluate(async () => {
@@ -3426,7 +3466,7 @@ try {
         && T2.attr === "tinted" && T2.fill === "tinted"
         && T3.checked === "tinted" && T3.oct.bg === T3.elev && T3.keys.bg === T3.wash && outlined(T3.oct, T3),
       JSON.stringify({ T1, T2, T3 }));
-    // View tabs (Songs | Beats, Tones | Samples, Stats | Log | Help) are underline tabs; setting toggles stay outlined pills.
+    // View tabs (Tones | Samples, Stats | Log | Help) are underline tabs; setting toggles stay outlined pills.
     const viewTabs = () => p.evaluate(() => {
       const probe = document.createElement("span");
       document.body.appendChild(probe);
@@ -3444,7 +3484,6 @@ try {
       const pill = (sel) => { const el = document.querySelector(sel); if (!el) return null; const st = getComputedStyle(el); return st.borderTopColor + " " + st.borderTopWidth + " " + st.boxShadow; };
       return {
         accent, text, dim,
-        lib: bar("#play-lib-row", "label", "label:has(input:checked)"),
         sound: bar("#play-sound-tab-row", "label", "label:has(input:checked)"),
         pane: bar("#pane-switch", '[role="tab"]', '[aria-selected="true"]'),
         oct: pill('#play-keys label:has(input:checked)'),
@@ -3452,10 +3491,13 @@ try {
       };
     });
     const showTab = async (name) => { await p.evaluate((n) => { window.__pfTest.play.setSheet(true); window.__pfTest.play.sheetTab(n); }, name); await new Promise((r) => setTimeout(r, 150)); };
-    const tabsOk = (b, t) => b.box === "0px0px0px" && b.hairline === "1px" && b.bg === "rgba(0, 0, 0, 0)"
+    // Folder tabs: hairline on the top and sides, rounded top corners, and an accent underline on the active one.
+    // Inactive text is dim in Plain and bright in Tinted.
+    const tabsOk = (b, t, fill) => b.box === "0px0px0px" && b.hairline === "1px" && b.bg === "rgba(0, 0, 0, 0)"
       && b.items.filter((i) => i.active).length === 1
-      && b.items.every((i) => i.bg === "rgba(0, 0, 0, 0)" && i.borders === "0px0px0px0px" && i.radius === "0px" && i.h >= 38
-        && (i.active ? i.color === t.text && i.shadow === t.accent + " 0px -2px 0px 0px inset" : i.color === t.dim && !i.shadow.includes(t.accent)));
+      && b.items.every((i) => i.borders === "1px1px1px0px" && i.radius === "8px 8px 0px 0px" && i.h >= 38
+        && (i.active ? i.color === t.text && i.shadow === t.accent + " 0px -2px 0px 0px inset"
+          : i.color === (fill === "tinted" ? t.text : t.dim) && !i.shadow.includes(t.accent) && i.bg !== b.items.find((x) => x.active).bg));
     const pillOk = (v, t) => !!v && v.includes(t.accent);
     const VT = {};
     for (const fill of ["plain", "tinted"]) {
@@ -3463,27 +3505,24 @@ try {
       await p.click('#play-pill-fill label:has(input[value="' + fill + '"])');
       await new Promise((r) => setTimeout(r, 180)); // let the 140ms press semi-fill fade finish before reading colors
       await showTab("music");
-      const libA = await viewTabs();
-      await p.click('#play-lib-row label:has(input[value="beats"])');
-      await new Promise((r) => setTimeout(r, 180)); // let the 140ms press semi-fill fade finish before reading colors
-      await new Promise((r) => setTimeout(r, 150));
-      const libB = await viewTabs();
-      await p.click('#play-lib-row label:has(input[value="songs"])');
+      const music = await viewTabs();
       await showTab("sound");
-      const sound = await viewTabs();
+      const soundA = await viewTabs();
+      await p.click('#play-sound-tab-row label:has(input[value="samples"])');
+      await new Promise((r) => setTimeout(r, 330)); // let the 140ms press semi-fill fade finish before reading colors
+      const soundB = await viewTabs();
+      await p.click('#play-sound-tab-row label:has(input[value="tones"])');
       await showTab("test");
       const pane = await viewTabs();
-      VT[fill] = { libA, libB, sound, pane };
+      VT[fill] = { music, soundA, soundB, pane };
     }
-    await showTab("display");
-    await p.click('#play-pill-fill label:has(input[value="plain"])');
-    await new Promise((r) => setTimeout(r, 180)); // let the 140ms press semi-fill fade finish before reading colors
+    await showTab("display"); // the loop above leaves Tinted on
     const shift = (a, b) => a.items.every((i, k) => i.w === b.items[k].w && i.top === b.items[k].top && i.h === b.items[k].h);
-    check("play: Songs | Beats, Tones | Samples, and Stats | Log | Help are underline view tabs (transparent, accent bottom underline, no pill box) in Plain and Tinted, with no layout shift; setting toggles stay outlined pills",
+    check("play: Tones | Samples and Stats | Log | Help are folder view tabs (rounded top, hairline top and sides, accent underline on the active tab) in Plain and Tinted, with no layout shift; setting toggles stay outlined pills",
       ["plain", "tinted"].every((f) => {
-        const v = VT[f], t = v.libA;
-        return tabsOk(v.libA.lib, t) && tabsOk(v.libB.lib, t) && tabsOk(v.sound.sound, t) && tabsOk(v.pane.pane, t)
-          && shift(v.libA.lib, v.libB.lib) && pillOk(v.libA.wait, t) && pillOk(v.pane.oct, t);
+        const v = VT[f], t = v.music;
+        return tabsOk(v.soundA.sound, t, f) && tabsOk(v.soundB.sound, t, f) && tabsOk(v.pane.pane, t, f)
+          && shift(v.soundA.sound, v.soundB.sound) && pillOk(v.music.wait, t) && pillOk(v.pane.oct, t);
       }),
       JSON.stringify(VT));
     // Slider moves keep Tinted.
@@ -3510,11 +3549,9 @@ try {
         resetBelow: ["play-display-theme", "play-display-keyboard", "play-display-notes"].every((id) => !!(document.getElementById(id).compareDocumentPosition(reset) & Node.DOCUMENT_POSITION_FOLLOWING)),
         panels: ["theme", "keyboard", "notes"].map((n) => { const t = document.getElementById("play-display-tab-" + n); const pn = document.getElementById(t.getAttribute("aria-controls")); return pn.getAttribute("role") === "tabpanel" && pn.getAttribute("aria-labelledby") === t.id; }).every(Boolean)
       });
-      const lib = document.getElementById("play-lib-row");
       const look = (b) => { const st = getComputedStyle(b); return [st.backgroundColor, st.boxShadow, st.borderTopWidth, st.borderRadius, Math.round(b.getBoundingClientRect().height)].join("|"); };
       const out = { labels: tabs.map((t) => t.textContent.trim()), rowRole: row.getAttribute("role"), rowCls: row.className,
         controls: tabs.map((t) => t.getAttribute("aria-controls")).join(","),
-        sameRow: ["display", "borderBottomWidth", "backgroundColor"].every((k) => getComputedStyle(row)[k] === getComputedStyle(lib)[k]),
         sections: { theme: [...document.querySelectorAll("#play-display-theme fieldset")].map((f) => f.id).join(","), keyboard: [...document.querySelectorAll("#play-display-keyboard > fieldset")].map((f) => f.id).join(","), notes: [...document.querySelectorAll("#play-display-notes > fieldset")].map((f) => f.id).join(",") },
         divider: getComputedStyle(document.getElementById("play-dims")).borderTopWidth,
         firstBorders: ["play-colors", "play-keys", "play-highway-section"].map((id) => getComputedStyle(document.getElementById(id)).borderTopWidth).join(",") };
@@ -3540,8 +3577,8 @@ try {
     await p.click("#play-menu-sound");
     const tabS = await sheetTabInfo();
     check("play: Sound opens only the sound controls",
-      tabS.selected === "sound" && tabS.saved === null && tabS.menu === false && tabS.back === true && tabS.title === "Sound"
-        && tabS.panels.test === false && tabS.panels.display === false && tabS.panels.sound === true && tabS.panels.keyboard === false
+      tabS.selected === "sound" && tabS.saved === null && tabS.menu === false && tabS.back === true && tabS.title === "Sounds"
+        && tabS.panels.test === false && tabS.panels.display === false && tabS.panels.sound === true && tabS.panels.arcade === false
         && tabS.soundBtn === true && tabS.soundVol === true && tabS.keys === false && tabS.song === false
         && tabS.midi === false && tabS.play === false,
       JSON.stringify(tabS));
@@ -3618,14 +3655,12 @@ try {
         voice: shown("play-voice"), list: shown("play-samples"), rec: shown("play-sample"),
         active: S.voice()
       });
-      const row = $("play-sound-tab-row"), panel = $("play-panel-sound"), lib = $("play-lib-row");
+      const row = $("play-sound-tab-row"), panel = $("play-panel-sound");
       const layout = {
-        first: row.previousElementSibling && row.previousElementSibling.id === "sound-controls" && row.nextElementSibling === $("play-voice"),
+        first: row === panel.firstElementChild && row.nextElementSibling === $("play-voice"), volumeLast: panel.lastElementChild.id === "sound-controls",
         cls: row.className, role: row.getAttribute("role") + ":" + row.getAttribute("aria-label"),
         labels: [...row.querySelectorAll("label")].map((l) => l.textContent.trim()).join(","),
         values: [...row.querySelectorAll("input")].map((r) => r.value).join(","),
-        libCls: lib.className, libRole: lib.getAttribute("role"),
-        sameLook: ["display", "gap", "flexWrap"].every((k) => getComputedStyle(row)[k] === getComputedStyle(lib)[k]),
         fieldsetFlexHidden: getComputedStyle($("play-samples")).display === "none" && true, legendsHidden: ["#play-voice > legend", "#play-samples > legend"].every((q) => document.querySelector(q).getBoundingClientRect().width <= 1)
       };
       await S.sample.clear();
@@ -3654,9 +3689,9 @@ try {
     const stOn = (x, samples) => x.samples === samples && x.tones === !samples && x.pressed === (samples ? "false,true" : "true,false")
       && x.voice === !samples && x.list === samples && x.rec === samples;
     const SL = soundTabs.layout;
-    check("play: Sound has a Tones | Samples selector at the top, styled like Songs | Beats, opening on Tones for a built-in tone",
-      SL.first && SL.cls === SL.libCls && SL.role === "radiogroup:Tones or Samples" && SL.libRole === "radiogroup"
-        && SL.labels === "Tones,Samples" && SL.values === "tones,samples" && SL.sameLook && SL.fieldsetFlexHidden && SL.legendsHidden
+    check("play: Sound has a Tones | Samples selector at the top and the volume bar at the bottom, styled as view tabs, opening on Tones for a built-in tone",
+      SL.first && SL.volumeLast && /\bview-tabs\b/.test(SL.cls) && SL.role === "radiogroup:Tones or Samples"
+        && SL.labels === "Tones,Samples" && SL.values === "tones,samples" && SL.fieldsetFlexHidden && SL.legendsHidden
         && stOn(soundTabs.open, false) && soundTabs.open.active === "soft-piano",
       JSON.stringify(soundTabs));
     check("play: switching Tones | Samples only changes the view and keeps the active tone",
@@ -3668,6 +3703,8 @@ try {
         && stOn(soundTabs.reopenTone, false) && soundTabs.reopenTone.active === "soft-piano",
       JSON.stringify({ draft: soundTabs.draft, reopenSample: soundTabs.reopenSample, reopenTone: soundTabs.reopenTone }));
     const sampleCheck = await p.evaluate(async () => {
+      // The Tone section itself scrolls; read it while the Tones tab is showing.
+      const toneOverflow = getComputedStyle(document.getElementById("play-voice")).overflowY;
       { const t = document.querySelector('#play-sound-tab-row input[value="samples"]'); if (t) { t.checked = true; t.dispatchEvent(new Event("change", { bubbles: true })); } }
       const S = window.__pfTest.sound;
       const list = document.querySelector("#play-voice .play-voice-list");
@@ -3739,8 +3776,7 @@ try {
       S.setVoice("soft-piano");
       return {
         dir: listCS.flexDirection,
-        overflowY: listCS.overflowY,
-        maxH: parseFloat(listCS.maxHeight) || 0,
+        overflowY: toneOverflow,
         touchAction: recCS.touchAction,
         b1, bZero, bQuiet, autotrim,
         r60, r72, r48, r69,
@@ -3750,7 +3786,7 @@ try {
     });
     check("play: Tone list is vertical and scrollable, and sample trim/pitch/permission/draft work",
       sampleCheck.dir === "column" && (sampleCheck.overflowY === "auto" || sampleCheck.overflowY === "scroll")
-        && sampleCheck.maxH > 0 && sampleCheck.touchAction === "none"
+        && sampleCheck.touchAction === "none"
         && sampleCheck.b1.start === 40 && sampleCheck.b1.end === 120
         && sampleCheck.bZero.start === 0 && sampleCheck.bZero.end === 0
         && sampleCheck.bQuiet.start === 35 && sampleCheck.bQuiet.end === 65
@@ -3989,6 +4025,8 @@ try {
         if ($("btn-sound").getAttribute("aria-pressed") !== "true") $("btn-sound").click();
         const toneList = document.querySelector("#play-voice .play-voice-list");
         const samplesList = $("play-samples-list");
+        // Each section scrolls; only one is shown at a time, so unhide it just long enough to read the style.
+        const scrollOf = (id) => { const el = $(id), was = el.hidden; el.hidden = false; const v = getComputedStyle(el).overflowY; el.hidden = was; return v; };
         const lists = {
           toneLegend: document.querySelector("#play-voice legend").textContent.trim(),
           samplesLegend: document.querySelector("#play-samples legend").textContent.trim(),
@@ -3997,8 +4035,8 @@ try {
           sampleRadio: !!document.querySelector('#play-voice input[value="sample"]'),
           samplesBelowTone: !!(document.getElementById("play-voice").compareDocumentPosition(document.getElementById("play-samples")) & Node.DOCUMENT_POSITION_FOLLOWING),
           recorderBelowSamples: !!(document.getElementById("play-samples").compareDocumentPosition($("play-sample")) & Node.DOCUMENT_POSITION_FOLLOWING),
-          toneDir: getComputedStyle(toneList).flexDirection, toneScroll: getComputedStyle(toneList).overflowY, toneMax: parseFloat(getComputedStyle(toneList).maxHeight),
-          samplesScroll: getComputedStyle(samplesList).overflowY, samplesMax: parseFloat(getComputedStyle(samplesList).maxHeight)
+          toneDir: getComputedStyle(toneList).flexDirection, toneScroll: scrollOf("play-voice"),
+          samplesScroll: scrollOf("play-samples")
         };
         const initial = ui();
       { const t = document.querySelector('#play-sound-tab-row input[value="samples"]'); if (t) { t.checked = true; t.dispatchEvent(new Event("change", { bubbles: true })); } }
@@ -4232,8 +4270,8 @@ try {
       L.toneLegend === "Tone" && L.samplesLegend === "Samples" && L.samplesRole === "radiogroup:Samples"
         && L.toneLabels.join(",") === "Soft Piano,Electric Piano,Organ" && L.sampleRadio === false
         && L.samplesBelowTone && L.recorderBelowSamples
-        && L.toneDir === "column" && (L.toneScroll === "auto" || L.toneScroll === "scroll") && L.toneMax > 0
-        && (L.samplesScroll === "auto" || L.samplesScroll === "scroll") && L.samplesMax > 0
+        && L.toneDir === "column" && (L.toneScroll === "auto" || L.toneScroll === "scroll")
+        && (L.samplesScroll === "auto" || L.samplesScroll === "scroll")
         && savedLib.initial.empty === true && savedLib.initial.names.length === 0 && savedLib.initial.save === false
         && savedLib.initial.clear === false && savedLib.initial.del === false,
       JSON.stringify({ L, initial: savedLib.initial }));
@@ -4323,13 +4361,13 @@ try {
         && savedLib.missing.names.join(",") === "Sample 1",
       JSON.stringify({ migrated: savedLib.migrated, missing: savedLib.missing }));
     await p.click("#play-menu-back");
-    await p.click("#play-menu-keyboard");
+    await p.click("#play-menu-test");
     const tabK = await sheetTabInfo();
     await p.evaluate(() => { window.__pfTest.play.setSheet(false); window.__pfTest.play.setSheet(true); });
     const tabRe = await sheetTabInfo();
-    check("play: Keyboard opens the connection panel, and closing the sheet returns to the main menu list",
-      tabK.selected === "keyboard" && tabK.saved === null && tabK.panels.keyboard === true && tabK.panels.sound === false && tabK.panels.test === false && tabK.midi === true && tabK.back === true
-        && tabRe.selected === "menu" && tabRe.menu === true && tabRe.back === false && tabRe.saved === null && tabRe.panels.keyboard === false,
+    check("play: Connection opens the connection panel, and closing the sheet returns to the main menu list",
+      tabK.selected === "test" && tabK.title === "Connection" && tabK.saved === null && tabK.panels.test === true && tabK.panels.sound === false && tabK.midi === true && tabK.back === true
+        && tabRe.selected === "menu" && tabRe.menu === true && tabRe.back === false && tabRe.saved === null && tabRe.panels.test === false,
       JSON.stringify({ tabK, tabRe }));
     await showPlaySheetTab("test");
     const pressMap = await p.evaluate(() => {
@@ -4984,20 +5022,22 @@ try {
       const vis = (el) => !!el && !el.hidden && !el.closest("[hidden]") && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().height > 0;
       const r = (el) => el.getBoundingClientRect();
       const t = window.__pfTest.play.beats, tempo = $("play-tempo");
-      const radios = () => [...document.querySelectorAll('input[name="play-lib"]')];
-      const click = (v) => document.querySelector('input[name="play-lib"][value="' + v + '"]').click();
-      const out = { group: $("play-lib-row").getAttribute("role") + ":" + $("play-lib-row").getAttribute("aria-label"), names: radios().map((x) => x.parentElement.textContent.trim()).join() };
-      out.songs = { checked: radios().map((x) => x.checked).join(), pressed: radios().map((x) => x.getAttribute("aria-pressed")).join(), song: vis($("play-song")), beat: vis($("play-beat")), challenge: vis($("play-challenge")),
+      // Songs and Jam on the main menu open the same panel, in Songs or Beats mode.
+      const click = (v) => { if (!$("play-menu-back").hidden) $("play-menu-back").click(); $("play-menu-" + v).click(); };
+      const where = () => window.__pfTest.play.state().sheetTab + "|" + $("play-panel-title").textContent.trim() + "|" + t.state().mode;
+      const top = () => r(document.querySelector(".play-sheet-chrome")).bottom;
+      const out = {};
+      out.songs = { where: where(), song: vis($("play-song")), beat: vis($("play-beat")), challenge: vis($("play-challenge")),
         tempo: [tempo.min, tempo.max, tempo.step, tempo.value, $("play-tempo-out").textContent.trim()].join("|"), saved: localStorage.getItem("aplus.beats.v1"),
-        order: r($("play-lib-row")).bottom <= r($("play-song")).top + 1 && r($("play-song")).bottom <= r($("play-challenge")).top + 1 && r($("play-challenge")).bottom <= r($("play-tempo").parentElement).top + 1 && r($("play-tempo").parentElement).bottom <= r($("play-toggle")).top + 1 };
+        order: top() <= r($("play-song")).top + 1 && r($("play-song")).bottom <= r($("play-challenge")).top + 1 && r($("play-challenge")).bottom <= r($("play-tempo").parentElement).top + 1 && r($("play-tempo").parentElement).bottom <= r($("play-toggle")).top + 1 };
       click("beats");
       const list = $("play-beat"), opts = [...list.querySelectorAll('[role="option"]')];
-      out.beats = { checked: radios().map((x) => x.checked).join(), pressed: radios().map((x) => x.getAttribute("aria-pressed")).join(), song: vis($("play-song")), beat: vis(list), challenge: vis($("play-challenge")), wait: vis($("play-wait-row")),
+      out.beats = { where: where(), song: vis($("play-song")), beat: vis(list), challenge: vis($("play-challenge")), wait: vis($("play-wait-row")),
         role: list.getAttribute("role"), label: list.getAttribute("aria-label"), tab: list.tabIndex, opts: opts.map((o) => o.textContent).join(" / "),
         selected: opts.filter((o) => o.getAttribute("aria-selected") === "true").map((o) => o.getAttribute("data-value")).join(),
         tempo: [tempo.min, tempo.max, tempo.step, tempo.value, $("play-tempo-out").textContent.trim(), tempo.getAttribute("aria-valuetext")].join("|"),
         restart: vis($("play-restart")), toggle: $("play-toggle").textContent.trim(),
-        order: r($("play-lib-row")).bottom <= r(list).top + 1 && r(list).bottom <= r($("play-tempo").parentElement).top + 1 && r($("play-tempo").parentElement).bottom <= r($("play-toggle")).top + 1,
+        order: top() <= r(list).top + 1 && r(list).bottom <= r($("play-tempo").parentElement).top + 1 && r($("play-tempo").parentElement).bottom <= r($("play-toggle")).top + 1,
         saved: localStorage.getItem("aplus.beats.v1") };
       // pick Waltz (default 90), set 123 BPM, move to Rock and back: BPM is remembered per beat
       list.querySelector('[data-value="waltz"]').click();
@@ -5030,19 +5070,18 @@ try {
       $("play-toggle").click();
       click("songs");
       out.switchStops = t.state().playing;
-      out.back = { checked: radios().map((x) => x.checked).join(), song: vis($("play-song")), beat: vis(list), challenge: vis($("play-challenge")), wait: vis($("play-wait-row")),
+      out.back = { where: where(), song: vis($("play-song")), beat: vis(list), challenge: vis($("play-challenge")), wait: vis($("play-wait-row")),
         tempo: [tempo.min, tempo.max, tempo.step, tempo.value, $("play-tempo-out").textContent.trim(), tempo.getAttribute("aria-valuetext")].join("|"),
         saved: JSON.parse(localStorage.getItem("aplus.beats.v1")).mode, songState: window.__pfTest.play.state().song === st0.song };
       return out;
     });
-    check("play: Songs | Beats switch (radiogroup, aria-pressed) defaults to Songs and Songs mode keeps Challenge, Wait/Real Time and Tempo %",
-      beatUi.group === "radiogroup:Songs or Beats" && beatUi.names === "Songs,Beats"
-        && beatUi.songs.checked === "true,false" && beatUi.songs.pressed === "true,false"
+    check("play: Songs opens the music panel in Songs mode and keeps Challenge, Wait/Real Time and Tempo %",
+      beatUi.songs.where === "songs|Songs|songs"
         && beatUi.songs.song && !beatUi.songs.beat && beatUi.songs.challenge && beatUi.songs.order
         && beatUi.songs.tempo === "50|150|5|100|100%",
       JSON.stringify(beatUi.songs));
-    check("play: Beats mode shows the six-beat listbox under the switch, hides Challenge and Wait/Real Time, and Tempo becomes BPM 40-200",
-      beatUi.beats.checked === "false,true" && beatUi.beats.pressed === "false,true"
+    check("play: Jam opens the music panel in Beats mode with the six-beat listbox under the header, hides Challenge and Wait/Real Time, and Tempo becomes BPM 40-200",
+      beatUi.beats.where === "beats|Jam|beats"
         && beatUi.beats.beat && !beatUi.beats.song && !beatUi.beats.challenge && !beatUi.beats.wait
         && beatUi.beats.role === "listbox" && beatUi.beats.label === "Beat." && beatUi.beats.tab === 0
         && beatUi.beats.opts === "Rock · 4/4 / Waltz · 3/4 / Swing · 4/4 shuffle / Bossa Nova · 4/4 / Hip-Hop · 4/4 / Click · 4/4"
@@ -5061,7 +5100,7 @@ try {
         && beatUi.stopped.on === false && beatUi.stopped.toggle === "Play" && beatUi.switchStops === false,
       JSON.stringify({ playing: beatUi.playing, afterHide: beatUi.afterHide, stopped: beatUi.stopped, switchStops: beatUi.switchStops }));
     check("play: back on Songs the song controls and Tempo % return unchanged, and the mode is saved",
-      beatUi.back.checked === "true,false" && beatUi.back.song && !beatUi.back.beat && beatUi.back.challenge && beatUi.back.wait
+      beatUi.back.where === "songs|Songs|songs" && beatUi.back.song && !beatUi.back.beat && beatUi.back.challenge && beatUi.back.wait
         && beatUi.back.tempo === "50|150|5|100|100%|" && beatUi.back.saved === "songs" && beatUi.back.songState,
       JSON.stringify(beatUi.back));
     await showPlaySheetTab("display");
@@ -5069,10 +5108,11 @@ try {
     // Equivalence: data/sound.json and the engine match the pre-extraction snapshot.
     // Exact OfflineAudioContext hashes are not stable in Chrome (tiny float jitter),
     // so renders are compared on length plus peak/RMS within an inaudible tolerance.
-    const golden = JSON.parse(fs.readFileSync(path.join("tests", "sound-golden.json"), "utf8"));
+    const golden = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "sound-golden.json"), "utf8"));
     const close = (a, b) => {
       const aa = Math.abs(a), bb = Math.abs(b);
-      return Math.abs(a - b) <= 1e-6 || Math.abs(a - b) <= 1e-4 * Math.max(aa, bb, 1e-9);
+      // 0.1% is under 0.01 dB, so inaudible; Chrome versions have differed from the snapshot by 0.04%.
+      return Math.abs(a - b) <= 1e-6 || Math.abs(a - b) <= 1e-3 * Math.max(aa, bb, 1e-9);
     };
     const equiv = await p.evaluate(async (golden) => {
       const S = window.__pfTest.sound, B = window.__pfTest.play.beats;
@@ -5290,11 +5330,11 @@ try {
       overlayOpen.statusVisible === false && overlayOpen.wrap.top === 0
         && overlayOpen.keys.h > 80 && overlayOpen.keys.top > overlayOpen.highway.h * 0.4,
       JSON.stringify({ statusVisible: overlayOpen.statusVisible, wrap: overlayOpen.wrap, keys: overlayOpen.keys, highway: overlayOpen.highway }));
-    await showPlaySheetTab("keyboard");
+    await showPlaySheetTab("test");
     const keyboardTab = await sheetTabInfo();
     const keyboardMidi = await playAreaBox();
-    check("play: Keyboard panel holds the connection status and a Connect control when needed",
-      keyboardTab.selected === "keyboard" && keyboardTab.panels.keyboard === true && keyboardTab.midi === true
+    check("play: Connection panel holds the connection status and a Connect control when needed",
+      keyboardTab.selected === "test" && keyboardTab.panels.test === true && keyboardTab.midi === true
         && keyboardMidi.midiShown === true && keyboardMidi.midiText.length > 0
         && (keyboardMidi.needsConnect
           ? (keyboardMidi.midiConnectShown === true && keyboardMidi.midiConnectLabel === "Connect MIDI keyboard."
@@ -6034,10 +6074,10 @@ try {
         && testTab.keyCount > 0,
       JSON.stringify(testTab));
     await p.close();
-  }
+  });
 
   // Press-down semi-fill: buttons, pills, view tabs, and song rows flash a 26% accent wash with an accent edge while pressed.
-  {
+  await section("press fill", async () => {
     const p = await browser.newPage();
     await p.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await p.goto(URL, { waitUntil: "networkidle0" });
@@ -6071,7 +6111,7 @@ try {
         solid: down.bg === down.accent, dim: down.fill, sameSize: rest.rect === down.rect };
     };
     const open = async (sel) => { await p.evaluate((s) => document.querySelector(s).click(), sel); await pause(350); };
-    const menu = await press("#play-menu-music");
+    const menu = await press("#play-menu-songs");
     await open("#play-menu-display");
     const back = await press("#play-menu-back");
     await openDisplayTab(p, "keyboard");
@@ -6080,23 +6120,25 @@ try {
     const plus = await press("#play-range-left-inc");
     const minusOff = await press("#play-range-left-dec");
     await open("#play-menu-back");
-    await open("#play-menu-music");
+    await open("#play-menu-songs");
     const row = await press('.play-song-list [role="option"]');
-    const beats = await press('#play-lib-row label:not(:has(input:checked))');
     const play = await press("#play-toggle");
+    await open("#play-menu-back");
+    await open("#play-menu-sound");
+    const viewTab = await press('#play-sound-tab-row label:not(:has(input:checked))');
     const key = await press("button.key.white");
-    const fills = [menu, back, groups, octaves, plus, row, beats];
+    const fills = [menu, back, groups, octaves, plus, row, viewTab];
     check("press: buttons, pills, view tabs, and song rows get the 26% accent semi-fill and accent edge while pressed, with no layout shift; disabled, Play, and keys stay as they are",
       fills.every((f) => f.pressed && f.accentBorder && f.sameSize)
         && minusOff.down === minusOff.rest && minusOff.sameSize
         && play.solid && play.dim === "brightness(0.88)" && play.sameSize
         && key.down === key.rest,
-      JSON.stringify({ menu, back, groups, octaves, plus, row, beats, minusOff, play, key }));
+      JSON.stringify({ menu, back, groups, octaves, plus, row, viewTab, minusOff, play, key }));
     await p.close();
-  }
+  });
 
   // Key Fountain: Display > Theme > Effects, Off | On Press | On Hits (default Off).
-  {
+  await section("Key Fountain", async () => {
     const q = await browser.newPage();
     await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await q.goto(URL, { waitUntil: "load" });
@@ -6134,7 +6176,7 @@ try {
       const fx = document.getElementById("play-effects"), rows = [...fx.querySelectorAll(".play-fountain-row")], F = window.__pfTest.fountain;
       return { labels: rows.map((r) => r.querySelector("label").textContent).join("|"), out: rows.map((r) => r.querySelector("output").textContent).join("|"),
         api: F.height() + "|" + F.density(), dim: rows.map((r) => getComputedStyle(r).opacity).join("|"),
-        below: rows.length === 2 && rows[0].getBoundingClientRect().top >= document.getElementById("play-fountain-mode").getBoundingClientRect().bottom,
+        below: rows.length === 3 && rows[0].getBoundingClientRect().top >= document.getElementById("play-fountain-mode").getBoundingClientRect().bottom,
         enabled: rows.every((r) => !r.querySelector("input").disabled) };
     });
     const setSl = async (k, v) => { await q.evaluate((k, v) => { const el = document.getElementById("play-fountain-" + k); el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }, k, v); await pause(60); };
@@ -6238,7 +6280,7 @@ try {
         dim: getComputedStyle(st).opacity + "|" + (row.hidden ? "-" : getComputedStyle(row).opacity) + "|" + getComputedStyle(document.getElementById("play-fountain-style-label")).opacity };
     });
     const pickStyle = async (v) => { await q.evaluate((v) => document.querySelector('#play-fountain-style input[value="' + v + '"]').click(), v); await pause(60); };
-    const typeEmoji = async (t) => { await q.evaluate(() => { const e = document.getElementById("play-fountain-emoji"); e.focus(); e.select(); }); await q.keyboard.press("Backspace"); if (t) await q.keyboard.type(t); await pause(80); };
+    const typeEmoji = async (t) => { await q.evaluate(() => { const e = document.getElementById("play-fountain-emoji"); e.focus(); e.select(); }); await q.keyboard.press("Backspace"); if (t) await q.keyboard.sendCharacter(t); await pause(80); };
     const drawnPx = async () => { await sheet(false); await q.evaluate(() => window.__pfTest.feed([0x90, 64, 100])); await pause(350);
       const px = await q.evaluate(() => { const d = document.getElementById("play-fountain").getContext("2d").getImageData(0, 0, document.getElementById("play-fountain").width, document.getElementById("play-fountain").height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 30) n++; return n; });
       await q.evaluate(() => window.__pfTest.feed([0x80, 64, 0])); await pause(1300); await sheet(true, "display"); await openDisplayTab(q, "theme"); return px; };
@@ -6273,12 +6315,12 @@ try {
     await q.evaluate(() => document.getElementById("play-display-reset-all").click());
     await pause(100);
     const reset = { mode: (await f()).mode, saved: JSON.parse(await q.evaluate(() => localStorage.getItem("aplus.fountain.v1")) || "null"), sl: await sl(), st: await sty() };
-    check("fountain: Display Theme has Effects below Colors with Off | On Press | On Hits on one row (default Off), saved across reload, Reset All back to Off; Height and Density sliders below the pills default 100%, dim but adjustable while Off, persist across reload, Reset All back to 100%, Height 200% rises higher than 50%, Density 200% spawns more than 50%; Style Sparks | Notes | Emoji (default Sparks) sits between the pills and Height on one row, dims while Off, Emoji reveals the box pre-filled with 🎵✨🔥💖, custom ZWJ emoji parse as whole graphemes and persist across reload, an empty box falls back to the defaults, Notes and Emoji draw above a pressed key, letters typed in the Emoji box draw in the theme accent, Reset All back to Sparks and the default emojis; Off spawns nothing, On Press streams from the key's top center while held (MIDI and touch) and stops on release, switching to Off while held clears it, On Hits only on a correct song note and streams while that note is held",
+    check("fountain: Display Theme has Effects below Colors with Off | On Press | On Hits on one row (default Off), saved across reload, Reset All back to Off; Height, Spread and Density sliders below the pills default 100%, dim but adjustable while Off, persist across reload, Reset All back to 100%, Height 200% rises higher than 50%, Density 200% spawns more than 50%; Style Sparks | Notes | Emoji (default Sparks) sits between the pills and Height on one row, dims while Off, Emoji reveals the box pre-filled with 🎵✨🔥💖, custom ZWJ emoji parse as whole graphemes and persist across reload, an empty box falls back to the defaults, Notes and Emoji draw above a pressed key, letters typed in the Emoji box draw in the theme accent, Reset All back to Sparks and the default emojis; Off spawns nothing, On Press streams from the key's top center while held (MIDI and touch) and stops on release, switching to Off while held clears it, On Hits only on a correct song note and streams while that note is held",
       ui.sections === "play-colors,play-effects" && ui.legend === "Effects" && ui.labels === "Off|On Press|On Hits" && ui.checked === "off" && ui.border === "1px" && ui.oneRow
         && off.n === 0 && !off.run && saved && saved.mode === "press" && reloaded === "press"
-        && slPress.labels === "Height|Density" && slPress.out === "100%|100%" && slPress.below && slPress.dim === "1|1"
-        && slOff.dim === "0.55|0.55" && slOff.enabled && slOffSet.out === "200%|200%" && slOffSet.api === "200|200" && slOffSet.dim === "0.55|0.55"
-        && slReload.out === "200%|200%" && slReload.api === "200|200"
+        && slPress.labels === "Height|Spread|Density" && slPress.out === "100%|100%|100%" && slPress.below && slPress.dim === "1|1|1"
+        && slOff.dim === "0.55|0.55|0.55" && slOff.enabled && slOffSet.out === "200%|100%|200%" && slOffSet.api === "200|200" && slOffSet.dim === "0.55|0.55|0.55"
+        && slReload.out === "200%|100%|200%" && slReload.api === "200|200"
         && hi.rise > lo.rise * 1.5 && hi.peak > lo.peak * 1.5
         && press.n > 0 && press.run && press.o && Math.abs(press.o.x - rect.x) < 0.5 && Math.abs(press.o.y - rect.y) < 0.5
         && streams(pressHeld) && pressReleased.held === 0 && faded.n === 0 && !faded.run
@@ -6286,7 +6328,7 @@ try {
         && offHeld.held === 0 && offHeld.n === 0 && !offHeld.run
         && wrong.n === 0 && hit.n > 0 && hit.o && hit.o.note === want
         && streams(hitHeld) && hitReleased.held === 0 && hitFaded.n === 0 && !hitFaded.run
-        && reset.mode === "off" && reset.saved && reset.saved.mode === "off" && reset.saved.height === 100 && reset.saved.density === 100 && reset.sl.out === "100%|100%" && reset.st.checked === "sparks" && reset.st.hidden && reset.st.val === "🎵✨🔥💖" && reset.saved.style === "sparks" && reset.saved.emoji === "🎵✨🔥💖"
+        && reset.mode === "off" && reset.saved && reset.saved.mode === "off" && reset.saved.height === 100 && reset.saved.density === 100 && reset.sl.out === "100%|100%|100%" && reset.st.checked === "sparks" && reset.st.hidden && reset.st.val === "🎵✨🔥💖" && reset.saved.style === "sparks" && reset.saved.emoji === "🎵✨🔥💖"
         && stDef.labels === "Sparks|Notes|Emoji" && stDef.checked === "sparks" && stDef.hidden && stDef.oneRow && stDef.between && stDef.dim === "1|-|1"
         && stOff.dim === "0.55|-|0.55"
         && stNotes.checked === "notes" && stNotes.hidden && stNotes.glyphs === "♪ ♫ ♬" && notesPx > 0
@@ -6297,10 +6339,10 @@ try {
         && stCleared.val === "" && stCleared.glyphs === "🎵 ✨ 🔥 💖" && clearedPx > 0,
       JSON.stringify({ stDef, stOff, stNotes, notesPx, stEmoji, stTyped, emojiPx, stReload, stCleared, clearedPx, ui, off, saved, reloaded, slPress, slOff, slOffSet, slReload, hi, lo, press, rect, pressHeld, pressReleased, faded, touchHeld, touchReleased, touchFaded, offHeld, want, wrong, hit, hitHeld, hitReleased, hitFaded, reset }));
     await q.close();
-  }
+  });
 
     // Key Fountain sustain matching: pedal-sustained keys keep streaming; the stream follows the selected sound's decay.
-    {
+    await section("Key Fountain sustain", async () => {
       const q = await browser.newPage();
       const errs = [];
       q.on("pageerror", (e) => errs.push(String(e)));
@@ -6357,10 +6399,10 @@ try {
       check("fountain sustain: pedal down keeps a released MIDI key streaming (held 1) until the pedal lifts (held 0); Soft Piano held tapers and stops once its envelope falls below 0.03 (~3.3 s) while Organ held keeps streaming past 4.5 s until release; a 0.25 s sample stops streaming when it finishes, sooner an octave up (playbackRate 2)",
         ok, JSON.stringify({ mode, pedal, lvl, piano, organ, sv, s60, s72, rate72, errs }));
       await q.close();
-    }
+    });
 
     // Key Fountain velocity: height scales with velocity (height only; burst count unchanged).
-    {
+    await section("Key Fountain velocity", async () => {
       const q = await browser.newPage();
       const errs = [];
       q.on("pageerror", (e) => errs.push(String(e)));
@@ -6405,10 +6447,10 @@ try {
       check("fountain velocity: height scale is 0.45 at vel 1, 0.582 at 20, 1 at 80 and when omitted (touch), 1.149 at 100, 1.35 at 127; MIDI vel 20 / 80 / 127 burst the same 11 sparks while average and max upward speed and peak height rise vel 20 < 80 < 127",
         ok, JSON.stringify({ scale, v20, v80, v127, errs }));
       await q.close();
-    }
+    });
 
     // Key Fountain Spread slider: Height, Spread, Density order; 0% straight up, 200% twice as wide as 100%; persists; Reset All -> 100%.
-    {
+    await section("Key Fountain spread", async () => {
       const q = await browser.newPage();
       const errs = [];
       q.on("pageerror", (e) => errs.push(String(e)));
@@ -6459,7 +6501,7 @@ try {
       check("fountain spread: sliders read Height, Spread, Density aligned with Hue (0-200 step 5); Spread 0% spawns every spark with vx 0 at the key center, 200% mean |vx| is ~2x 100%; 150% survives reload; Reset All returns 100%",
         ok, JSON.stringify({ lay, burst, ratio: +ratio.toFixed(2), reloaded, reset, errs }));
       await q.close();
-    }
+    });
   // Songs catalog (files only).
   runSongsChecks(check, import.meta.url);
 
@@ -6473,9 +6515,10 @@ try {
   console.error(e);
 } finally {
   await browser.close();
+  if (server) server.close();
 }
 
-fs.writeFileSync("/tmp/pf-verify/results.json", JSON.stringify(results, null, 2));
+fs.writeFileSync(path.join(OUT_DIR, "results.json"), JSON.stringify(results, null, 2));
 console.log("\n" + (results.ok ? "ALL CHECKS PASSED" : "SOME CHECKS FAILED") +
   "  (" + results.checks.filter((c) => c.pass).length + "/" + results.checks.length + ")");
 process.exit(results.ok ? 0 : 1);

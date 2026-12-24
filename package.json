@@ -1,0 +1,11 @@
+{
+  "name": "aplus-piano",
+  "private": true,
+  "scripts": {
+    "test": "node tests/verify.mjs",
+    "test:songs": "node tests/songs-catalog.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.3.0"
+  }
+}
