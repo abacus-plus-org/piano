@@ -5,8 +5,12 @@ Reads raw ALSA MIDI from /dev/snd/midiC*D* and streams it over a WebSocket on
 127.0.0.1:8788, which A+Piano uses when the browser's Web MIDI fails with
 InvalidStateError. Python 3 standard library only.
 
+Only A+Piano pages may connect: the public site, or a copy served from this
+computer. Any other website open in the browser is refused.
+
   python3 midi-bridge.py                       # serve 127.0.0.1:8788
   python3 midi-bridge.py --device FIFO --name "Garagekey Mini"   # testing
+  python3 midi-bridge.py --origin https://example.org             # also allow this site
 """
 import argparse
 import base64
@@ -24,6 +28,18 @@ import time
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 RESCAN_S = 1.0
+SITE_ORIGIN = "https://abacus-plus-org.github.io"
+LOCAL_ORIGIN = re.compile(r"https?://(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?")
+
+
+def origin_allowed(origin, extra=()):
+    """Browsers always send Origin on a WebSocket and pages cannot change it.
+    No Origin means a program on this computer, which can read the keyboard anyway."""
+    if origin is None:
+        return True
+    origin = origin.lower()
+    return (origin == SITE_ORIGIN or LOCAL_ORIGIN.fullmatch(origin) is not None
+            or origin in [o.lower().rstrip("/") for o in extra])
 
 
 def device_name(path):
@@ -225,15 +241,25 @@ class Bridge:
             return
         head = c.buf[:end].decode("latin-1")
         c.buf = c.buf[end + 4:]
-        key = None
+        key = origin = None
         for line in head.split("\r\n")[1:]:
             if ":" in line:
                 k, v = line.split(":", 1)
                 if k.strip().lower() == "sec-websocket-key":
                     key = v.strip()
+                elif k.strip().lower() == "origin":
+                    origin = v.strip()
         if not key or "upgrade: websocket" not in head.lower():
             try:
                 c.sock.sendall(b"HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
+            except OSError:
+                pass
+            self.drop(c)
+            return
+        if not origin_allowed(origin, self.args.origin):
+            self.log("Refused a connection from %r (allow it with --origin)." % origin)
+            try:
+                c.sock.sendall(b"HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
             except OSError:
                 pass
             self.drop(c)
@@ -383,6 +409,7 @@ def main():
     ap.add_argument("--port", type=int, default=8788)
     ap.add_argument("--device", action="append", help="read this device path (or FIFO) instead of /dev/snd/midiC*D*")
     ap.add_argument("--name", help="device name to report for --device")
+    ap.add_argument("--origin", action="append", default=[], help="also allow pages from this origin, e.g. https://example.org")
     args = ap.parse_args()
     bridge = Bridge(args)
 
